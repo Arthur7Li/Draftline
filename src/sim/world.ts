@@ -88,6 +88,9 @@ export class World implements WorldCommandHost {
   getFlagship(): Ship | null {
     return this.flagshipId === null ? null : (this.findShipById(this.flagshipId)?.ship ?? null);
   }
+  setFlagshipId(shipId: number | null): void {
+    this.flagshipId = shipId;
+  }
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (!paused) this.pendingStepOnce = false;

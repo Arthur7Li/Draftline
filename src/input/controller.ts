@@ -21,17 +21,21 @@ export class InputController {
   private lastFiringSent = false;
   private lastAimX = Number.NaN;
   private lastAimY = Number.NaN;
+  private enabled = true;
+  private readonly onOpenDrydock?: () => void;
 
   constructor(
     world: World,
     viewport: Viewport,
     shipRenderer: ShipRenderer,
     combatRenderer: CombatRenderer,
+    onOpenDrydock?: () => void,
   ) {
     this.world = world;
     this.viewport = viewport;
     this.shipRenderer = shipRenderer;
     this.combatRenderer = combatRenderer;
+    this.onOpenDrydock = onOpenDrydock;
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -56,7 +60,20 @@ export class InputController {
     }
   };
 
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) this.onBlur();
+  }
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (!this.enabled) return;
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.code === 'KeyB' && !event.repeat) {
+      event.preventDefault();
+      this.onOpenDrydock?.();
+      return;
+    }
     if (event.code === 'F1') {
       event.preventDefault();
       const next = this.shipRenderer.toggleDebug();
@@ -126,7 +143,7 @@ export class InputController {
 
   /** Updates turret world aim from cursor position when flagship is under manual control. */
   syncFrameAim(): void {
-    if (this.world.getState().flagship?.aiControlled === true) {
+    if (!this.enabled || this.world.getState().flagship?.aiControlled === true) {
       return;
     }
     const cursor = this.viewport.getCursorWorldPosition();

@@ -30,6 +30,10 @@ export class CombatRenderer {
     this.debugEnabled = enabled;
   }
 
+  setVisible(visible: boolean): void {
+    this.rootLayer.visible = visible;
+  }
+
   render(state: ReadonlyWorldState): void {
     const g = this.graphics;
     g.clear();

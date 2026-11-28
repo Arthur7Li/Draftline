@@ -1,0 +1,284 @@
+import type { DrydockOverlayState } from '../render/editorRenderer';
+import type { Viewport } from '../render/viewport';
+import { BlueprintEditor, EDITOR_PALETTE_IDS } from '../sim/blueprintEditor';
+import { CELL_SIZE_M } from '../sim/constants';
+
+export interface EditorControllerHooks {
+  readonly onLaunchFlagship: () => void;
+  readonly onCancelDrydock: () => void;
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const tag = (target as HTMLElement | null)?.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+/**
+ * Drydock keyboard & smart mouse router:
+ * 1-6 palette, Q/E rotate, M symmetry, F auto-fair, V vectors, Shift+Drag rect fill/erase,
+ * Ctrl+Drag/DblClick select + C/X/V stamp, Alt/MMB eyedropper, Ctrl+Z/Y undo/redo, RMB erase-vs-pan.
+ */
+export class EditorController {
+  private readonly editor: BlueprintEditor;
+  private readonly viewport: Viewport;
+  private readonly hooks: EditorControllerHooks;
+  private readonly heldKeys = new Set<string>();
+  private enabled = false;
+
+  private activePointerId: number | null = null;
+  private pointerMode: 'none' | 'paint' | 'erase' | 'rect_paint' | 'rect_erase' | 'select' | 'pan' = 'none';
+  private startClientX = 0;
+  private startClientY = 0;
+  private lastClientX = 0;
+  private lastClientY = 0;
+  private movedPx = 0;
+  private rectStart: { readonly gx: number; readonly gy: number } | null = null;
+  private hoverGx = 0;
+  private hoverGy = 0;
+  private hasHover = false;
+
+  constructor(editor: BlueprintEditor, viewport: Viewport, hooks: EditorControllerHooks) {
+    this.editor = editor;
+    this.viewport = viewport;
+    this.hooks = hooks;
+    const canvas = viewport.getCanvas();
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('dblclick', this.onDoubleClick);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) this.onBlur();
+  }
+
+  getOverlayState(): DrydockOverlayState {
+    const rectMode =
+      this.pointerMode === 'rect_paint' ? 'paint'
+        : this.pointerMode === 'rect_erase' ? 'erase'
+          : this.pointerMode === 'select' ? 'select' : 'none';
+    return { hoverGx: this.hoverGx, hoverGy: this.hoverGy, hasHover: this.hasHover, rectStart: this.rectStart, rectMode };
+  }
+
+  updateFramePan(dt: number): void {
+    if (!this.enabled) return;
+    const up = this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp') ? 1 : 0;
+    const down = this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown') ? 1 : 0;
+    const left = this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft') ? 1 : 0;
+    const right = this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight') ? 1 : 0;
+    const dx = left - right;
+    const dy = up - down;
+    if (dx !== 0 || dy !== 0) {
+      const speedPx = 560 * dt;
+      this.viewport.panByPixels(dx * speedPx, dy * speedPx);
+    }
+  }
+
+  private clientToGrid(clientX: number, clientY: number): { readonly gx: number; readonly gy: number } {
+    const rect = this.viewport.getCanvas().getBoundingClientRect();
+    const wx = this.viewport.screenToWorldX(clientX - rect.left);
+    const wy = this.viewport.screenToWorldY(clientY - rect.top);
+    const gx = Math.floor(wx / CELL_SIZE_M + 0.5);
+    const gy = Math.floor(wy / CELL_SIZE_M + 0.5);
+    this.hoverGx = gx;
+    this.hoverGy = gy;
+    this.hasHover = true;
+    this.editor.onHoverCell(gx, gy);
+    return { gx, gy };
+  }
+
+  private hasCellAt(gx: number, gy: number): boolean {
+    return this.editor.getAnalysis().totalCount > 0 && this.editor.getCells().get(((gx + 2048) << 12) | ((gy + 2048) & 0xfff)) !== undefined;
+  }
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (!this.enabled) return;
+    const { gx, gy } = this.clientToGrid(e.clientX, e.clientY);
+    this.activePointerId = e.pointerId;
+    this.startClientX = e.clientX;
+    this.startClientY = e.clientY;
+    this.lastClientX = e.clientX;
+    this.lastClientY = e.clientY;
+    this.movedPx = 0;
+    this.viewport.getCanvas().setPointerCapture(e.pointerId);
+
+    if (e.button === 1) {
+      if (this.hasCellAt(gx, gy) && this.editor.pickCell(gx, gy)) {
+        this.pointerMode = 'none';
+      } else {
+        this.pointerMode = 'pan';
+      }
+      return;
+    }
+
+    if (e.button === 2) {
+      if (e.shiftKey) {
+        this.pointerMode = 'rect_erase';
+        this.rectStart = { gx, gy };
+      } else if (this.hasCellAt(gx, gy)) {
+        this.pointerMode = 'erase';
+        this.editor.beginStroke();
+        this.editor.eraseCell(gx, gy);
+      } else {
+        this.pointerMode = 'pan';
+      }
+      return;
+    }
+
+    if (e.button !== 0) return;
+    if (this.heldKeys.has('Space')) {
+      this.pointerMode = 'pan';
+      return;
+    }
+    if (e.altKey) {
+      this.editor.pickCell(gx, gy);
+      this.pointerMode = 'none';
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      this.pointerMode = 'select';
+      this.rectStart = { gx, gy };
+      return;
+    }
+    if (this.editor.stampActive) {
+      this.editor.stampAt(gx, gy);
+      this.pointerMode = 'none';
+      return;
+    }
+    if (e.shiftKey) {
+      this.pointerMode = 'rect_paint';
+      this.rectStart = { gx, gy };
+      return;
+    }
+    this.pointerMode = 'paint';
+    this.editor.beginStroke();
+    this.editor.paintCell(gx, gy);
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!this.enabled) return;
+    const prevGx = this.hoverGx;
+    const prevGy = this.hoverGy;
+    const { gx, gy } = this.clientToGrid(e.clientX, e.clientY);
+    if (e.pointerId !== this.activePointerId || this.pointerMode === 'none') return;
+
+    const dx = e.clientX - this.lastClientX;
+    const dy = e.clientY - this.lastClientY;
+    this.lastClientX = e.clientX;
+    this.lastClientY = e.clientY;
+    this.movedPx += Math.hypot(dx, dy);
+
+    if (this.pointerMode === 'pan') {
+      this.viewport.panByPixels(dx, dy);
+    } else if (this.pointerMode === 'paint' && (gx !== prevGx || gy !== prevGy)) {
+      this.editor.paintCell(gx, gy);
+    } else if (this.pointerMode === 'erase' && (gx !== prevGx || gy !== prevGy)) {
+      this.editor.eraseCell(gx, gy);
+    }
+  };
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    if (!this.enabled || e.pointerId !== this.activePointerId) return;
+    const { gx, gy } = this.clientToGrid(e.clientX, e.clientY);
+    if (this.viewport.getCanvas().hasPointerCapture(e.pointerId)) {
+      this.viewport.getCanvas().releasePointerCapture(e.pointerId);
+    }
+
+    if (this.pointerMode === 'paint' || this.pointerMode === 'erase') {
+      this.editor.commitStroke();
+    } else if (this.pointerMode === 'rect_paint' && this.rectStart !== null) {
+      this.editor.fillRect(this.rectStart.gx, this.rectStart.gy, gx, gy);
+    } else if (this.pointerMode === 'rect_erase' && this.rectStart !== null) {
+      this.editor.eraseRect(this.rectStart.gx, this.rectStart.gy, gx, gy);
+    } else if (this.pointerMode === 'select' && this.rectStart !== null) {
+      this.editor.selectRect(this.rectStart.gx, this.rectStart.gy, gx, gy, e.shiftKey);
+    } else if (this.pointerMode === 'pan' && e.button === 2 && this.movedPx < 4) {
+      this.editor.clearSelectionAndStamp();
+    }
+
+    this.activePointerId = null;
+    this.pointerMode = 'none';
+    this.rectStart = null;
+  };
+
+  private readonly onDoubleClick = (e: MouseEvent): void => {
+    if (!this.enabled || e.button !== 0) return;
+    const { gx, gy } = this.clientToGrid(e.clientX, e.clientY);
+    this.editor.selectConnectedCluster(gx, gy);
+  };
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.enabled || isTypingTarget(e.target)) return;
+    this.heldKeys.add(e.code);
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.code === 'KeyZ') {
+      e.preventDefault();
+      if (e.shiftKey) this.editor.redo(); else this.editor.undo();
+      return;
+    }
+    if (mod && e.code === 'KeyY') { e.preventDefault(); this.editor.redo(); return; }
+    if (mod && e.code === 'KeyC') { e.preventDefault(); this.editor.copySelection(); return; }
+    if (mod && e.code === 'KeyX') { e.preventDefault(); this.editor.cutSelection(); return; }
+    if (mod && e.code === 'KeyV') { if (this.editor.activateStamp()) e.preventDefault(); return; }
+    if (mod && e.code === 'KeyA') { e.preventDefault(); this.editor.selectAll(); return; }
+    if (e.code.startsWith('Digit')) {
+      const bid = EDITOR_PALETTE_IDS[Number(e.code.slice(5)) - 1];
+      if (bid !== undefined) { this.editor.setActiveBlock(bid); return; }
+      if (e.code === 'Digit0') { this.viewport.setCamera(0, 0, 24, false); return; }
+    }
+    if (e.code === 'Home') { this.viewport.setCamera(0, 0, 24, false); return; }
+    if (e.code === 'KeyQ') { this.editor.rotateActive(-1, this.hoverGx, this.hoverGy); return; }
+    if ((e.code === 'KeyE' || e.code === 'KeyR') && !e.repeat) { this.editor.rotateActive(1, this.hoverGx, this.hoverGy); return; }
+    if (e.code === 'KeyM' && !e.repeat) {
+      if (this.editor.stampActive) this.editor.flipStampMirrorY(); else this.editor.toggleMirrorSymmetry();
+      return;
+    }
+    if (e.code === 'KeyH' && !e.repeat) {
+      if (this.editor.stampActive) this.editor.flipStampMirrorY();
+      else if (this.editor.selection.size > 0 && this.editor.copySelection()) this.editor.flipStampMirrorY();
+      return;
+    }
+    if (e.code === 'KeyF' && !e.repeat) { this.editor.toggleAutoFair(); return; }
+    if (e.code === 'KeyV' && !e.repeat) { this.editor.toggleVectors(); return; }
+    if (e.code === 'KeyX' || e.code === 'Delete' || e.code === 'Backspace') {
+      e.preventDefault();
+      if (this.editor.selection.size > 0) this.editor.deleteSelection();
+      else if (this.hasHover) { this.editor.beginStroke(); this.editor.eraseCell(this.hoverGx, this.hoverGy); this.editor.commitStroke(); }
+      return;
+    }
+    if (e.code === 'KeyB' && !e.repeat) { this.hooks.onLaunchFlagship(); return; }
+    if (e.code === 'Escape' && !e.repeat) {
+      if (this.editor.stampActive || this.editor.selection.size > 0) this.editor.clearSelectionAndStamp();
+      else this.hooks.onCancelDrydock();
+    }
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.heldKeys.delete(e.code);
+  };
+
+  private readonly onBlur = (): void => {
+    this.heldKeys.clear();
+    if (this.pointerMode === 'paint' || this.pointerMode === 'erase') this.editor.commitStroke();
+    this.activePointerId = null;
+    this.pointerMode = 'none';
+    this.rectStart = null;
+  };
+
+  destroy(): void {
+    const canvas = this.viewport.getCanvas();
+    canvas.removeEventListener('pointerdown', this.onPointerDown);
+    canvas.removeEventListener('pointermove', this.onPointerMove);
+    canvas.removeEventListener('pointerup', this.onPointerUp);
+    canvas.removeEventListener('pointercancel', this.onPointerUp);
+    canvas.removeEventListener('dblclick', this.onDoubleClick);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+  }
+}

@@ -10,6 +10,7 @@ interface HudProps {
   readonly viewport: Viewport;
   readonly shipRenderer: ShipRenderer;
   readonly combatRenderer: CombatRenderer;
+  readonly onOpenDrydock: () => void;
 }
 
 interface HudShipSummary {
@@ -92,7 +93,7 @@ function formatRepairLabel(ship: HudShipSummary): string {
   return `COOLDOWN ${ship.regrowCooldownS.toFixed(1)}s`;
 }
 
-export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps) {
+export function Hud({ world, viewport, shipRenderer, combatRenderer, onOpenDrydock }: HudProps) {
   const [snap, setSnap] = useState<HudSnapshot>(() => captureSnapshot(world, viewport, shipRenderer));
   const refresh = useCallback(() => {
     setSnap(captureSnapshot(world, viewport, shipRenderer));
@@ -151,7 +152,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
       <section className="pointer-events-auto w-80 rounded-lg border border-slate-700/70 bg-slate-950/85 px-4 py-3 shadow-xl backdrop-blur-sm">
         <header className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
           <span className="font-mono text-xs font-semibold tracking-wider text-sky-300">
-            DRAFTLINE // M3
+            DRAFTLINE // M4a
           </span>
           <span
             className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
@@ -219,6 +220,13 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
         <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-xs">
           <button
             type="button"
+            onClick={onOpenDrydock}
+            className="col-span-2 cursor-pointer rounded border border-cyan-500/70 bg-cyan-900/50 px-2.5 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-800/70"
+          >
+            Open Ship Drydock (B)
+          </button>
+          <button
+            type="button"
             onClick={handleTogglePause}
             className="cursor-pointer rounded bg-sky-600/80 px-2.5 py-1.5 font-medium text-white hover:bg-sky-500"
           >
@@ -284,7 +292,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
         </div>
 
         <footer className="mt-2.5 border-t border-slate-800 pt-2 font-mono text-[10px] text-slate-400 text-center">
-          WASD: Helm • LMB/Space: Fire • RMB: Pan • G: Autopilot • F1: Debug
+          WASD: Helm • LMB/Space: Fire • RMB: Pan • B: Drydock • G: AI • F1: Debug
         </footer>
       </section>
     </div>

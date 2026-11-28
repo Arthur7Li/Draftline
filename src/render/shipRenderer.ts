@@ -53,6 +53,10 @@ export class ShipRenderer {
     this.debugGraphics.visible = enabled;
   }
 
+  setVisible(visible: boolean): void {
+    this.rootLayer.visible = visible;
+  }
+
   toggleDebug(): boolean {
     this.setDebugEnabled(!this.debugEnabled);
     return this.debugEnabled;

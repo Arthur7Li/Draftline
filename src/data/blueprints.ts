@@ -262,3 +262,31 @@ export const FRIGATE_ARTILLERY_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.pa
     b(-6, 2, 'core:thruster', 0),
   ],
 });
+
+export const STARTER_KEEL_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse({
+  id: 'core:starter_keel',
+  name: 'Starter Keel',
+  blocks: [
+    b(0, 0, 'core:command'),
+    b(2, -1, 'core:hull_wedge', 0), b(2, 0, 'core:armor'), b(2, 1, 'core:hull_wedge', 1),
+    b(1, -1, 'core:hull'), b(1, 0, 'core:turret_autocannon'), b(1, 1, 'core:hull'),
+    b(0, -1, 'core:hull'), b(0, 1, 'core:hull'),
+    b(-1, -1, 'core:hull'), b(-1, 0, 'core:hull'), b(-1, 1, 'core:hull'),
+    b(-2, -1, 'core:thruster', 0), b(-2, 0, 'core:armor'), b(-2, 1, 'core:thruster', 0),
+  ],
+});
+
+export const BARE_CORE_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse({
+  id: 'core:bare_core',
+  name: 'Bare Core',
+  blocks: [b(0, 0, 'core:command')],
+});
+
+export const BUILTIN_BLUEPRINTS: readonly ShipBlueprint[] = [
+  STARTER_KEEL_BLUEPRINT,
+  GUNBOAT_STRIKER_BLUEPRINT,
+  CORVETTE_MK1_BLUEPRINT,
+  FRIGATE_ARTILLERY_BLUEPRINT,
+  TARGET_BARGE_BLUEPRINT,
+  BARE_CORE_BLUEPRINT,
+];

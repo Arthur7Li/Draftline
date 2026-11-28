@@ -1,3 +1,6 @@
+import type { ShipBlueprint } from '../schemas/blueprint';
+import type { FactionId } from './shipTypes';
+
 export type SimCommand =
   | { readonly type: 'set_paused'; readonly paused: boolean }
   | { readonly type: 'step_once' }
@@ -13,4 +16,6 @@ export type SimCommand =
   | { readonly type: 'repair_ship' }
   | { readonly type: 'respawn_targets' }
   | { readonly type: 'spawn_skirmish_wave'; readonly perSideCount?: number }
-  | { readonly type: 'set_flagship_ai'; readonly enabled: boolean };
+  | { readonly type: 'set_flagship_ai'; readonly enabled: boolean }
+  | { readonly type: 'replace_flagship'; readonly blueprint: ShipBlueprint }
+  | { readonly type: 'spawn_blueprint_ship'; readonly blueprint: ShipBlueprint; readonly faction: FactionId };

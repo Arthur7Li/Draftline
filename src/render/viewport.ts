@@ -28,6 +28,7 @@ export class Viewport {
   private centerY_M = 0;
   private pixelsPerMeter = DEFAULT_PPM;
   private followEnabled = true;
+  private mode: 'skirmish' | 'drydock' = 'skirmish';
   private dirty = true;
   private destroyed = false;
   private panning = false;
@@ -87,9 +88,38 @@ export class Viewport {
   setPrimaryFireHandler(handler: ((firing: boolean) => void) | null): void {
     this.onPrimaryFireChange = handler;
   }
-
   setDebugBreakHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void {
     this.onDebugBreakClick = handler;
+  }
+  getCanvas(): HTMLCanvasElement {
+    return this.app.canvas;
+  }
+  setGridVisible(visible: boolean): void {
+    this.gridGraphics.visible = visible;
+  }
+  setMode(mode: 'skirmish' | 'drydock'): void {
+    this.mode = mode;
+    if (mode === 'drydock') {
+      this.panning = false;
+      if (this.firePointerId !== null) {
+        this.firePointerId = null;
+        this.onPrimaryFireChange?.(false);
+      }
+    }
+  }
+  setCamera(x_M: number, y_M: number, ppm: number, followEnabled: boolean): void {
+    this.centerX_M = x_M;
+    this.centerY_M = y_M;
+    this.pixelsPerMeter = Math.min(MAX_PPM, Math.max(MIN_PPM, ppm));
+    this.followEnabled = followEnabled;
+    this.dirty = true;
+    this.syncCameraView();
+  }
+  panByPixels(dxPx: number, dyPx: number): void {
+    this.followEnabled = false;
+    this.centerX_M -= dxPx / this.pixelsPerMeter;
+    this.centerY_M -= dyPx / this.pixelsPerMeter;
+    this.dirty = true;
   }
 
   isFollowEnabled(): boolean {
@@ -140,6 +170,7 @@ export class Viewport {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.updateCursorFromEvent(event);
+    if (this.mode === 'drydock') return;
     if (event.button === 2 || event.button === 1) {
       this.panning = true;
       this.panPointerId = event.pointerId;
@@ -183,66 +214,47 @@ export class Viewport {
 
   private readonly onPointerUp = (event: PointerEvent): void => {
     if (event.pointerId === this.panPointerId) {
-      this.panning = false;
-      this.panPointerId = null;
-      if (this.app.canvas.hasPointerCapture(event.pointerId)) {
-        this.app.canvas.releasePointerCapture(event.pointerId);
-      }
+      this.panning = false; this.panPointerId = null;
+      if (this.app.canvas.hasPointerCapture(event.pointerId)) this.app.canvas.releasePointerCapture(event.pointerId);
     }
     if (event.pointerId === this.firePointerId) {
       this.firePointerId = null;
-      if (this.app.canvas.hasPointerCapture(event.pointerId)) {
-        this.app.canvas.releasePointerCapture(event.pointerId);
-      }
+      if (this.app.canvas.hasPointerCapture(event.pointerId)) this.app.canvas.releasePointerCapture(event.pointerId);
       this.onPrimaryFireChange?.(false);
     }
   };
-
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();
     if (event.deltaY === 0) return;
     const rect = this.app.canvas.getBoundingClientRect();
-    const cursorX = event.clientX - rect.left;
-    const cursorY = event.clientY - rect.top;
-    this.cursorScreenX = cursorX;
-    this.cursorScreenY = cursorY;
-    this.hasCursor = true;
-
-    const worldBeforeX = this.screenToWorldX(cursorX);
-    const worldBeforeY = this.screenToWorldY(cursorY);
+    const cursorX = event.clientX - rect.left; const cursorY = event.clientY - rect.top;
+    this.cursorScreenX = cursorX; this.cursorScreenY = cursorY; this.hasCursor = true;
+    const worldBeforeX = this.screenToWorldX(cursorX); const worldBeforeY = this.screenToWorldY(cursorY);
     const factor = event.deltaY < 0 ? ZOOM_STEP_FACTOR : 1 / ZOOM_STEP_FACTOR;
     const nextPpm = Math.min(MAX_PPM, Math.max(MIN_PPM, this.pixelsPerMeter * factor));
     if (nextPpm === this.pixelsPerMeter) return;
     this.pixelsPerMeter = nextPpm;
-
     if (!this.followEnabled) {
       this.centerX_M = worldBeforeX - (cursorX - this.app.screen.width * 0.5) / this.pixelsPerMeter;
       this.centerY_M = worldBeforeY - (cursorY - this.app.screen.height * 0.5) / this.pixelsPerMeter;
     }
     this.dirty = true;
   };
-
   readonly worldToScreenX = (worldX_M: number): number =>
     this.app.screen.width * 0.5 + (worldX_M - this.centerX_M) * this.pixelsPerMeter;
-
   readonly worldToScreenY = (worldY_M: number): number =>
     this.app.screen.height * 0.5 + (worldY_M - this.centerY_M) * this.pixelsPerMeter;
-
   readonly screenToWorldX = (screenX_Px: number): number =>
     this.centerX_M + (screenX_Px - this.app.screen.width * 0.5) / this.pixelsPerMeter;
-
   readonly screenToWorldY = (screenY_Px: number): number =>
     this.centerY_M + (screenY_Px - this.app.screen.height * 0.5) / this.pixelsPerMeter;
-
   private syncCameraView(): void {
-    this.cameraView.centerX_M = this.centerX_M;
-    this.cameraView.centerY_M = this.centerY_M;
+    this.cameraView.centerX_M = this.centerX_M; this.cameraView.centerY_M = this.centerY_M;
     this.cameraView.pixelsPerMeter = this.pixelsPerMeter;
     this.cameraView.viewportWidthPx = this.app.screen.width;
     this.cameraView.viewportHeightPx = this.app.screen.height;
     this.cameraView.followEnabled = this.followEnabled;
   }
-
   private syncWorldLayerTransform(): void {
     this.worldLayer.scale.set(this.pixelsPerMeter, this.pixelsPerMeter);
     this.worldLayer.position.set(
@@ -250,42 +262,26 @@ export class Viewport {
       this.app.screen.height * 0.5 - this.centerY_M * this.pixelsPerMeter,
     );
   }
-
   render(_worldState: ReadonlyWorldState): void {
     if (this.destroyed) return;
     if (this.dirty) {
       drawReferenceGrid(this.gridGraphics, {
-        widthPx: this.app.screen.width,
-        heightPx: this.app.screen.height,
-        pixelsPerMeter: this.pixelsPerMeter,
-        worldToScreenX: this.worldToScreenX,
-        worldToScreenY: this.worldToScreenY,
-        screenToWorldX: this.screenToWorldX,
-        screenToWorldY: this.screenToWorldY,
+        widthPx: this.app.screen.width, heightPx: this.app.screen.height, pixelsPerMeter: this.pixelsPerMeter,
+        worldToScreenX: this.worldToScreenX, worldToScreenY: this.worldToScreenY,
+        screenToWorldX: this.screenToWorldX, screenToWorldY: this.screenToWorldY,
       });
-      this.syncWorldLayerTransform();
-      this.dirty = false;
+      this.syncWorldLayerTransform(); this.dirty = false;
     }
-    this.syncCameraView();
-    this.app.render();
+    this.syncCameraView(); this.app.render();
   }
-
   resetCamera(): void {
-    this.centerX_M = 0;
-    this.centerY_M = 0;
-    this.pixelsPerMeter = DEFAULT_PPM;
-    this.followEnabled = true;
-    this.dirty = true;
+    this.centerX_M = 0; this.centerY_M = 0; this.pixelsPerMeter = DEFAULT_PPM;
+    this.followEnabled = true; this.dirty = true;
   }
-
-  getCameraView(): ReadonlyCameraView {
-    return this.cameraView;
-  }
-
+  getCameraView(): ReadonlyCameraView { return this.cameraView; }
   destroy(): void {
     if (this.destroyed) return;
-    this.destroyed = true;
-    this.resizeObserver.disconnect();
+    this.destroyed = true; this.resizeObserver.disconnect();
     const canvas = this.app.canvas;
     canvas.removeEventListener('pointerdown', this.onPointerDown);
     canvas.removeEventListener('pointermove', this.onPointerMove);

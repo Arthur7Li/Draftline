@@ -1,3 +1,4 @@
+import { ShipBlueprintSchema } from '../schemas/blueprint';
 import type { SimCommand } from './commands';
 import type { SeededPrng } from './prng';
 import { respawnSandboxTargets, spawnSkirmishWave, type SandboxHost } from './sandbox';
@@ -8,6 +9,8 @@ export interface WorldCommandHost extends SandboxHost {
   requestStepOnce(): void;
   resetWorld(seed?: number): void;
   getFlagship(): Ship | null;
+  setFlagshipId(shipId: number | null): void;
+  removeShip(shipId: number): boolean;
   getPrng(): SeededPrng;
   destroyBlockAtPoint(worldX_M: number, worldY_M: number): boolean;
 }
@@ -67,6 +70,28 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'set_flagship_ai': {
       host.getFlagship()?.setAiControlled(cmd.enabled);
+      break;
+    }
+    case 'replace_flagship': {
+      const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      const prev = host.getFlagship();
+      const x = prev !== null ? prev.body.translation().x : -95;
+      const y = prev !== null ? prev.body.translation().y : 0;
+      const rot = prev !== null ? prev.body.rotation() : 0;
+      const ai = prev !== null ? prev.aiControlled : false;
+      if (prev !== null) host.removeShip(prev.id);
+      const next = host.spawnShip(bp, x, y, rot, 'player', ai, 1);
+      host.setFlagshipId(next.id);
+      break;
+    }
+    case 'spawn_blueprint_ship': {
+      const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      const prng = host.getPrng();
+      const isPlayer = cmd.faction === 'player';
+      const x = isPlayer ? prng.nextRange(-125, -85) : prng.nextRange(85, 125);
+      const y = prng.nextRange(-75, 75);
+      const rot = isPlayer ? prng.nextRange(-0.2, 0.2) : Math.PI + prng.nextRange(-0.2, 0.2);
+      host.spawnShip(bp, x, y, rot, cmd.faction, true, prng.next() < 0.5 ? 1 : -1);
       break;
     }
   }
