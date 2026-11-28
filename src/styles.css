@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #07111a;
+  color: #e2e8f0;
+  user-select: none;
+}
+
+#viewport-root {
+  position: fixed;
+  inset: 0;
+}
+
+#hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
