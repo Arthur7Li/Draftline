@@ -11,7 +11,7 @@ Before editing code or proposing a plan at the start of a session:
 ---
 
 ## 2. Hard Invariants (Never Violate)
-- **Headless Simulation Purity:** NEVER import `pixi.js`, `react`, `window`, `document`, or browser globals anywhere inside `src/sim/`, `src/schemas/`, or `src/mods/`.
+- **Headless Simulation Purity:** NEVER import `pixi.js`, `react`, `window`, `document`, or browser globals anywhere inside `src/sim/`, `src/schemas/`, `src/data/`, or `src/mods/`.
 - **Consistent Naval Units & Coordinate Frame:** `src/sim/` uses `(m, t, s, rad)` exclusively (`+X` East, `+Y` South, `0 rad` = East, `+θ` = Clockwise, ship bow = `+X`), with forces in `kN`, energy in `kJ`, and seawater density in `t/m³` (`~1.025 t/m³`). Never convert to pixels inside `src/sim/`. See `ARCHITECTURE.md` for the full derived unit table.
 - **Data-Driven Definitions (Pragmatic Early Stage):** Entity and equipment definitions use Zod schemas and `"namespace:id"` string identifiers (e.g., `"core:hull_basic"`). Never introduce numeric block/faction IDs. During early prototyping, typed TypeScript config/constants modules are allowed instead of forcing every tuning number into external JSON files or `cvars.json` upfront.
 - **Unidirectional State & Commands:** `src/render/` reads `Readonly` views of `World` state (no per-frame deep-clone snapshots), and `src/ui/` subscribes to coarse summaries/events. Both mutate simulation state solely via `World.enqueueCommand(...)`.
@@ -24,7 +24,7 @@ Before editing code or proposing a plan at the start of a session:
 - **Strict TypeScript:** Zero `any`, zero `@ts-ignore`, zero unsafe non-null assertions (`!`) unless guarded immediately above.
 - **No Drive-By Refactors:** Only modify files directly required for the current task. Do not reformat unrelated files or rename public interfaces without explicit user approval.
 - **Zero-Allocation Hot Paths:** Avoid creating temporary objects/arrays inside per-tick physics, drag, or render loops where simple math or pooled buffers suffice.
-- **Rapier2D Compat Usage:** Always import from `@dimforge/rapier2d-compat` and ensure async `RAPIER.init()` is awaited once at startup (and in Vitest `beforeAll` hooks). Never leave leaked Rapier rigid bodies or colliders when a ship or debris sinks—explicitly remove them.
+- **Rapier2D Compat Usage:** Always import from `@dimforge/rapier2d-compat` and ensure async `RAPIER.init()` is awaited once at startup (and in Vitest `beforeAll` hooks). Always call `body.recomputeMassPropertiesFromColliders()` after dynamically attaching or detaching colliders, and treat Rapier `ColliderHandle` values as opaque `number` keys (never bitwise-truncate). Never leave leaked Rapier rigid bodies or colliders when a ship or debris sinks—explicitly remove them.
 
 ---
 

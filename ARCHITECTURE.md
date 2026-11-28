@@ -4,34 +4,34 @@
 Tactile, responsive, addictive *Reassembly*-style gameplay on water takes priority over strict over-the-horizon naval realism.
 
 1. **Compound Rigid-Body Ship Physics:** Losing or regrowing blocks immediately shifts ship mass, moment of inertia, and Center of Mass (`localCom`).
-2. **Block-by-Block Destruction, Fracture & Live Reconstruction:** Ships hold an immutable `Blueprint` alongside a mutable `LiveHull`; severed sections detached from the Command Core split into drifting/sinking `Debris` bodies while surviving hulls regrow missing blocks over time.
-3. **Procedural Vector Rendering:** Crisp PixiJS vector geometry (squares, wedges, rotating deck turrets, wakes) for zero sprite-art bottlenecks and high combat readability (custom GLSL shaders optional later).
-4. **Lightweight State-Based Fleet AI:** Fast state machines (`Approach`, `Orbit`, `Kite`, `Regroup`) scaling to dozens of ships (`~50–150` blocks per average ship).
-5. **Declarative Procedural Regions (Later Milestone):** Large open regions generated from biome/sector rules.
-6. **Schema-Validated Moddability:** Zod schemas + `"namespace:id"` string IDs, starting with static core configs and layering external mod packs later.
+2. **Block-by-Block Destruction, Fracture & Live Reconstruction:** Ships hold an immutable `Blueprint` alongside a mutable `LiveHull`; severed sections detached from the Command Core split into drifting/sinking `DebrisChunk` bodies while surviving hulls regrow missing blocks over time.
+3. **Procedural Vector Rendering:** Crisp PixiJS v8 vector geometry (squares, wedges, rotating deck turrets, damage cracks, tracer streaks, shockwaves) for zero sprite-art bottlenecks and high combat readability (custom GLSL shaders optional later).
+4. **Lightweight State-Based Fleet AI:** Zero-allocation state machines (`Approach`, `Orbit`, `Kite`, `Regroup`) scaling smoothly to dozens of ships (`~25–75` blocks per ship).
+5. **Declarative Procedural Regions (M4+):** Large open regions generated from biome/sector rules.
+6. **Schema-Validated Moddability:** Zod schemas + `"namespace:id"` string IDs, starting with typed static core configs (`src/data/`) and layering external mod packs later.
 
 ---
 
 ## 2. Core Stack
-- **Language:** TypeScript 5+ (`strict: true`, `noUncheckedIndexedAccess: true`).
-- **Build & Dev:** Vite (fast HMR in browser, runs cleanly on macOS).
-- **Physics:** `@dimforge/rapier2d-compat` (Rust WASM compiled with bundled compat loader so `RAPIER.init()` works identically in Vite browser builds and Node/Vitest headless tests without custom bundler plugins).
-- **Rendering:** PixiJS v8 (procedural vector and sprite rendering; custom GLSL shaders optional later polish).
-- **UI Overlays:** React + Tailwind CSS (minimal HUD and debug overlays first; Blueprint Editor, Port Trade UI, and CVar panels deferred).
-- **Schemas & Validation:** Zod (single source of truth for runtime validation and static TypeScript types).
-- **Testing:** Vitest (headless simulation, physics, combat, and schema tests).
+- **Language:** TypeScript 5+ (`strict: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`).
+- **Build & Dev:** Vite 8 (fast HMR in browser, runs cleanly on macOS).
+- **Physics:** `@dimforge/rapier2d-compat` (`0.21.x`, Rust WASM compiled with bundled compat loader so `RAPIER.init()` works identically in Vite browser builds and headless Node/Vitest tests).
+- **Rendering:** PixiJS v8 (procedural vector rendering; custom GLSL shaders optional later polish).
+- **UI Overlays:** React 19 + Tailwind CSS v4 (minimal ~10 Hz HUD & telemetry controls first; Blueprint Editor, Port Trade UI, and CVar panels deferred).
+- **Schemas & Validation:** Zod v4 (single source of truth for runtime validation and static TypeScript types).
+- **Testing:** Vitest (`environment: 'node'` to structurally enforce headless purity).
 
 ---
 
 ## 3. World Coordinate System, Units & Frame
-Every module inside `src/sim/` MUST use consistent `(m, t, s, rad)` naval SI-scaled units. Pixel conversion happens exclusively in `src/render/`.
+Every module inside `src/sim/`, `src/schemas/`, and `src/data/` MUST use consistent `(m, t, s, rad)` naval SI-scaled units. Pixel conversion happens exclusively in `src/render/`.
 
 - **Coordinate Frame (Y-Down, matches PixiJS natively to avoid Y-flip bugs):**
   - `+X` = East (Right)
   - `+Y` = South (Down)
   - `0 rad` = Facing East (`+X`)
   - Positive rotation = Clockwise (`+θ` turns from `+X` toward `+Y`)
-  - Ship local forward axis = `+X` (Bow points toward `+X`, Stern toward `-X`)
+  - Ship local forward axis = `+X` (Bow points toward `+X`, Stern toward `-X`, Starboard toward `+Y`, Port toward `-Y`)
 - **Fixed Simulation Step:** `FIXED_DT = 1 / 60` s (`60 Hz`).
 
 ### Consistent Derived Units (`m, t, s, rad`)
@@ -53,61 +53,81 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 
 ---
 
-## 4. Ship Grid, Compound Physics & Naval Hydrodynamics Contracts
+## 4. Implemented Simulation & Combat Contracts (M1–M3)
 
 ### Orthogonal Block + Wedge Grid
 - **Cell Size:** `1 grid cell = 2.0 m × 2.0 m` (`CELL_SIZE_M = 2.0`).
-- **Block Shapes:** Supports `1×1` / multi-cell rectangles plus `1×1` and `2×1` right-triangle wedges/slopes for sharp bows and angled hulls.
-- **Single Block Layer (Initially):** One block occupies a cell; `Turret` blocks are structural deck blocks whose `360°` rotating barrels ignore same-ship colliders.
-- **Target Ship Block Counts:** Gunboat/Scout `15–35` blocks; Frigate/Cruiser `60–150` blocks; Capital Ship `250–450` blocks.
+- **Implemented Block Shapes:** `1×1` `square` and `1×1` right-triangle `wedge` (`0..3` CW `90°` rotations with cardinal solid-face masks `[east, south, west, north]`; multi-cell blocks optional in M4+).
+- **Single Block Layer:** One block occupies a cell; `Turret` blocks are structural deck blocks whose `360°` rotating barrels ignore same-ship colliders.
+- **Current Fleet Block Counts:** Gunboat Striker `25` blocks; Corvette Mk I `61` blocks; Artillery Frigate `75` blocks (Capital Ships `150–450` blocks planned for M4+).
 
-### `1×1` Command Core at `(0, 0)` Invariant
-- Every ship blueprint anchors around a `1×1` Command Core at `(gx: 0, gy: 0)`, guaranteeing a true centerline spine (`gy = 0`) for mirror symmetry (`(gx, +gy)` ↔ `(gx, -gy)`).
+### `1×1` Command Core at `(0, 0)` & Rapier Mass Invariant
+- Every blueprint anchors a single `"core:command"` block at `(gx: 0, gy: 0)`, guaranteeing a true centerline spine (`gy = 0`) for mirror symmetry (`(gx, +gy)` ↔ `(gx, -gy)`).
 - Rapier `RigidBody` local origin `(0, 0)` is permanently pinned to the Command Core (`body.translation()` = world position of `(0, 0)`), preventing visual jumps when blocks break off or regrow.
-- Live attached blocks mount as Rapier box/convex colliders at `(gx * CELL_SIZE_M, gy * CELL_SIZE_M)` with `friction = 0`, enabling `O(1)` `ColliderHandle -> block` lookup while Rapier automatically recomputes `mass`, `angularInertia`, and `localCom` in WASM.
-- BFS structural connectivity always starts from `(0, 0)`: connected blocks remain part of the ship; disconnected pieces spawn `Debris` rigid bodies; destroying `(0, 0)` destroys the ship.
+- Live attached blocks mount one Rapier `cuboid` or `triangle` collider at `(gx * CELL_SIZE_M, gy * CELL_SIZE_M)` with `friction = 0` and explicit `setMass(massT)`.
+- `body.recomputeMassPropertiesFromColliders()` is called immediately whenever colliders are attached or detached so `mass`, `principalInertia`, and `localCom` update instantaneously (even while `PAUSED`).
+- Rapier `ColliderHandle` values are treated strictly as opaque `number` keys (`Map<number, ColliderSlotRef>`, never bitwise-truncated).
+- Single-root BFS from slot `0` (`(0, 0)`) across mutually solid cardinal faces detaches severed pieces into hydrodynamically damped `DebrisChunk` bodies (`8.0 s` lifetime, explicit body/collider cleanup); surviving hulls regrow adjacent missing blocks outward after a `3.0 s` post-damage cooldown (`0.30 s`/block).
 
-### Propulsion & Water Keel Drag
-- **Physical Thrusters (`addForceAtPoint`):** Engine/propeller blocks apply thrust at their physical local mount offset so engine or hull loss genuinely alters handling.
-- **Smart Helm Allocation:** Player/AI provides high-level helm intent (throttle + turn/heading), and a per-ship helm allocator drives surviving thrusters/rudders.
-- **Anisotropic Water Drag ("Keel Feel"):** Submerged blocks apply low longitudinal drag (`±X`) and strong lateral keel resistance (`±Y`) plus angular damping so ships carve wakes through water rather than sliding endlessly sideways.
+### Propulsion & Anisotropic Hydrodynamics
+- **Anisotropic Water Drag ("Keel Feel"):** Shared per-block drag (`applyHydrodynamicDrag`) applies low longitudinal drag (`±X`) and `~30×` stronger lateral keel drag (`±Y`) weighted by block area (`1.0` square, `0.5` wedge) across both `Ship` and `DebrisChunk`, producing carving turns and length-scaled angular damping.
+- **Physical Thrusters & Smart Helm (`applyShipHelm`):** Engine blocks apply force at their physical mount via `addForceAtPoint` with `±30°` nozzle gimbal vectoring, port/starboard differential thrust, zero-speed pivot boost, and a capped `35%` yaw-rate stabilizer.
+
+### Weapons, Swept Projectiles & Friendly-Fire Contract (M2–M3)
+- **Ship-Agnostic Aim/Fire State:** Every `Ship` exposes `(aimWorldX_M, aimWorldY_M, fireInput)` driven identically by player `InputController` or fleet AI.
+- **Turrets (`stepShipTurrets`):** Rotate via shortest signed angle (`turnRateRadS`), apply deterministic `SeededPrng` spread, inherit mount velocity (`velocityAtPoint`), and impart equal-and-opposite physical recoil (`applyImpulseAtPoint`).
+- **Swept Raycast Projectiles (`ProjectileManager`):** Step via `rapierWorld.castRay`:
+  - Always ignore `ownerShipId` colliders.
+  - Ignore same-faction colliders by default (`friendlyFire: false`), with `friendlyFire: true` wired in `WorldOptions` for **M4+ Hardcore / Realistic Mode**.
+  - Collide with opposing hulls, floating debris, and static rock islands (natural cover).
+  - Apply impact knockback (`applyImpulseAtPoint`), direct block HP damage, and linear-falloff HE splash damage feeding M1 BFS fracture.
+
+### 4-State Fleet AI Contract (M3)
+- Zero-allocation `stepFleetAi` transitions with hysteresis across `Approach`, `Orbit`, `Kite`, and `Regroup` (`< 65%` hull or `0` weapons retreats until `>= 88%` reconstructed), using `0.85×` sticky target distance bias, rock + ship separation steering, PD helm control, relative-velocity ballistic lead aiming, and rock-cover fire gating.
 
 ---
 
 ## 5. Dependency Graph & State Boundaries
 
 ```text
-src/schemas/ (Zod) ◀── src/data/ or data/core/
+src/schemas/ (Zod) ◀── src/data/ (Blocks & Blueprints)
          │
          ▼
-   src/sim/ (Headless, Deterministic)
-     │                        ▲
-     │ Readonly World View    │ World.enqueueCommand(...)
-     ▼                        │
-src/render/ (PixiJS) ◀── src/ui/ (React, ~10 Hz / Events)
+   src/sim/ (Headless World, Physics, Fracture, Combat, AI)
+     │                              ▲
+     │ Readonly World View          │ World.enqueueCommand(...)
+     ▼                              │
+src/render/ (PixiJS v8)    src/input/ (Keyboard & Mouse)
+     ▲                              ▲
+     └────────── src/ui/ (React ~10 Hz HUD)
 ```
 
-- **Schemas & Core Data (`src/schemas/`, `src/data/` or `data/core/`):** Zod schemas validate static core definitions first. External mod-pack merging and overrides are deferred until the core gameplay loop is solid.
-- **Headless Simulation (`src/sim/`):** Pure TypeScript + `@dimforge/rapier2d-compat` (`World`, physics, entities, seeded PRNG). Zero imports from `pixi.js`, `react`, `window`, `document`, or DOM globals.
-- **State Read Path (Zero-Allocation Friendly):** `src/render/` reads a `Readonly` view of `World` state each animation frame (using lightweight `prev`/`curr` transform interpolation if needed—never deep-cloning the full world at 60 Hz). `src/ui/` (React) subscribes to coarse UI summaries at ~10 Hz or on discrete events.
-- **Mutation Write Path:** Both `src/render/` (input controllers) and `src/ui/` treat simulation state as strictly read-only and mutate it exclusively via `World.enqueueCommand(...)`.
+- **Schemas & Core Data (`src/schemas/`, `src/data/`):** Zod schemas validate static core block and blueprint definitions. External mod-pack loading is deferred to M4e.
+- **Headless Simulation (`src/sim/`):** Pure TypeScript + `@dimforge/rapier2d-compat`. Zero imports from `pixi.js`, `react`, `window`, `document`, or DOM globals (enforced by running Vitest in `environment: 'node'`).
+- **State Read Path (Zero-Allocation Friendly):** `src/render/` reads `Readonly` views of `World` state each animation frame (never deep-cloning the world at 60 Hz). `src/ui/` (React) polls coarse UI summaries at `10 Hz` (`100 ms`).
+- **Mutation Write Path:** `src/input/` and `src/ui/` mutate simulation state exclusively via `World.enqueueCommand(...)`.
 
 ---
 
-## 6. Scope Phasing & Barebones Milestone Roadmap
+## 6. Milestone Status & Modular M4+ Roadmap
 
-| Locked Now (Day-1 Foundations) | Deferred to Later Milestones |
+| Locked Foundations | Deferred / M4+ Systems |
 | :--- | :--- |
-| Headless `src/sim/` purity (zero Pixi/React/DOM imports) | External `ModLoader` pack/override pipeline |
-| `(m, t, s, rad -> kN, kJ)` unit system & Y-down CW frame | CVar UI panel & forcing every prototype constant into external JSON |
-| `2.0 m` grid + `1×1` Command Core pinned at `(0, 0)` | Custom GLSL bathymetry/wake shaders |
-| Unidirectional `World.enqueueCommand(...)` + `Readonly` render views | Declarative procedural world/biome generation |
-| Deterministic seeded PRNG in `src/sim/` | Island radar occlusion |
-| Explicit Rapier2D body/collider cleanup & `"namespace:id"` strings | Ship Blueprint Editor & Port Trade / campaign UIs |
+| Headless `src/sim/`, `src/schemas/`, `src/data/` purity | Interactive Ship Blueprint Editor (M4a) |
+| `(m, t, s, rad -> kN, kJ)` unit system & Y-down CW frame | Hardcore Mode UI & Flagship Re-Possession (M4b) |
+| `2.0 m` grid + `1×1` Command Core pinned at `(0, 0)` | Declarative Procedural Regions & Biomes (M4c) |
+| Unidirectional `World.enqueueCommand(...)` + `Readonly` views | Persistent Vector Wakes & Custom GLSL Shaders (M4d) |
+| Deterministic `SeededPrng` + explicit Rapier body/collider cleanup | External `ModLoader` JSON pack/override pipeline (M4e) |
 
-### Ordered Milestones
-- **M0 — Minimal Barebones Scaffold & Core Loop:** `package.json`, Vite, Vitest, Rapier2D init, seeded PRNG, fixed-step `World` + command queue, PixiJS reference grid + camera pan/zoom, minimal React HUD.
-- **M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy:** Static blueprint (`Core`, squares, wedges, thrusters), smart helm + `addForceAtPoint`, anisotropic keel drag, live `CoM` debug overlay, click-to-destroy & regrow blocks + BFS debris split.
-- **M2 — Weapons & Combat Loop:** Rotating turret blocks, projectiles/explosions, per-collider block damage.
-- **M3 — Lightweight State AI Skirmishes:** Dozens of AI ships fighting, fracturing, and reconstructing (same-faction friendly-fire pass-through by default).
-- **M4+ — Ship Builder UI, Procedural Regions, Custom Shaders, External Mod Loader & Hardcore Mode:** Layered on once M1–M3 feel genuinely addictive, including a **Hardcore / Realistic Mode** toggle (`friendlyFire: true`) where allied shots and HE splash damage friendly hulls.
+### Completed Milestones
+- **M0 — Minimal Barebones Scaffold & Core Loop `[Complete]`:** Vite 8 + TypeScript + Tailwind CSS v4 + Vitest (Node), Zod identifier/grid schemas, `SeededPrng`, `World` fixed-step loop + command queue, PixiJS v8 meter grid & pan/zoom `Viewport`, and `10 Hz` React `Hud`.
+- **M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy `[Complete]`:** Block/blueprint schemas (`square`, `wedge`), anisotropic water keel drag, physical `addForceAtPoint` gimbaled thrusters, live `recomputeMassPropertiesFromColliders()` `CoM`/inertia updates, single-root BFS fracture into `DebrisChunk`s, timed outward reconstruction, and `F1` physics debug vectors.
+- **M2 — Weapons & Combat Loop `[Complete]`:** `360°` rotating turret blocks (`core:turret_autocannon`, `core:turret_cannon`), swept `castRay` projectiles with owner-hull immunity & rock occlusion, recoil/knockback impulses, per-block HP & HE splash craters, tracer/shockwave rendering, and `Follow (C)` / `Free (C)` camera switching.
+- **M3 — Lightweight State AI Skirmishes `[Complete]`:** 4-state fleet AI (`Approach`, `Orbit`, `Kite`, `Regroup`), `Gunboat Striker` & `Artillery Frigate` blueprints, lead aiming, rock/ship avoidance, `4v4` skirmish + `+4v4 Wave` spawner, `Pilot: Manual / AI (G)` toggle, `F1` AI state rings, and `friendlyFire` toggle (`false` default; `true` wired for M4+).
+
+### Planned M4+ Slices (Modular, Piece-by-Piece)
+- **M4a — Interactive Ship Blueprint Editor:** Grid build/erase, `gy = 0` mirror symmetry, block/turret rotation, live mass/`CoM`/thrust stats, JSON import/export, and instant "Test in Skirmish".
+- **M4b — Skirmish Rules, Flagship Re-Possession & Hardcore Mode:** Toggleable **Hardcore / Realistic Mode** (`friendlyFire: true`) in UI, arena boundaries/objectives, and *Reassembly*-style switching command to an allied ship if the flagship is destroyed.
+- **M4c — Declarative Procedural Regions & Obstacles:** Seeded archipelago/sector generation with varied island polygons and region-specific encounters.
+- **M4d — Visual Polish & Water Effects:** Persistent vector/ribbon ship wakes, barrel recoil kickback, and optional custom GLSL water/bathymetry shaders.
+- **M4e — External Mod Pack Loader:** Runtime JSON mod manifest & override merging on top of `src/schemas/`.
