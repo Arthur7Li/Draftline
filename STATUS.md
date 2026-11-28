@@ -1,14 +1,13 @@
 # Project Status
-- **Current Milestone:** `M0 — Minimal Barebones Scaffold & Core Loop (Complete) -> Ready for M1`
-- **Last Completed:** Scaffolded M0 (`package.json`, TypeScript/Vite/Vitest/Tailwind v4 configs, Zod ID/grid schemas, headless `World` + Rapier2D compat + Mulberry32 `SeededPrng`, PixiJS v8 `2.0 m` / `20.0 m` world-space viewport with pan/zoom, and ~10 Hz React `Hud`) and verified all automated and browser checks (2026-11-27).
-- **Verified Passing:** `typecheck` (0 errors), `test` (3 files, 10 passing in Node), `build` (`vite build` clean), and live browser verification (`http://127.0.0.1:5173/`, zero console errors, Pause / Step +1 / Reset verified).
+- **Current Milestone:** `M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy (Complete) -> Ready for M2`
+- **Last Completed:** Implemented M1 block/blueprint schemas (`src/schemas/{block,blueprint}.ts`), core blocks & 61-block `core:corvette_mk1` blueprint (`src/data/{blocks,blueprints}.ts`), anisotropic water keel drag (`src/sim/hydrodynamics.ts`), gimbaled + differential physical helm (`src/sim/helm.ts`), compound `Ship` anchored at `(0, 0)` with live `recomputeMassPropertiesFromColliders()` & timed outward reconstruction (`src/sim/ship.ts`), zero-allocation BFS fracture into sinking `DebrisChunk`s (`src/sim/{fracture,debris}.ts`), PixiJS v8 procedural vector + `F1` CoM/vector renderer (`src/render/shipRenderer.ts`), input controller (`src/input/controller.ts`), and M1 telemetry HUD (`src/ui/Hud.tsx`). (2026-11-28)
+- **Verified Passing:** `typecheck` (0 errors), `test` (6 files, 20 passing in Node), `build` (`vite build` clean), and live browser verification (`http://127.0.0.1:5173/`, zero console errors, Pause + click-to-destroy BFS pod severing + CoM shift + `W+D` flight + `Repair Hull` verified).
 - **Active Decisions / Notes:**
-  - Gameplay direction: *Reassembly*-inspired compound block physics, live hull reconstruction, procedural vector graphics, and scalable state AI on water.
-  - Ship physics & grid locked: `CELL_SIZE_M = 2.0`, `1×1` Command Core at `(0, 0)` pinned to Rapier `RigidBody` origin, dynamic `localCom`/inertia from per-block colliders, physical `addForceAtPoint` thrusters + smart helm + anisotropic keel drag.
-  - Headless purity enforced by running Vitest in `environment: 'node'` (`typeof window === 'undefined'`).
+  - `World` constructor preserves `new World(seed)` (empty world) and supports `new World({ sandbox: true })` for the interactive browser toy.
+  - `body.recomputeMassPropertiesFromColliders()` is called immediately after collider attach/detach so mass, inertia, and `localCom` update even while paused.
+  - Analytical O(1) point hit-testing (`findAliveSlotAtWorldPoint`) enables click-to-destroy at Tick 0 and while paused alongside `lookupSlotByCollider` for Rapier collision lookups.
 - **Next Recommended Tasks:**
-  1. Design & implement **M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy**:
-     - Zod block & blueprint schemas (`Core`, `HullSquare`, `Wedge`, `Thruster`).
-     - Compound `Ship` entity (`1×1` Command Core at `(0, 0)`, 1 Rapier collider per block, `O(1)` `ColliderHandle -> block` lookup).
-     - Anisotropic water keel drag + physical `addForceAtPoint` thrusters + smart helm steering (`W/A/S/D`).
-     - Debug `CoM` marker + click-to-destroy block -> BFS fracture into `Debris` -> timed block regrowth.
+  1. Design & `/plan` **M2 — Weapons & Combat Loop**:
+     - Turret block definitions (`360°` rotating deck mounts whose projectiles ignore same-ship colliders).
+     - Ballistic projectiles / missiles with Rapier raycast or swept collision -> `lookupSlotByCollider` per-block HP damage -> triggers existing M1 BFS fracture & debris!
+     - Target dummy / sparring hull to shoot apart and watch reconstruct.

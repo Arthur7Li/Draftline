@@ -1,0 +1,106 @@
+import type RAPIER from '@dimforge/rapier2d-compat';
+import { getSolidFaces, OPPOSITE_DIR } from '../data/blocks';
+import type { BlockDef, BlockRotation } from '../schemas/block';
+import type { HelmThrusterSlot } from './helm';
+import type { HydroSlot } from './hydrodynamics';
+
+export interface ReadonlyShipSlotView {
+  readonly index: number;
+  readonly gx: number;
+  readonly gy: number;
+  readonly localX_M: number;
+  readonly localY_M: number;
+  readonly def: BlockDef;
+  readonly rotation: BlockRotation;
+  readonly alive: boolean;
+  readonly hp: number;
+  readonly thrustRatio: number;
+  readonly gimbalRad: number;
+  readonly justRegrewS: number;
+}
+
+export interface ReadonlyShipView {
+  readonly id: number;
+  readonly blueprintId: string;
+  readonly name: string;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly rotationRad: number;
+  readonly vx_MS: number;
+  readonly vy_MS: number;
+  readonly speed_MS: number;
+  readonly angvelRadS: number;
+  readonly massT: number;
+  readonly inertiaTM2: number;
+  readonly localComX_M: number;
+  readonly localComY_M: number;
+  readonly worldComX_M: number;
+  readonly worldComY_M: number;
+  readonly aliveCount: number;
+  readonly totalCount: number;
+  readonly regrowCooldownS: number;
+  readonly isReconstructing: boolean;
+  readonly slots: readonly ReadonlyShipSlotView[];
+}
+
+export interface MutableShipView {
+  id: number;
+  blueprintId: string;
+  name: string;
+  x_M: number;
+  y_M: number;
+  rotationRad: number;
+  vx_MS: number;
+  vy_MS: number;
+  speed_MS: number;
+  angvelRadS: number;
+  massT: number;
+  inertiaTM2: number;
+  localComX_M: number;
+  localComY_M: number;
+  worldComX_M: number;
+  worldComY_M: number;
+  aliveCount: number;
+  totalCount: number;
+  regrowCooldownS: number;
+  isReconstructing: boolean;
+  slots: readonly ReadonlyShipSlotView[];
+}
+
+export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
+  readonly index: number;
+  readonly gx: number;
+  readonly gy: number;
+  readonly distFromCore: number;
+  readonly neighbors: [number, number, number, number];
+  alive: boolean;
+  hp: number;
+  collider: RAPIER.Collider | null;
+  justRegrewS: number;
+}
+
+export interface ColliderRegistryCallbacks {
+  readonly onAttach: (colliderHandle: number, shipId: number, slotIndex: number) => void;
+  readonly onDetach: (colliderHandle: number) => void;
+}
+
+const COORD_OFFSET = 2048;
+
+export function packGridCoord(gx: number, gy: number): number {
+  return ((gx + COORD_OFFSET) << 12) | ((gy + COORD_OFFSET) & 0xfff);
+}
+
+/** Checks whether slot A and adjacent slot B (at cardinal direction dirFromAToB) share solid faces. */
+export function areSlotsStructurallyConnected(
+  a: Pick<ShipSlot, 'def' | 'rotation'>,
+  dirFromAToB: number,
+  b: Pick<ShipSlot, 'def' | 'rotation'>,
+): boolean {
+  const facesA = getSolidFaces(a.def.shape, a.rotation);
+  const facesB = getSolidFaces(b.def.shape, b.rotation);
+  const opp = OPPOSITE_DIR[dirFromAToB];
+  if (opp === undefined) {
+    return false;
+  }
+  return Boolean(facesA[dirFromAToB] && facesB[opp]);
+}

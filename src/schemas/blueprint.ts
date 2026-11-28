@@ -1,0 +1,60 @@
+import { z } from 'zod';
+import { BlockRotationSchema } from './block';
+import { NamespacedIdSchema } from './identifiers';
+
+export const BlueprintBlockSchema = z.object({
+  gx: z.number().int(),
+  gy: z.number().int(),
+  blockId: NamespacedIdSchema,
+  rotation: BlockRotationSchema.default(0),
+});
+
+export type BlueprintBlock = z.infer<typeof BlueprintBlockSchema>;
+
+export const ShipBlueprintSchema = z
+  .object({
+    id: NamespacedIdSchema,
+    name: z.string().min(1),
+    blocks: z.array(BlueprintBlockSchema).min(1),
+  })
+  .superRefine((bp, ctx) => {
+    const seen = new Set<string>();
+    let coreCount = 0;
+
+    for (let i = 0; i < bp.blocks.length; i += 1) {
+      const b = bp.blocks[i];
+      if (b === undefined) {
+        continue;
+      }
+      const key = `${b.gx},${b.gy}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['blocks', i],
+          message: `Duplicate block coordinate (${b.gx}, ${b.gy})`,
+        });
+      }
+      seen.add(key);
+
+      if (b.blockId === 'core:command') {
+        coreCount += 1;
+        if (b.gx !== 0 || b.gy !== 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['blocks', i],
+            message: `Command core must be anchored at (0, 0), got (${b.gx}, ${b.gy})`,
+          });
+        }
+      }
+    }
+
+    if (coreCount !== 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['blocks'],
+        message: `Blueprint must contain exactly 1 "core:command" block, found ${coreCount}`,
+      });
+    }
+  });
+
+export type ShipBlueprint = z.infer<typeof ShipBlueprintSchema>;

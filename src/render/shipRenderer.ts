@@ -1,0 +1,297 @@
+import { Container, Graphics } from 'pixi.js';
+import { CELL_SIZE_M } from '../sim/constants';
+import type { ReadonlyDebrisView } from '../sim/debris';
+import type { ReadonlyShipView } from '../sim/shipTypes';
+import type { ReadonlyObstacleView, ReadonlyWorldState } from '../sim/worldTypes';
+import { drawArrow, drawBlockGeometry, drawGhostBlock } from './vectorShapes';
+
+interface ShipVisualEntry {
+  readonly container: Container;
+  readonly hull: Graphics;
+  readonly plumes: Graphics;
+}
+
+/**
+ * Procedural PixiJS v8 vector renderer for ships, debris, rocks, and F1 debug vectors.
+ * Operates strictly in world meter coordinates inside viewport.worldLayer.
+ */
+export class ShipRenderer {
+  private readonly rootLayer: Container;
+  private readonly obstacleGraphics = new Graphics();
+  private readonly debrisLayer = new Container();
+  private readonly shipLayer = new Container();
+  private readonly debugGraphics = new Graphics();
+
+  private readonly shipVisuals = new Map<number, ShipVisualEntry>();
+  private readonly debrisGraphics = new Map<number, Graphics>();
+  private drawnObstacleCount = -1;
+  private debugEnabled = true;
+
+  constructor(worldLayer: Container) {
+    this.rootLayer = new Container();
+    this.rootLayer.addChild(
+      this.obstacleGraphics,
+      this.debrisLayer,
+      this.shipLayer,
+      this.debugGraphics,
+    );
+    worldLayer.addChild(this.rootLayer);
+  }
+
+  isDebugEnabled(): boolean {
+    return this.debugEnabled;
+  }
+
+  setDebugEnabled(enabled: boolean): void {
+    this.debugEnabled = enabled;
+    this.debugGraphics.visible = enabled;
+  }
+
+  toggleDebug(): boolean {
+    this.setDebugEnabled(!this.debugEnabled);
+    return this.debugEnabled;
+  }
+
+  render(state: ReadonlyWorldState): void {
+    this.syncObstacles(state.obstacles);
+    this.syncDebris(state.debris);
+    this.syncShips(state.ships);
+    if (this.debugEnabled) {
+      this.drawDebugOverlay(state.ships);
+    } else {
+      this.debugGraphics.clear();
+    }
+  }
+
+  private syncObstacles(obstacles: readonly ReadonlyObstacleView[]): void {
+    if (this.drawnObstacleCount === obstacles.length) {
+      return;
+    }
+    this.drawnObstacleCount = obstacles.length;
+    const g = this.obstacleGraphics;
+    g.clear();
+
+    for (let i = 0; i < obstacles.length; i += 1) {
+      const obs = obstacles[i];
+      if (obs === undefined) {
+        continue;
+      }
+      const pts: number[] = [];
+      const sides = 8;
+      for (let s = 0; s < sides; s += 1) {
+        const a = (s / sides) * Math.PI * 2;
+        const wobble = s % 2 === 0 ? 1.0 : 0.88;
+        pts.push(
+          obs.x_M + Math.cos(a) * obs.radius_M * wobble,
+          obs.y_M + Math.sin(a) * obs.radius_M * wobble,
+        );
+      }
+      g.poly(pts);
+      g.fill({ color: 0x1e293b, alpha: 0.95 });
+      g.stroke({ width: 0.2, color: 0x475569, alpha: 0.95 });
+    }
+  }
+
+  private syncDebris(debris: readonly ReadonlyDebrisView[]): void {
+    const activeIds = new Set<number>();
+    const halfM = CELL_SIZE_M * 0.5;
+
+    for (let i = 0; i < debris.length; i += 1) {
+      const chunk = debris[i];
+      if (chunk === undefined) {
+        continue;
+      }
+      activeIds.add(chunk.id);
+      let g = this.debrisGraphics.get(chunk.id);
+      if (g === undefined) {
+        g = new Graphics();
+        for (let b = 0; b < chunk.blocks.length; b += 1) {
+          const blk = chunk.blocks[b];
+          if (blk !== undefined) {
+            drawBlockGeometry(
+              g,
+              blk.def,
+              blk.rotation,
+              blk.localX_M,
+              blk.localY_M,
+              halfM,
+              0.78,
+              0x94a3b8,
+              0.1,
+            );
+          }
+        }
+        this.debrisGraphics.set(chunk.id, g);
+        this.debrisLayer.addChild(g);
+      }
+      g.position.set(chunk.x_M, chunk.y_M);
+      g.rotation = chunk.rotationRad;
+      g.alpha = chunk.fadeAlpha;
+    }
+
+    for (const [id, g] of this.debrisGraphics.entries()) {
+      if (!activeIds.has(id)) {
+        this.debrisLayer.removeChild(g);
+        g.destroy();
+        this.debrisGraphics.delete(id);
+      }
+    }
+  }
+
+  private syncShips(ships: readonly ReadonlyShipView[]): void {
+    const activeIds = new Set<number>();
+    const halfM = CELL_SIZE_M * 0.5;
+
+    for (let i = 0; i < ships.length; i += 1) {
+      const ship = ships[i];
+      if (ship === undefined) {
+        continue;
+      }
+      activeIds.add(ship.id);
+      let entry = this.shipVisuals.get(ship.id);
+      if (entry === undefined) {
+        const container = new Container();
+        const hull = new Graphics();
+        const plumes = new Graphics();
+        container.addChild(plumes, hull);
+        entry = { container, hull, plumes };
+        this.shipVisuals.set(ship.id, entry);
+        this.shipLayer.addChild(container);
+      }
+
+      entry.container.position.set(ship.x_M, ship.y_M);
+      entry.container.rotation = ship.rotationRad;
+
+      this.drawShipHull(entry.hull, ship, halfM);
+      this.drawShipPlumes(entry.plumes, ship, halfM);
+    }
+
+    for (const [id, entry] of this.shipVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.shipLayer.removeChild(entry.container);
+        entry.container.destroy({ children: true });
+        this.shipVisuals.delete(id);
+      }
+    }
+  }
+
+  private drawShipHull(g: Graphics, ship: ReadonlyShipView, halfM: number): void {
+    g.clear();
+    for (let i = 0; i < ship.slots.length; i += 1) {
+      const slot = ship.slots[i];
+      if (slot === undefined) {
+        continue;
+      }
+      if (slot.alive) {
+        const strokeColor = slot.justRegrewS > 0 ? 0x67e8f9 : slot.def.strokeColor;
+        const strokeWidth = slot.justRegrewS > 0 ? 0.16 : 0.1;
+        drawBlockGeometry(
+          g,
+          slot.def,
+          slot.rotation,
+          slot.localX_M,
+          slot.localY_M,
+          halfM,
+          0.95,
+          strokeColor,
+          strokeWidth,
+        );
+      } else if (this.debugEnabled) {
+        drawGhostBlock(g, slot.def, slot.rotation, slot.localX_M, slot.localY_M, halfM);
+      }
+    }
+  }
+
+  private drawShipPlumes(g: Graphics, ship: ReadonlyShipView, halfM: number): void {
+    g.clear();
+    for (let i = 0; i < ship.slots.length; i += 1) {
+      const slot = ship.slots[i];
+      if (slot === undefined || !slot.alive || Math.abs(slot.thrustRatio) <= 0.02) {
+        continue;
+      }
+      const dirAngle = slot.rotation * (Math.PI * 0.5) + slot.gimbalRad;
+      const exhaustAngle = slot.thrustRatio >= 0 ? dirAngle + Math.PI : dirAngle;
+      const ex = Math.cos(exhaustAngle);
+      const ey = Math.sin(exhaustAngle);
+      const px = -ey;
+      const py = ex;
+
+      const baseX = slot.localX_M + ex * halfM;
+      const baseY = slot.localY_M + ey * halfM;
+      const plumeLen = (0.7 + Math.abs(slot.thrustRatio) * 1.9) * CELL_SIZE_M * 0.5;
+      const halfWidth = 0.45;
+
+      g.poly([
+        baseX + px * halfWidth,
+        baseY + py * halfWidth,
+        baseX + ex * plumeLen,
+        baseY + ey * plumeLen,
+        baseX - px * halfWidth,
+        baseY - py * halfWidth,
+      ]);
+      g.fill({ color: slot.thrustRatio >= 0 ? 0x38bdf8 : 0xfbbf24, alpha: 0.78 });
+    }
+  }
+
+  private drawDebugOverlay(ships: readonly ReadonlyShipView[]): void {
+    const g = this.debugGraphics;
+    g.clear();
+
+    for (let i = 0; i < ships.length; i += 1) {
+      const ship = ships[i];
+      if (ship === undefined) {
+        continue;
+      }
+
+      g.moveTo(ship.x_M, ship.y_M);
+      g.lineTo(ship.worldComX_M, ship.worldComY_M);
+      g.stroke({ width: 0.08, color: 0xfacc15, alpha: 0.75 });
+
+      drawArrow(
+        g,
+        ship.worldComX_M,
+        ship.worldComY_M,
+        ship.worldComX_M + ship.vx_MS * 0.45,
+        ship.worldComY_M + ship.vy_MS * 0.45,
+        0x10b981,
+        0.12,
+      );
+
+      const cos = Math.cos(ship.rotationRad);
+      const sin = Math.sin(ship.rotationRad);
+      for (let s = 0; s < ship.slots.length; s += 1) {
+        const slot = ship.slots[s];
+        if (slot === undefined || !slot.alive || Math.abs(slot.thrustRatio) <= 0.02) {
+          continue;
+        }
+        const wx = ship.x_M + slot.localX_M * cos - slot.localY_M * sin;
+        const wy = ship.y_M + slot.localX_M * sin + slot.localY_M * cos;
+        const forceAngle = ship.rotationRad + slot.rotation * (Math.PI * 0.5) + slot.gimbalRad;
+        const arrowLen = slot.thrustRatio * 4.5;
+        drawArrow(
+          g,
+          wx,
+          wy,
+          wx + Math.cos(forceAngle) * arrowLen,
+          wy + Math.sin(forceAngle) * arrowLen,
+          0xf97316,
+          0.11,
+        );
+      }
+
+      const r = 0.55;
+      g.circle(ship.worldComX_M, ship.worldComY_M, r);
+      g.moveTo(ship.worldComX_M - r * 1.6, ship.worldComY_M);
+      g.lineTo(ship.worldComX_M + r * 1.6, ship.worldComY_M);
+      g.moveTo(ship.worldComX_M, ship.worldComY_M - r * 1.6);
+      g.lineTo(ship.worldComX_M, ship.worldComY_M + r * 1.6);
+      g.stroke({ width: 0.12, color: 0xfacc15, alpha: 0.95 });
+    }
+  }
+
+  destroy(): void {
+    this.rootLayer.destroy({ children: true });
+    this.shipVisuals.clear();
+    this.debrisGraphics.clear();
+  }
+}

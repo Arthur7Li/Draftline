@@ -1,4 +1,11 @@
 export type SimCommand =
   | { readonly type: 'set_paused'; readonly paused: boolean }
   | { readonly type: 'step_once' }
-  | { readonly type: 'reset_world'; readonly seed?: number };
+  | { readonly type: 'reset_world'; readonly seed?: number }
+  | { readonly type: 'set_helm'; readonly throttle: number; readonly turn: number }
+  | {
+      readonly type: 'destroy_block_at_point';
+      readonly worldX_M: number;
+      readonly worldY_M: number;
+    }
+  | { readonly type: 'repair_ship' };

@@ -1,6 +1,6 @@
-import { Application, Graphics } from 'pixi.js';
-import { CELL_SIZE_M, MAJOR_GRID_SIZE_M } from '../sim/constants';
-import type { ReadonlyWorldState } from '../sim/world';
+import { Application, Container, Graphics } from 'pixi.js';
+import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { drawReferenceGrid } from './gridOverlay';
 
 export interface ReadonlyCameraView {
   readonly centerX_M: number;
@@ -8,36 +8,41 @@ export interface ReadonlyCameraView {
   readonly pixelsPerMeter: number;
   readonly viewportWidthPx: number;
   readonly viewportHeightPx: number;
+  readonly followEnabled: boolean;
 }
 
 const DEFAULT_PPM = 16;
 const MIN_PPM = 2;
 const MAX_PPM = 80;
 const ZOOM_STEP_FACTOR = 1.12;
-const AXIS_ARROW_LENGTH_M = CELL_SIZE_M * 3;
-const AXIS_HEAD_LENGTH_PX = 8;
-const AXIS_HEAD_HALF_WIDTH_PX = 4;
+const CLICK_DRAG_THRESHOLD_PX = 5;
 
 /**
- * PixiJS v8 viewport rendering world-space meter reference lines and origin axes.
- * Handles pointer pan and cursor-centered wheel zoom.
+ * PixiJS v8 viewport rendering world-space meter reference lines, origin axes,
+ * and a meter-scaled worldLayer container for game entities.
  */
 export class Viewport {
   private readonly app: Application;
   private readonly container: HTMLElement;
   private readonly gridGraphics: Graphics;
+  readonly worldLayer: Container;
   private readonly resizeObserver: ResizeObserver;
 
   private centerX_M = 0;
   private centerY_M = 0;
   private pixelsPerMeter = DEFAULT_PPM;
+  private followEnabled = true;
   private dirty = true;
   private destroyed = false;
 
   private dragging = false;
+  private movedDuringDrag = false;
   private activePointerId: number | null = null;
+  private downPointerX = 0;
+  private downPointerY = 0;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private onWorldClick: ((worldX_M: number, worldY_M: number) => void) | null = null;
 
   private readonly cameraView = {
     centerX_M: 0,
@@ -45,13 +50,15 @@ export class Viewport {
     pixelsPerMeter: DEFAULT_PPM,
     viewportWidthPx: 0,
     viewportHeightPx: 0,
+    followEnabled: true,
   };
 
   private constructor(app: Application, container: HTMLElement) {
     this.app = app;
     this.container = container;
     this.gridGraphics = new Graphics();
-    this.app.stage.addChild(this.gridGraphics);
+    this.worldLayer = new Container();
+    this.app.stage.addChild(this.gridGraphics, this.worldLayer);
 
     this.resizeObserver = new ResizeObserver(() => {
       this.dirty = true;
@@ -60,6 +67,7 @@ export class Viewport {
 
     this.bindInputListeners();
     this.syncCameraView();
+    this.syncWorldLayerTransform();
   }
 
   static async create(container: HTMLElement): Promise<Viewport> {
@@ -74,6 +82,33 @@ export class Viewport {
     });
     container.appendChild(app.canvas);
     return new Viewport(app, container);
+  }
+
+  setWorldClickHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void {
+    this.onWorldClick = handler;
+  }
+
+  isFollowEnabled(): boolean {
+    return this.followEnabled;
+  }
+
+  setFollowEnabled(enabled: boolean): void {
+    this.followEnabled = enabled;
+    this.syncCameraView();
+  }
+
+  updateFollowTarget(worldX_M: number, worldY_M: number): void {
+    if (!this.followEnabled || this.dragging) {
+      return;
+    }
+    if (
+      Math.abs(this.centerX_M - worldX_M) > 1e-4 ||
+      Math.abs(this.centerY_M - worldY_M) > 1e-4
+    ) {
+      this.centerX_M = worldX_M;
+      this.centerY_M = worldY_M;
+      this.dirty = true;
+    }
   }
 
   private bindInputListeners(): void {
@@ -99,7 +134,10 @@ export class Viewport {
       return;
     }
     this.dragging = true;
+    this.movedDuringDrag = false;
     this.activePointerId = event.pointerId;
+    this.downPointerX = event.clientX;
+    this.downPointerY = event.clientY;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
     this.app.canvas.setPointerCapture(event.pointerId);
@@ -109,24 +147,43 @@ export class Viewport {
     if (!this.dragging || event.pointerId !== this.activePointerId) {
       return;
     }
+    const travel = Math.hypot(
+      event.clientX - this.downPointerX,
+      event.clientY - this.downPointerY,
+    );
+    if (!this.movedDuringDrag && travel >= CLICK_DRAG_THRESHOLD_PX) {
+      this.movedDuringDrag = true;
+      this.followEnabled = false;
+    }
+
     const dxPx = event.clientX - this.lastPointerX;
     const dyPx = event.clientY - this.lastPointerY;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
 
-    this.centerX_M -= dxPx / this.pixelsPerMeter;
-    this.centerY_M -= dyPx / this.pixelsPerMeter;
-    this.dirty = true;
+    if (this.movedDuringDrag) {
+      this.centerX_M -= dxPx / this.pixelsPerMeter;
+      this.centerY_M -= dyPx / this.pixelsPerMeter;
+      this.dirty = true;
+    }
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.activePointerId) {
       return;
     }
+    const wasClick = !this.movedDuringDrag && event.type === 'pointerup';
     this.dragging = false;
     this.activePointerId = null;
     if (this.app.canvas.hasPointerCapture(event.pointerId)) {
       this.app.canvas.releasePointerCapture(event.pointerId);
+    }
+
+    if (wasClick && this.onWorldClick !== null) {
+      const rect = this.app.canvas.getBoundingClientRect();
+      const wx = this.screenToWorldX(event.clientX - rect.left);
+      const wy = this.screenToWorldY(event.clientY - rect.top);
+      this.onWorldClick(wx, wy);
     }
   };
 
@@ -149,28 +206,26 @@ export class Viewport {
     }
     this.pixelsPerMeter = nextPpm;
 
-    const halfW = this.app.screen.width * 0.5;
-    const halfH = this.app.screen.height * 0.5;
-    this.centerX_M = worldBeforeX - (cursorX - halfW) / this.pixelsPerMeter;
-    this.centerY_M = worldBeforeY - (cursorY - halfH) / this.pixelsPerMeter;
+    if (!this.followEnabled) {
+      const halfW = this.app.screen.width * 0.5;
+      const halfH = this.app.screen.height * 0.5;
+      this.centerX_M = worldBeforeX - (cursorX - halfW) / this.pixelsPerMeter;
+      this.centerY_M = worldBeforeY - (cursorY - halfH) / this.pixelsPerMeter;
+    }
     this.dirty = true;
   };
 
-  worldToScreenX(worldX_M: number): number {
-    return this.app.screen.width * 0.5 + (worldX_M - this.centerX_M) * this.pixelsPerMeter;
-  }
+  readonly worldToScreenX = (worldX_M: number): number =>
+    this.app.screen.width * 0.5 + (worldX_M - this.centerX_M) * this.pixelsPerMeter;
 
-  worldToScreenY(worldY_M: number): number {
-    return this.app.screen.height * 0.5 + (worldY_M - this.centerY_M) * this.pixelsPerMeter;
-  }
+  readonly worldToScreenY = (worldY_M: number): number =>
+    this.app.screen.height * 0.5 + (worldY_M - this.centerY_M) * this.pixelsPerMeter;
 
-  screenToWorldX(screenX_Px: number): number {
-    return this.centerX_M + (screenX_Px - this.app.screen.width * 0.5) / this.pixelsPerMeter;
-  }
+  readonly screenToWorldX = (screenX_Px: number): number =>
+    this.centerX_M + (screenX_Px - this.app.screen.width * 0.5) / this.pixelsPerMeter;
 
-  screenToWorldY(screenY_Px: number): number {
-    return this.centerY_M + (screenY_Px - this.app.screen.height * 0.5) / this.pixelsPerMeter;
-  }
+  readonly screenToWorldY = (screenY_Px: number): number =>
+    this.centerY_M + (screenY_Px - this.app.screen.height * 0.5) / this.pixelsPerMeter;
 
   private syncCameraView(): void {
     this.cameraView.centerX_M = this.centerX_M;
@@ -178,88 +233,15 @@ export class Viewport {
     this.cameraView.pixelsPerMeter = this.pixelsPerMeter;
     this.cameraView.viewportWidthPx = this.app.screen.width;
     this.cameraView.viewportHeightPx = this.app.screen.height;
+    this.cameraView.followEnabled = this.followEnabled;
   }
 
-  private drawGrid(): void {
-    const g = this.gridGraphics;
-    const widthPx = this.app.screen.width;
-    const heightPx = this.app.screen.height;
-    g.clear();
-    if (widthPx <= 0 || heightPx <= 0) {
-      return;
-    }
-
-    const minX_M = this.screenToWorldX(0);
-    const maxX_M = this.screenToWorldX(widthPx);
-    const minY_M = this.screenToWorldY(0);
-    const maxY_M = this.screenToWorldY(heightPx);
-
-    if (this.pixelsPerMeter >= 6) {
-      this.strokeGridLines(g, CELL_SIZE_M, minX_M, maxX_M, minY_M, maxY_M, widthPx, heightPx);
-      g.stroke({ width: 1, color: 0x102538, alpha: 0.65 });
-    }
-
-    this.strokeGridLines(g, MAJOR_GRID_SIZE_M, minX_M, maxX_M, minY_M, maxY_M, widthPx, heightPx);
-    g.stroke({ width: 1, color: 0x1d3f5e, alpha: 0.85 });
-
-    this.drawOriginAxes(g);
-  }
-
-  private strokeGridLines(
-    g: Graphics,
-    stepM: number,
-    minX_M: number,
-    maxX_M: number,
-    minY_M: number,
-    maxY_M: number,
-    widthPx: number,
-    heightPx: number,
-  ): void {
-    g.beginPath();
-    const startX = Math.floor(minX_M / stepM) * stepM;
-    for (let x = startX; x <= maxX_M; x += stepM) {
-      const sx = this.worldToScreenX(x);
-      g.moveTo(sx, 0);
-      g.lineTo(sx, heightPx);
-    }
-
-    const startY = Math.floor(minY_M / stepM) * stepM;
-    for (let y = startY; y <= maxY_M; y += stepM) {
-      const sy = this.worldToScreenY(y);
-      g.moveTo(0, sy);
-      g.lineTo(widthPx, sy);
-    }
-  }
-
-  private drawOriginAxes(g: Graphics): void {
-    const ox = this.worldToScreenX(0);
-    const oy = this.worldToScreenY(0);
-    const arrowLenPx = AXIS_ARROW_LENGTH_M * this.pixelsPerMeter;
-
-    // +X East axis (coral red)
-    const tipX = ox + arrowLenPx;
-    g.beginPath();
-    g.moveTo(ox, oy);
-    g.lineTo(tipX, oy);
-    g.moveTo(tipX - AXIS_HEAD_LENGTH_PX, oy - AXIS_HEAD_HALF_WIDTH_PX);
-    g.lineTo(tipX, oy);
-    g.lineTo(tipX - AXIS_HEAD_LENGTH_PX, oy + AXIS_HEAD_HALF_WIDTH_PX);
-    g.stroke({ width: 2, color: 0xef4444, alpha: 0.95 });
-
-    // +Y South axis (emerald)
-    const tipY = oy + arrowLenPx;
-    g.beginPath();
-    g.moveTo(ox, oy);
-    g.lineTo(ox, tipY);
-    g.moveTo(ox - AXIS_HEAD_HALF_WIDTH_PX, tipY - AXIS_HEAD_LENGTH_PX);
-    g.lineTo(ox, tipY);
-    g.lineTo(ox + AXIS_HEAD_HALF_WIDTH_PX, tipY - AXIS_HEAD_LENGTH_PX);
-    g.stroke({ width: 2, color: 0x10b981, alpha: 0.95 });
-
-    // Origin pivot marker
-    g.beginPath();
-    g.circle(ox, oy, 3.5);
-    g.fill({ color: 0xe2e8f0, alpha: 0.95 });
+  private syncWorldLayerTransform(): void {
+    this.worldLayer.scale.set(this.pixelsPerMeter, this.pixelsPerMeter);
+    this.worldLayer.position.set(
+      this.app.screen.width * 0.5 - this.centerX_M * this.pixelsPerMeter,
+      this.app.screen.height * 0.5 - this.centerY_M * this.pixelsPerMeter,
+    );
   }
 
   render(_worldState: ReadonlyWorldState): void {
@@ -267,7 +249,16 @@ export class Viewport {
       return;
     }
     if (this.dirty) {
-      this.drawGrid();
+      drawReferenceGrid(this.gridGraphics, {
+        widthPx: this.app.screen.width,
+        heightPx: this.app.screen.height,
+        pixelsPerMeter: this.pixelsPerMeter,
+        worldToScreenX: this.worldToScreenX,
+        worldToScreenY: this.worldToScreenY,
+        screenToWorldX: this.screenToWorldX,
+        screenToWorldY: this.screenToWorldY,
+      });
+      this.syncWorldLayerTransform();
       this.dirty = false;
     }
     this.syncCameraView();
@@ -278,6 +269,7 @@ export class Viewport {
     this.centerX_M = 0;
     this.centerY_M = 0;
     this.pixelsPerMeter = DEFAULT_PPM;
+    this.followEnabled = true;
     this.dirty = true;
   }
 
