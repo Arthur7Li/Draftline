@@ -1,6 +1,15 @@
+import { weaponGroupToBit } from '../data/weaponGroups';
+import type { ProjectileStyle } from '../schemas/block';
+import {
+  findNearestThreatOrdnance,
+  wrapAngleSigned,
+  type InternalProjectile,
+} from './ordnance';
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
+
+export { wrapAngleSigned };
 
 export interface ProjectileSpawnParams {
   readonly ownerShipId: number;
@@ -14,42 +23,74 @@ export interface ProjectileSpawnParams {
   readonly splashRadius_M: number;
   readonly impulseKNS: number;
   readonly color: number;
+  readonly style: ProjectileStyle;
+  readonly homingTurnRateRadS: number;
+  readonly pointDefense: boolean;
+  readonly interceptable: boolean;
+  readonly projectileHp: number;
 }
 
 const FIRE_ALIGNMENT_TOL_RAD = 0.18;
+const autoHullAimOut = { aimX: 0, aimY: 0 };
 
-export function wrapAngleSigned(rad: number): number {
-  let a = (rad + Math.PI) % (Math.PI * 2);
-  if (a < 0) {
-    a += Math.PI * 2;
+function findNearestEnemyHullAim(
+  wx: number,
+  wy: number,
+  shipVx: number,
+  shipVy: number,
+  faction: FactionId,
+  maxRangeM: number,
+  muzzleSpeedMS: number,
+  ships: readonly Ship[],
+): { readonly aimX: number; readonly aimY: number } | null {
+  let bestDistSq = maxRangeM * maxRangeM;
+  let target: Ship | null = null;
+
+  for (let i = 0; i < ships.length; i += 1) {
+    const other = ships[i];
+    if (other === undefined || other.faction === faction) continue;
+    const com = other.body.worldCom();
+    const dx = com.x - wx;
+    const dy = com.y - wy;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      target = other;
+    }
   }
-  return a - Math.PI;
+  if (target === null) return null;
+  const dist = Math.sqrt(bestDistSq);
+  const tLead = Math.min(1.4, dist / Math.max(muzzleSpeedMS, 1));
+  const com = target.body.worldCom();
+  const vel = target.body.linvel();
+  autoHullAimOut.aimX = com.x + (vel.x - shipVx) * tLead;
+  autoHullAimOut.aimY = com.y + (vel.y - shipVy) * tLead;
+  return autoHullAimOut;
 }
 
 /**
- * Rotates all live turret blocks toward ship aim coordinates, spawns projectiles
- * when aligned and firing, and applies equal-and-opposite physical recoil impulses.
+ * Rotates live turrets, handles autonomous CIWS threat tracking & AUTO group engagement,
+ * supports omni-directional VLS hatches & salvos, and imparts physical recoil impulses.
  */
 export function stepShipTurrets(
   ship: Ship,
   dt: number,
   prng: SeededPrng,
   onSpawnProjectile: (params: ProjectileSpawnParams) => void,
+  activeProjectiles?: readonly InternalProjectile[],
+  ships?: readonly Ship[],
 ): void {
   const shipPos = ship.body.translation();
+  const shipVel = ship.body.linvel();
   const shipRot = ship.body.rotation();
   const cos = Math.cos(shipRot);
   const sin = Math.sin(shipRot);
 
   for (let i = 0; i < ship.slots.length; i += 1) {
     const slot = ship.slots[i];
-    if (slot === undefined || !slot.alive) {
-      continue;
-    }
+    if (slot === undefined || !slot.alive) continue;
     const weapon = slot.def.weapon;
-    if (weapon === undefined) {
-      continue;
-    }
+    if (weapon === undefined) continue;
 
     if (slot.weaponCooldownS > 0) {
       slot.weaponCooldownS = Math.max(0, slot.weaponCooldownS - dt);
@@ -58,53 +99,99 @@ export function stepShipTurrets(
     const wx = shipPos.x + slot.localX_M * cos - slot.localY_M * sin;
     const wy = shipPos.y + slot.localX_M * sin + slot.localY_M * cos;
 
-    const desiredWorld = Math.atan2(ship.aimWorldY_M - wy, ship.aimWorldX_M - wx);
-    const desiredLocal = wrapAngleSigned(desiredWorld - shipRot);
-    const diff = wrapAngleSigned(desiredLocal - slot.turretAngleRad);
-    const maxTurn = weapon.turnRateRadS * dt;
+    const groupBit = weaponGroupToBit(slot.fireGroup);
+    let aimX = ship.aimWorldX_M;
+    let aimY = ship.aimWorldY_M;
+    let wantsFire = slot.fireGroup === 'auto' ? false : (ship.fireGroupsMask & groupBit) !== 0;
+    let intercepted = false;
 
-    if (Math.abs(diff) <= maxTurn) {
-      slot.turretAngleRad = desiredLocal;
-    } else {
-      slot.turretAngleRad = wrapAngleSigned(slot.turretAngleRad + Math.sign(diff) * maxTurn);
+    if (weapon.pointDefense && activeProjectiles !== undefined) {
+      const pdMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
+      const threat = findNearestThreatOrdnance(
+        wx, wy, ship.faction, pdMaxRange, weapon.muzzleSpeed_MS, activeProjectiles,
+      );
+      if (threat !== null) {
+        aimX = threat.aimX;
+        aimY = threat.aimY;
+        wantsFire = true;
+        intercepted = true;
+      }
     }
 
-    const remainingErr = Math.abs(wrapAngleSigned(desiredLocal - slot.turretAngleRad));
-    if (!ship.fireInput || slot.weaponCooldownS > 0 || remainingErr > FIRE_ALIGNMENT_TOL_RAD) {
+    if (!intercepted && slot.fireGroup === 'auto' && ships !== undefined) {
+      const autoMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
+      const hullTarget = findNearestEnemyHullAim(
+        wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, ships,
+      );
+      if (hullTarget !== null) {
+        aimX = hullTarget.aimX;
+        aimY = hullTarget.aimY;
+        wantsFire = true;
+      }
+    }
+
+    const desiredWorld = Math.atan2(aimY - wy, aimX - wx);
+    const desiredLocal = wrapAngleSigned(desiredWorld - shipRot);
+
+    if (weapon.omniFire) {
+      slot.turretAngleRad = desiredLocal;
+    } else {
+      const diff = wrapAngleSigned(desiredLocal - slot.turretAngleRad);
+      const maxTurn = weapon.turnRateRadS * dt;
+      slot.turretAngleRad =
+        Math.abs(diff) <= maxTurn
+          ? desiredLocal
+          : wrapAngleSigned(slot.turretAngleRad + Math.sign(diff) * maxTurn);
+    }
+
+    const remainingErr = weapon.omniFire
+      ? 0
+      : Math.abs(wrapAngleSigned(desiredLocal - slot.turretAngleRad));
+    if (!wantsFire || slot.weaponCooldownS > 0 || remainingErr > FIRE_ALIGNMENT_TOL_RAD) {
       continue;
     }
 
     slot.weaponCooldownS = weapon.cooldownS;
-
-    const jitter = weapon.spreadRad > 0 ? prng.nextRange(-weapon.spreadRad, weapon.spreadRad) : 0;
-    const shotWorldAngle = shipRot + slot.turretAngleRad + jitter;
-    const dirX = Math.cos(shotWorldAngle);
-    const dirY = Math.sin(shotWorldAngle);
-
-    const mx = wx + dirX * weapon.barrelLength_M;
-    const my = wy + dirY * weapon.barrelLength_M;
     const mountVel = ship.body.velocityAtPoint({ x: wx, y: wy });
+    const count = weapon.salvoCount;
 
-    onSpawnProjectile({
-      ownerShipId: ship.id,
-      faction: ship.faction,
-      x_M: mx,
-      y_M: my,
-      vx_MS: mountVel.x + dirX * weapon.muzzleSpeed_MS,
-      vy_MS: mountVel.y + dirY * weapon.muzzleSpeed_MS,
-      lifetimeS: weapon.lifetimeS,
-      damage: weapon.damage,
-      splashRadius_M: weapon.splashRadius_M,
-      impulseKNS: weapon.impulseKNS,
-      color: weapon.color,
-    });
+    for (let s = 0; s < count; s += 1) {
+      const fanOffset = count > 1 ? (s - (count - 1) * 0.5) * weapon.salvoSpreadRad : 0;
+      const jitter = weapon.spreadRad > 0 ? prng.nextRange(-weapon.spreadRad, weapon.spreadRad) : 0;
+      const shotWorldAngle = shipRot + slot.turretAngleRad + fanOffset + jitter;
+      const dirX = Math.cos(shotWorldAngle);
+      const dirY = Math.sin(shotWorldAngle);
 
-    if (weapon.impulseKNS > 0) {
-      ship.body.applyImpulseAtPoint(
-        { x: -dirX * weapon.impulseKNS, y: -dirY * weapon.impulseKNS },
-        { x: wx, y: wy },
-        true,
-      );
+      const mx = wx + dirX * weapon.barrelLength_M;
+      const my = wy + dirY * weapon.barrelLength_M;
+
+      onSpawnProjectile({
+        ownerShipId: ship.id,
+        faction: ship.faction,
+        x_M: mx,
+        y_M: my,
+        vx_MS: mountVel.x + dirX * weapon.muzzleSpeed_MS,
+        vy_MS: mountVel.y + dirY * weapon.muzzleSpeed_MS,
+        lifetimeS: weapon.lifetimeS,
+        damage: weapon.damage,
+        splashRadius_M: weapon.splashRadius_M,
+        impulseKNS: weapon.impulseKNS,
+        color: weapon.color,
+        style: weapon.projectileStyle,
+        homingTurnRateRadS: weapon.homingTurnRateRadS,
+        pointDefense: weapon.pointDefense,
+        interceptable: weapon.interceptable,
+        projectileHp: weapon.projectileHp,
+      });
+
+      if (weapon.impulseKNS > 0) {
+        const recoil = weapon.impulseKNS / count;
+        ship.body.applyImpulseAtPoint(
+          { x: -dirX * recoil, y: -dirY * recoil },
+          { x: wx, y: wy },
+          true,
+        );
+      }
     }
   }
 }

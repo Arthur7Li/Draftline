@@ -1,20 +1,10 @@
-import {
-  DIR_DX,
-  DIR_DY,
-  getBlockDef,
-  getSolidFaces,
-  getWedgeVertices,
-  OPPOSITE_DIR,
-} from '../data/blocks';
-import type { BlockRotation, BlockShape } from '../schemas/block';
+import { DIR_DX, DIR_DY, getBlockDef, getWedgeVertices } from '../data/blocks';
 import { ShipBlueprintSchema, type BlueprintBlock, type ShipBlueprint } from '../schemas/blueprint';
-import {
-  CELL_SIZE_M,
-  HYDRO_LIN_FWD,
-  HYDRO_QUAD_FWD,
-  THRUSTER_REVERSE_RATIO,
-} from './constants';
+import { computeSmartBlockRotation, mirrorRotationAcrossSpine } from './blueprintStamp';
+import { CELL_SIZE_M, HYDRO_LIN_FWD, HYDRO_QUAD_FWD, THRUSTER_REVERSE_RATIO } from './constants';
 import { areSlotsStructurallyConnected, packGridCoord } from './shipTypes';
+
+export { computeSmartBlockRotation, mirrorRotationAcrossSpine };
 
 export interface BlueprintAnalysis {
   readonly totalCount: number;
@@ -22,6 +12,8 @@ export interface BlueprintAnalysis {
   readonly disconnectedCount: number;
   readonly connectedCoords: ReadonlySet<number>;
   readonly disconnectedCoords: ReadonlySet<number>;
+  readonly length_M: number;
+  readonly beam_M: number;
   readonly massT: number;
   readonly comX_M: number;
   readonly comY_M: number;
@@ -30,93 +22,16 @@ export interface BlueprintAnalysis {
   readonly cotX_M: number;
   readonly cotY_M: number;
   readonly netYawTorqueKNM: number;
+  readonly turnAuthorityKNM: number;
   readonly maxSpeed_MS: number;
   readonly maxSpeedKnots: number;
   readonly thrusterCount: number;
   readonly weaponCount: number;
-  readonly autocannonCount: number;
-  readonly cannonCount: number;
+  readonly ciwsCount: number;
+  readonly missileCount: number;
   readonly totalDps: number;
   readonly preferredRange_M: number;
   readonly maxWeaponRange_M: number;
-}
-
-/** Mirrors block rotation across the gy = 0 centerline spine (Port <-> Starboard). */
-export function mirrorRotationAcrossSpine(
-  shape: BlockShape,
-  rot: BlockRotation,
-): BlockRotation {
-  if (shape === 'wedge') {
-    return (rot ^ 1) as BlockRotation;
-  }
-  return rot === 1 ? 3 : rot === 3 ? 1 : rot;
-}
-
-/**
- * Smart Wedge Auto-Fairing: scores all 4 rotations against neighboring solid edges
- * and hull quadrant taper so wedges automatically snap flush along prows and sterns.
- */
-export function computeSmartBlockRotation(
-  cells: ReadonlyMap<number, BlueprintBlock>,
-  gx: number,
-  gy: number,
-  blockId: string,
-  fallbackRot: BlockRotation,
-): BlockRotation {
-  const def = getBlockDef(blockId);
-  if (def.shape !== 'wedge') {
-    return fallbackRot;
-  }
-
-  let hasAnySolidNeighbor = false;
-  const neighborExists = [false, false, false, false];
-  const neighborSolid = [false, false, false, false];
-
-  for (let dir = 0; dir < 4; dir += 1) {
-    const dx = DIR_DX[dir];
-    const dy = DIR_DY[dir];
-    const opp = OPPOSITE_DIR[dir];
-    if (dx === undefined || dy === undefined || opp === undefined) continue;
-    const nb = cells.get(packGridCoord(gx + dx, gy + dy));
-    if (nb === undefined) continue;
-    neighborExists[dir] = true;
-    const nbFaces = getSolidFaces(getBlockDef(nb.blockId).shape, nb.rotation);
-    if (nbFaces[opp]) {
-      neighborSolid[dir] = true;
-      hasAnySolidNeighbor = true;
-    }
-  }
-
-  if (!hasAnySolidNeighbor) {
-    return fallbackRot;
-  }
-
-  let bestRot: BlockRotation = fallbackRot;
-  let bestScore = -Infinity;
-
-  for (let r = 0; r < 4; r += 1) {
-    const rot = r as BlockRotation;
-    const faces = getSolidFaces('wedge', rot);
-    let score = rot === fallbackRot ? 0.2 : 0;
-
-    for (let dir = 0; dir < 4; dir += 1) {
-      if (faces[dir] && neighborSolid[dir]) score += 10;
-      else if (!faces[dir] && neighborExists[dir]) score -= 4;
-    }
-
-    if (gy < 0 && faces[1]) score += 2.0;
-    else if (gy > 0 && faces[3]) score += 2.0;
-
-    if (gx >= 0 && faces[2]) score += 1.5;
-    else if (gx < 0 && faces[0]) score += 1.5;
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestRot = rot;
-    }
-  }
-
-  return bestRot;
 }
 
 /** Runs single-root BFS structural integrity check + closed-form naval telemetry analysis. */
@@ -130,13 +45,11 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     connectedCoords.add(coreKey);
     queue.push(coreKey);
   }
-
   for (let head = 0; head < queue.length; head += 1) {
     const key = queue[head];
     const cur = key === undefined ? undefined : cells.get(key);
     if (cur === undefined) continue;
     const curDef = getBlockDef(cur.blockId);
-
     for (let dir = 0; dir < 4; dir += 1) {
       const dx = DIR_DX[dir];
       const dy = DIR_DY[dir];
@@ -145,14 +58,7 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
       if (connectedCoords.has(nKey)) continue;
       const nb = cells.get(nKey);
       if (nb === undefined) continue;
-      const nbDef = getBlockDef(nb.blockId);
-      if (
-        areSlotsStructurallyConnected(
-          { def: curDef, rotation: cur.rotation },
-          dir,
-          { def: nbDef, rotation: nb.rotation },
-        )
-      ) {
+      if (areSlotsStructurallyConnected({ def: curDef, rotation: cur.rotation }, dir, { def: getBlockDef(nb.blockId), rotation: nb.rotation })) {
         connectedCoords.add(nKey);
         queue.push(nKey);
       }
@@ -160,6 +66,10 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
   }
 
   let totalCount = 0;
+  let minGx = 0;
+  let maxGx = 0;
+  let minGy = 0;
+  let maxGy = 0;
   let massT = 0;
   let weightedX = 0;
   let weightedY = 0;
@@ -170,10 +80,12 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
   let cotWeightedY = 0;
   let thrusterCount = 0;
   let weaponCount = 0;
-  let autocannonCount = 0;
-  let cannonCount = 0;
+  let ciwsCount = 0;
+  let missileCount = 0;
   let totalDps = 0;
-  let weightedRange = 0;
+  let offensiveWeightSum = 0;
+  let offensiveWeightedRange = 0;
+  let allWeightedRange = 0;
   let maxWeaponRange_M = 0;
   const halfM = CELL_SIZE_M * 0.5;
 
@@ -183,6 +95,10 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
       disconnectedCoords.add(key);
       continue;
     }
+    if (block.gx < minGx) minGx = block.gx;
+    if (block.gx > maxGx) maxGx = block.gx;
+    if (block.gy < minGy) minGy = block.gy;
+    if (block.gy > maxGy) maxGy = block.gy;
 
     const def = getBlockDef(block.blockId);
     const localX = block.gx * CELL_SIZE_M;
@@ -217,12 +133,17 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     const w = def.weapon;
     if (w !== undefined) {
       weaponCount += 1;
-      if (w.splashRadius_M > 0) cannonCount += 1;
-      else autocannonCount += 1;
-      const dps = w.damage / w.cooldownS;
+      if (w.pointDefense) ciwsCount += 1;
+      if (w.projectileStyle === 'missile' || w.projectileStyle === 'torpedo') missileCount += 1;
+      const dps = (w.damage * w.salvoCount) / w.cooldownS;
+      const pref = w.preferredRange_M ?? (w.splashRadius_M > 0 ? 82 : 42);
       totalDps += dps;
-      weightedRange += (w.splashRadius_M > 0 ? 82 : 42) * dps;
-      maxWeaponRange_M = Math.max(maxWeaponRange_M, w.muzzleSpeed_MS * w.lifetimeS);
+      allWeightedRange += pref * dps;
+      if (!w.pointDefense) {
+        offensiveWeightSum += dps;
+        offensiveWeightedRange += pref * dps;
+        maxWeaponRange_M = Math.max(maxWeaponRange_M, w.muzzleSpeed_MS * w.lifetimeS);
+      }
     }
   }
 
@@ -232,6 +153,22 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
   const cotY_M = forwardThrustKN > 0 ? cotWeightedY / forwardThrustKN : comY_M;
   const netYawTorqueKNM = -(cotY_M - comY_M) * forwardThrustKN;
 
+  let turnAuthorityKNM = 0;
+  for (const key of connectedCoords) {
+    const b = cells.get(key);
+    if (b === undefined) continue;
+    const def = getBlockDef(b.blockId);
+    if (def.thrustKN <= 0) continue;
+    const a = b.rotation * (Math.PI * 0.5);
+    const ldx = Math.round(Math.cos(a));
+    const ldy = Math.round(Math.sin(a));
+    const rx = b.gx * CELL_SIZE_M - comX_M;
+    const ry = b.gy * CELL_SIZE_M - comY_M;
+    const tauAxial = Math.abs(rx * ldy - ry * ldx);
+    const tauLat = Math.abs(rx * ldx + ry * ldy);
+    turnAuthorityKNM += (tauAxial > 0.25 ? tauAxial * 0.75 : 0) * def.thrustKN + tauLat * 0.5 * def.thrustKN;
+  }
+
   let maxSpeed_MS = 0;
   if (forwardThrustKN > 0 && wettedSum > 0) {
     const a = wettedSum * HYDRO_QUAD_FWD;
@@ -239,12 +176,21 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     maxSpeed_MS = (-b + Math.sqrt(b * b + 4 * a * forwardThrustKN)) / (2 * a);
   }
 
+  const preferredRange_M =
+    offensiveWeightSum > 0
+      ? offensiveWeightedRange / offensiveWeightSum
+      : totalDps > 0
+        ? allWeightedRange / totalDps
+        : 55;
+
   return {
     totalCount,
     connectedCount: connectedCoords.size,
     disconnectedCount: disconnectedCoords.size,
     connectedCoords,
     disconnectedCoords,
+    length_M: (maxGx - minGx + 1) * CELL_SIZE_M,
+    beam_M: (maxGy - minGy + 1) * CELL_SIZE_M,
     massT,
     comX_M,
     comY_M,
@@ -253,24 +199,21 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     cotX_M,
     cotY_M,
     netYawTorqueKNM,
+    turnAuthorityKNM,
     maxSpeed_MS,
     maxSpeedKnots: maxSpeed_MS * 1.94384,
     thrusterCount,
     weaponCount,
-    autocannonCount,
-    cannonCount,
+    ciwsCount,
+    missileCount,
     totalDps,
-    preferredRange_M: totalDps > 0 ? weightedRange / totalDps : 55,
+    preferredRange_M,
     maxWeaponRange_M,
   };
 }
 
 export function sanitizeSlugId(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 36);
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36);
   return `custom:${slug.length > 0 ? slug : 'vessel'}`;
 }
 
@@ -285,13 +228,15 @@ export function buildValidatedBlueprint(
   const blocks: BlueprintBlock[] = [];
   for (const [key, b] of cells.entries()) {
     if (!excludeDisconnected || connected.has(key) || (b.gx === 0 && b.gy === 0)) {
-      blocks.push({ gx: b.gx, gy: b.gy, blockId: b.blockId, rotation: b.rotation });
+      blocks.push({
+        gx: b.gx,
+        gy: b.gy,
+        blockId: b.blockId,
+        rotation: b.rotation,
+        ...(b.fireGroup !== undefined ? { fireGroup: b.fireGroup } : {}),
+      });
     }
   }
-  blocks.sort((a, b) => {
-    if (a.gx === 0 && a.gy === 0) return -1;
-    if (b.gx === 0 && b.gy === 0) return 1;
-    return a.gx - b.gx || a.gy - b.gy;
-  });
+  blocks.sort((a, b) => (a.gx === 0 && a.gy === 0 ? -1 : b.gx === 0 && b.gy === 0 ? 1 : a.gx - b.gx || a.gy - b.gy));
   return ShipBlueprintSchema.parse({ id, name: name.trim() || 'Custom Vessel', blocks });
 }

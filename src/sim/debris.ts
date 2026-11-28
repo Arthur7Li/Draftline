@@ -1,8 +1,11 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
+import { DIR_DX, DIR_DY } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
 import { createBlockColliderDesc } from './blockCollider';
 import { DEBRIS_LIFETIME_S } from './constants';
 import { applyHydrodynamicDrag, type HydroSlot } from './hydrodynamics';
+import { findAliveSlotAtWorldPoint } from './shipHitTest';
+import { packGridCoord } from './shipTypes';
 
 export interface DebrisBlockInput {
   readonly gx: number;
@@ -12,6 +15,7 @@ export interface DebrisBlockInput {
   readonly def: BlockDef;
   readonly rotation: BlockRotation;
   readonly wettedAreaFactor: number;
+  readonly hp?: number;
 }
 
 export interface ReadonlyDebrisBlockView {
@@ -21,6 +25,8 @@ export interface ReadonlyDebrisBlockView {
   readonly localY_M: number;
   readonly def: BlockDef;
   readonly rotation: BlockRotation;
+  readonly alive: boolean;
+  readonly hp: number;
 }
 
 export interface ReadonlyDebrisView {
@@ -30,24 +36,39 @@ export interface ReadonlyDebrisView {
   readonly rotationRad: number;
   readonly ageS: number;
   readonly fadeAlpha: number;
+  readonly aliveCount: number;
+  readonly revision: number;
   readonly blocks: readonly ReadonlyDebrisBlockView[];
 }
 
-interface DebrisSlot extends DebrisBlockInput, HydroSlot {
-  readonly alive: boolean;
+export interface DebrisColliderCallbacks {
+  readonly onAttach: (colliderHandle: number, debrisId: number, slotIndex: number) => void;
+  readonly onDetach: (colliderHandle: number) => void;
+}
+
+export interface DebrisSlot extends DebrisBlockInput, HydroSlot {
+  readonly index: number;
+  readonly neighbors: [number, number, number, number];
+  alive: boolean;
+  hp: number;
+  collider: RAPIER.Collider | null;
 }
 
 const SEPARATION_SPEED_MS = 1.5;
 
 /**
- * Drifting, hydrodynamically damped hull wreckage spawned by BFS fracture.
- * Explicitly removes its Rapier RigidBody and colliders on expiry or disposal.
+ * Destructible, hydrodynamically damped hull wreckage spawned by BFS fracture.
+ * Explicitly removes its Rapier RigidBody and colliders on destruction, expiry, or disposal.
  */
 export class DebrisChunk {
   readonly id: number;
   private readonly body: RAPIER.RigidBody;
   private readonly slots: DebrisSlot[];
-  private ageS = 0;
+  private readonly registry: DebrisColliderCallbacks | undefined;
+  private readonly coordToSlot = new Map<number, number>();
+  private ageS: number;
+  private aliveCount: number;
+  private revision = 1;
   private disposed = false;
 
   private readonly view: {
@@ -57,6 +78,8 @@ export class DebrisChunk {
     rotationRad: number;
     ageS: number;
     fadeAlpha: number;
+    aliveCount: number;
+    revision: number;
     blocks: readonly ReadonlyDebrisBlockView[];
   };
 
@@ -66,9 +89,26 @@ export class DebrisChunk {
     rapierWorld: RAPIER.World,
     parentBody: RAPIER.RigidBody,
     blocks: readonly DebrisBlockInput[],
+    registry?: DebrisColliderCallbacks,
+    initialAgeS = 0,
   ) {
     this.id = id;
-    this.slots = blocks.map((b) => ({ ...b, alive: true }));
+    this.registry = registry;
+    this.ageS = initialAgeS;
+    this.slots = blocks.map((b, index) => {
+      const initHp = b.hp !== undefined ? Math.max(1, Math.min(b.def.maxHp, b.hp)) : b.def.maxHp;
+      this.coordToSlot.set(packGridCoord(b.gx, b.gy), index);
+      return {
+        ...b,
+        index,
+        neighbors: [-1, -1, -1, -1],
+        alive: true,
+        hp: initHp,
+        collider: null,
+      };
+    });
+    this.aliveCount = this.slots.length;
+    this.buildAdjacency();
 
     const parentPos = parentBody.translation();
     const parentRot = parentBody.rotation();
@@ -81,9 +121,7 @@ export class DebrisChunk {
     let sumMass = 0;
     for (let i = 0; i < this.slots.length; i += 1) {
       const slot = this.slots[i];
-      if (slot === undefined) {
-        continue;
-      }
+      if (slot === undefined) continue;
       sumX += slot.localX_M * slot.def.massT;
       sumY += slot.localY_M * slot.def.massT;
       sumMass += slot.def.massT;
@@ -117,17 +155,13 @@ export class DebrisChunk {
 
     for (let i = 0; i < this.slots.length; i += 1) {
       const slot = this.slots[i];
-      if (slot === undefined) {
-        continue;
-      }
+      if (slot === undefined) continue;
       const colDesc = createBlockColliderDesc(
-        rapier,
-        slot.def,
-        slot.rotation,
-        slot.localX_M,
-        slot.localY_M,
+        rapier, slot.def, slot.rotation, slot.localX_M, slot.localY_M,
       );
-      rapierWorld.createCollider(colDesc, this.body);
+      const collider = rapierWorld.createCollider(colDesc, this.body);
+      slot.collider = collider;
+      this.registry?.onAttach(collider.handle, this.id, i);
     }
 
     this.body.recomputeMassPropertiesFromColliders();
@@ -137,16 +171,72 @@ export class DebrisChunk {
       x_M: parentPos.x,
       y_M: parentPos.y,
       rotationRad: parentRot,
-      ageS: 0,
+      ageS: this.ageS,
       fadeAlpha: 1,
+      aliveCount: this.aliveCount,
+      revision: this.revision,
       blocks: this.slots,
     };
   }
 
-  applyDrag(): void {
-    if (this.disposed) {
-      return;
+  private buildAdjacency(): void {
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i];
+      if (slot === undefined) continue;
+      for (let dir = 0; dir < 4; dir += 1) {
+        const dx = DIR_DX[dir];
+        const dy = DIR_DY[dir];
+        if (dx === undefined || dy === undefined) continue;
+        const nIdx = this.coordToSlot.get(packGridCoord(slot.gx + dx, slot.gy + dy));
+        if (nIdx !== undefined) slot.neighbors[dir] = nIdx;
+      }
     }
+  }
+
+  getBody(): RAPIER.RigidBody { return this.body; }
+  getSlots(): readonly DebrisSlot[] { return this.slots; }
+  getAliveCount(): number { return this.aliveCount; }
+  getAgeS(): number { return this.ageS; }
+  isDisposed(): boolean { return this.disposed; }
+
+  findAliveSlotAtWorldPoint(worldX_M: number, worldY_M: number): number {
+    return this.disposed
+      ? -1
+      : findAliveSlotAtWorldPoint(this.body, this.slots, this.coordToSlot, worldX_M, worldY_M);
+  }
+
+  applySlotDamage(slotIndex: number, damage: number): boolean {
+    if (this.disposed || damage <= 0) return false;
+    const slot = this.slots[slotIndex];
+    if (slot === undefined || !slot.alive) return false;
+    slot.hp = Math.max(0, slot.hp - damage);
+    this.revision += 1;
+    return slot.hp <= 0;
+  }
+
+  detachSlotCollider(slotIndex: number, rapierWorld: RAPIER.World): void {
+    if (this.disposed) return;
+    const slot = this.slots[slotIndex];
+    if (slot === undefined || !slot.alive) return;
+    if (slot.collider !== null) {
+      this.registry?.onDetach(slot.collider.handle);
+      rapierWorld.removeCollider(slot.collider, false);
+      slot.collider = null;
+    }
+    slot.alive = false;
+    slot.hp = 0;
+    this.aliveCount -= 1;
+    this.revision += 1;
+  }
+
+  recomputeMassProperties(): void {
+    if (!this.disposed && this.aliveCount > 0) {
+      this.body.recomputeMassPropertiesFromColliders();
+    }
+  }
+
+  applyDrag(): void {
+    if (this.disposed) return;
     this.body.resetForces(true);
     this.body.resetTorques(true);
     applyHydrodynamicDrag(this.body, this.slots);
@@ -166,14 +256,21 @@ export class DebrisChunk {
     this.view.ageS = this.ageS;
     const remainingRatio = Math.max(0, 1 - this.ageS / DEBRIS_LIFETIME_S);
     this.view.fadeAlpha = Math.min(1, remainingRatio * 1.4);
+    this.view.aliveCount = this.aliveCount;
+    this.view.revision = this.revision;
     return this.view;
   }
 
   dispose(rapierWorld: RAPIER.World): void {
-    if (this.disposed) {
-      return;
-    }
+    if (this.disposed) return;
     this.disposed = true;
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i];
+      if (slot !== undefined && slot.collider !== null) {
+        this.registry?.onDetach(slot.collider.handle);
+        slot.collider = null;
+      }
+    }
     rapierWorld.removeRigidBody(this.body);
   }
 }

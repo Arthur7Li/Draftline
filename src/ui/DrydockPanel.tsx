@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { getBlockDef } from '../data/blocks';
+import { getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
 import { BUILTIN_BLUEPRINTS } from '../data/blueprints';
 import type { EditorController } from '../input/editorController';
+import type { BlockDef } from '../schemas/block';
 import type { ShipBlueprint } from '../schemas/blueprint';
-import { BlueprintEditor, EDITOR_PALETTE_IDS } from '../sim/blueprintEditor';
+import type { BlueprintEditor } from '../sim/blueprintEditor';
 import type { FactionId } from '../sim/shipTypes';
+import { DrydockBlockInspector } from './DrydockBlockInspector';
 import { DrydockJsonModal } from './DrydockJsonModal';
 import { DrydockTelemetryCard } from './DrydockTelemetryCard';
 import { deleteFromHangar, loadSavedHangar, saveBlueprintToHangar, saveWorkingDraft } from './hangarStorage';
@@ -18,14 +20,18 @@ interface DrydockPanelProps {
   readonly onResetView: () => void;
 }
 
-const PALETTE_SHORT_META: Readonly<Record<string, string>> = {
-  'core:hull': '4t • 100 HP',
-  'core:hull_wedge': '2t • 75 HP',
-  'core:armor': '8t • 240 HP',
-  'core:thruster': '280 kN Jet',
-  'core:turret_autocannon': 'Rapid 28 dmg',
-  'core:turret_cannon': '127mm 95 HE',
-};
+function formatBlockChipTag(def: BlockDef): string {
+  if (def.thrustKN > 0) return `${def.thrustKN} kN • ${def.massT}t`;
+  const w = def.weapon;
+  if (w !== undefined) {
+    if (w.pointDefense) return 'CIWS Auto';
+    if (w.projectileStyle === 'missile') return `VLS x${w.salvoCount} Homing`;
+    if (w.projectileStyle === 'torpedo') return `Torp x${w.salvoCount} Homing`;
+    if (w.projectileStyle === 'rail_slug') return `${w.damage} Rail ${w.muzzleSpeed_MS}m/s`;
+    return `${w.damage} dmg • ${def.massT}t`;
+  }
+  return `${def.massT}t • ${def.maxHp} HP`;
+}
 
 export function DrydockPanel({
   editor, controller, onLaunchFlagship, onSpawnShip, onCancelDrydock, onResetView,
@@ -41,6 +47,8 @@ export function DrydockPanel({
   }), [editor]);
 
   const analysis = editor.getAnalysis();
+  const groupBlocks = getFactionPaletteBlocks(editor.activeFaction, editor.activeGroup);
+
   const handleLoadSelect = (value: string) => {
     if (value.startsWith('builtin:')) {
       const bp = BUILTIN_BLUEPRINTS[Number(value.slice(8))];
@@ -63,7 +71,7 @@ export function DrydockPanel({
       <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 shadow-xl backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded bg-sky-500/20 border border-sky-500/40 px-2 py-1 font-semibold text-sky-300">
-            DRYDOCK // M4a
+            DRYDOCK // M4a.5
           </span>
           <input
             type="text"
@@ -125,42 +133,86 @@ export function DrydockPanel({
         </div>
       </header>
 
-      <DrydockTelemetryCard
-        analysis={analysis}
-        spawnToast={spawnToast}
-        onPruneDisconnected={() => editor.pruneDisconnected()}
-      />
+      <div className="flex flex-1 items-start justify-between py-2.5">
+        <DrydockBlockInspector editor={editor} />
+        <DrydockTelemetryCard
+          analysis={analysis}
+          spawnToast={spawnToast}
+          onPruneDisconnected={() => editor.pruneDisconnected()}
+        />
+      </div>
 
       <footer className="pointer-events-auto flex flex-col gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 shadow-xl backdrop-blur-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {EDITOR_PALETTE_IDS.map((bid, idx) => {
-              const def = getBlockDef(bid);
-              const active = !editor.stampActive && editor.activeBlockId === bid;
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {PALETTE_GROUPS.map((grp) => {
+              const count = getFactionPaletteBlocks(editor.activeFaction, grp.id).length;
+              const isSelected = editor.activeGroup === grp.id;
               return (
                 <button
-                  key={bid}
+                  key={grp.id}
                   type="button"
-                  onClick={() => editor.setActiveBlock(bid)}
-                  className={`cursor-pointer rounded border px-2.5 py-1.5 text-left transition ${
-                    active ? 'border-sky-400 bg-sky-900/60 text-white shadow-inner' : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                  onClick={() => editor.setActiveGroup(grp.id)}
+                  className={`cursor-pointer rounded px-2.5 py-1 font-semibold transition ${
+                    isSelected
+                      ? 'bg-sky-600/85 text-white shadow'
+                      : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                   }`}
                 >
-                  <div className="font-semibold"><span className="text-sky-400">[{idx + 1}]</span> {def.name}</div>
-                  <div className="text-[10px] text-slate-400">{PALETTE_SHORT_META[bid] ?? ''}</div>
+                  {grp.label} ({count})
                 </button>
               );
             })}
+            <span className="ml-1 text-[10px] text-slate-500">[Tab] Cycle • [/] Step</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => editor.rotateActive(1)} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-slate-200 hover:bg-slate-700">Rot {editor.brushRotation * 90}° (Q/E)</button>
-            <button type="button" onClick={() => editor.toggleMirrorSymmetry()} className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${editor.mirrorSymmetry ? 'border-sky-500/70 bg-sky-950/70 text-sky-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Sym (M): {editor.mirrorSymmetry ? 'ON' : 'OFF'}</button>
-            <button type="button" onClick={() => editor.toggleAutoFair()} className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${editor.autoFair ? 'border-emerald-500/70 bg-emerald-950/70 text-emerald-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Auto-Fair (F): {editor.autoFair ? 'ON' : 'OFF'}</button>
-            <button type="button" onClick={() => editor.toggleVectors()} className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${editor.showVectors ? 'border-amber-500/70 bg-amber-950/70 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Vectors (V): {editor.showVectors ? 'ON' : 'OFF'}</button>
+            <button type="button" onClick={() => editor.rotateActive(1)} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700">Rot {editor.brushRotation * 90}° (Q/E)</button>
+            <button type="button" onClick={() => editor.toggleMirrorSymmetry()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.mirrorSymmetry ? 'border-sky-500/70 bg-sky-950/70 text-sky-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Sym (M): {editor.mirrorSymmetry ? 'ON' : 'OFF'}</button>
+            <button type="button" onClick={() => editor.toggleAutoFair()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.autoFair ? 'border-emerald-500/70 bg-emerald-950/70 text-emerald-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Auto-Fair (F): {editor.autoFair ? 'ON' : 'OFF'}</button>
+            <button type="button" onClick={() => editor.toggleVectors()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.showVectors ? 'border-amber-500/70 bg-amber-950/70 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Vectors (V): {editor.showVectors ? 'ON' : 'OFF'}</button>
+            <button type="button" onClick={() => editor.toggleBindingMode()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.bindingMode ? 'border-yellow-400/80 bg-yellow-950/70 text-yellow-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Bind (K): {editor.bindingMode ? 'ON' : 'OFF'}</button>
           </div>
         </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {groupBlocks.map((def, idx) => {
+            const active = !editor.stampActive && editor.activeBlockId === def.id;
+            const hexStroke = `#${def.strokeColor.toString(16).padStart(6, '0')}`;
+            return (
+              <button
+                key={def.id}
+                type="button"
+                onMouseEnter={() => editor.setHoveredPaletteBlock(def.id)}
+                onMouseLeave={() => editor.setHoveredPaletteBlock(null)}
+                onClick={() => editor.setActiveBlock(def.id)}
+                className={`cursor-pointer flex items-center gap-2 rounded border px-2.5 py-1.5 text-left transition ${
+                  active ? 'border-sky-400 bg-sky-900/60 text-white shadow-inner' : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <span
+                  className="inline-block h-3.5 w-3.5 shrink-0 border"
+                  style={{
+                    borderColor: hexStroke,
+                    backgroundColor: `#${def.fillColor.toString(16).padStart(6, '0')}`,
+                    clipPath: def.shape === 'wedge' ? 'polygon(0 0, 100% 100%, 0 100%)' : undefined,
+                  }}
+                />
+                <div>
+                  <div className="font-semibold"><span className="text-sky-400">[{idx + 1}]</span> {def.name}</div>
+                  <div className="text-[10px] text-slate-400">{formatBlockChipTag(def)}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
         <div className="text-[10px] text-slate-400">
-          LMB: Paint • RMB Block/Empty: Erase/Pan • Shift+Drag: Rect Fill/Erase • Alt/MMB: Eyedropper • Ctrl+Drag/DblClick + C/X/V + M/Q/E: Stamp • Ctrl+Z/Y: Undo/Redo
+          {editor.bindingMode ? (
+            <span className="font-semibold text-yellow-300">
+              BIND MODE: Click weapon to cycle • [1] LMB Guns • [2] RMB Missiles • [3] Space Torpedoes • [4] AUTO/PD (Sym mirrors gy=0)
+            </span>
+          ) : (
+            'LMB: Paint • RMB Block/Empty: Erase/Pan • Shift+Drag: Rect • K: Bind Weapons • Alt/MMB: Eyedropper • Ctrl+Drag + C/X/V: Stamp • Ctrl+Z/Y: Undo/Redo'
+          )}
         </div>
       </footer>
 

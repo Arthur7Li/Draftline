@@ -122,23 +122,6 @@ export function createInitialWorldState(seed: number): MutableWorldState {
   };
 }
 
-export function stepDebrisExpiry(
-  debris: DebrisChunk[],
-  rapierWorld: RAPIER.World,
-  dt: number,
-): void {
-  for (let i = debris.length - 1; i >= 0; i -= 1) {
-    const chunk = debris[i];
-    if (chunk !== undefined && chunk.stepAge(dt)) {
-      chunk.dispose(rapierWorld);
-      const last = debris.pop();
-      if (last !== undefined && i < debris.length) {
-        debris[i] = last;
-      }
-    }
-  }
-}
-
 export function syncWorldStateView(
   stateView: MutableWorldState,
   tick: number,

@@ -1,5 +1,5 @@
 import './styles.css';
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { STARTER_KEEL_BLUEPRINT } from './data/blueprints';
 import { InputController } from './input/controller';
@@ -10,6 +10,7 @@ import { ShipRenderer } from './render/shipRenderer';
 import { Viewport } from './render/viewport';
 import type { ShipBlueprint } from './schemas/blueprint';
 import { BlueprintEditor } from './sim/blueprintEditor';
+import { blueprintSnapshotsEqual } from './sim/blueprintStamp';
 import { FIXED_DT, MAX_FRAME_DELTA_S } from './sim/constants';
 import { initRapier } from './sim/rapier';
 import type { FactionId } from './sim/shipTypes';
@@ -40,7 +41,7 @@ function AppOverlay({
   subscribeMode, onOpenDrydock, onLaunchFlagship, onSpawnShip, onCancelDrydock, onResetDrydockView,
 }: AppOverlayProps) {
   const [mode, setMode] = useState<AppMode>('skirmish');
-  useState(() => subscribeMode(setMode));
+  useEffect(() => subscribeMode(setMode), [subscribeMode]);
 
   if (mode === 'drydock') {
     return (
@@ -121,13 +122,20 @@ async function bootstrap(): Promise<void> {
     viewport.setGridVisible(true);
     shipRenderer.setVisible(true);
     combatRenderer.setVisible(true);
-    if (launchBp !== null) {
+    const liveFlagship = world.getFlagship();
+    const sameAsLive =
+      launchBp !== null &&
+      liveFlagship !== null &&
+      liveFlagship.blueprint.name === launchBp.name &&
+      blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
+
+    if (launchBp !== null && !sameAsLive) {
       world.enqueueCommand({ type: 'replace_flagship', blueprint: launchBp });
       world.drainCommands();
       world.setPaused(false);
       viewport.setCamera(savedSkirmishCam.x, savedSkirmishCam.y, savedSkirmishCam.ppm, true);
     } else {
-      world.setPaused(wasPausedBeforeDrydock);
+      world.setPaused(launchBp !== null ? false : wasPausedBeforeDrydock);
       viewport.setCamera(savedSkirmishCam.x, savedSkirmishCam.y, savedSkirmishCam.ppm, savedSkirmishCam.follow);
     }
     inputController.setEnabled(true);
@@ -179,6 +187,7 @@ async function bootstrap(): Promise<void> {
 
     if (mode === 'skirmish') {
       accumulatorS += frameDeltaS;
+      viewport.updateEdgePan(frameDeltaS);
       const current = world.getState();
       if (current.flagship !== null) viewport.updateFollowTarget(current.flagship.x_M, current.flagship.y_M);
       inputController.syncFrameAim();

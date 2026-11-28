@@ -1,11 +1,13 @@
+import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
 import type { CombatRenderer } from '../render/combatRenderer';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { Viewport } from '../render/viewport';
 import type { World } from '../sim/world';
 
 /**
- * Binds keyboard helm (WASD / Arrows), mouse aim & firing (LMB / Space),
- * autopilot toggle (G), camera mode switch (C), F1 debug, and Alt+Click break tool.
+ * Binds keyboard helm (WASD / Arrows), mouse aim & multi-group weapon firing
+ * (LMB: Grp 1, RMB: Grp 2, Space: Grp 3, 1-3 direct, R: Fire All),
+ * autopilot toggle (G), camera mode switch (C), Drydock (B), F1 debug, and Alt+Click break.
  */
 export class InputController {
   private readonly world: World;
@@ -16,9 +18,9 @@ export class InputController {
 
   private lastThrottle = 0;
   private lastTurn = 0;
-  private mouseFiring = false;
-  private spaceFiring = false;
-  private lastFiringSent = false;
+  private lmbFiring = false;
+  private rmbFiring = false;
+  private lastGroupsMaskSent = 0;
   private lastAimX = Number.NaN;
   private lastAimY = Number.NaN;
   private enabled = true;
@@ -40,12 +42,18 @@ export class InputController {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
-    this.viewport.setPrimaryFireHandler(this.onMouseFireChange);
+    this.viewport.setPrimaryFireHandler(this.onPrimaryFireChange);
+    this.viewport.setSecondaryFireHandler(this.onSecondaryFireChange);
     this.viewport.setDebugBreakHandler(this.onDebugBreakClick);
   }
 
-  private readonly onMouseFireChange = (firing: boolean): void => {
-    this.mouseFiring = firing;
+  private readonly onPrimaryFireChange = (firing: boolean): void => {
+    this.lmbFiring = firing;
+    this.syncFiring();
+  };
+
+  private readonly onSecondaryFireChange = (firing: boolean): void => {
+    this.rmbFiring = firing;
     this.syncFiring();
   };
 
@@ -71,6 +79,7 @@ export class InputController {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (event.code === 'KeyB' && !event.repeat) {
       event.preventDefault();
+      event.stopImmediatePropagation();
       this.onOpenDrydock?.();
       return;
     }
@@ -91,28 +100,22 @@ export class InputController {
     }
     if (event.code === 'Space') {
       event.preventDefault();
-      this.spaceFiring = true;
-      this.syncFiring();
-      return;
     }
     this.heldKeys.add(event.code);
     this.syncHelm();
+    this.syncFiring();
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (event.code === 'Space') {
-      this.spaceFiring = false;
-      this.syncFiring();
-      return;
-    }
     this.heldKeys.delete(event.code);
     this.syncHelm();
+    this.syncFiring();
   };
 
   private readonly onBlur = (): void => {
     this.heldKeys.clear();
-    this.mouseFiring = false;
-    this.spaceFiring = false;
+    this.lmbFiring = false;
+    this.rmbFiring = false;
     this.syncHelm();
     this.syncFiring();
   };
@@ -134,10 +137,14 @@ export class InputController {
   }
 
   private syncFiring(): void {
-    const firing = this.mouseFiring || this.spaceFiring;
-    if (firing !== this.lastFiringSent) {
-      this.lastFiringSent = firing;
-      this.world.enqueueCommand({ type: 'set_firing', firing });
+    const fireAll = this.heldKeys.has('KeyR');
+    const g1 = this.lmbFiring || this.heldKeys.has('Digit1') || fireAll ? 1 : 0;
+    const g2 = this.rmbFiring || this.heldKeys.has('Digit2') || fireAll ? 2 : 0;
+    const g3 = this.heldKeys.has('Space') || this.heldKeys.has('Digit3') || fireAll ? 4 : 0;
+    const groupsMask = fireAll ? ALL_MANUAL_GROUPS_MASK : g1 | g2 | g3;
+    if (groupsMask !== this.lastGroupsMaskSent) {
+      this.lastGroupsMaskSent = groupsMask;
+      this.world.enqueueCommand({ type: 'set_firing', groupsMask });
     }
   }
 
@@ -169,6 +176,7 @@ export class InputController {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     this.viewport.setPrimaryFireHandler(null);
+    this.viewport.setSecondaryFireHandler(null);
     this.viewport.setDebugBreakHandler(null);
   }
 }

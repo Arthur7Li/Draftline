@@ -20,6 +20,11 @@ interface ShipVisualEntry {
   renderedDebug: boolean;
 }
 
+interface DebrisVisualEntry {
+  readonly graphics: Graphics;
+  renderedRevision: number;
+}
+
 /**
  * Procedural PixiJS v8 vector renderer for ships (cached hull Graphics + rotating turret layer),
  * debris, terrain obstacles, Arena perimeter walls, and F1 debug vectors.
@@ -32,7 +37,7 @@ export class ShipRenderer {
   private readonly debugGraphics = new Graphics();
 
   private readonly shipVisuals = new Map<number, ShipVisualEntry>();
-  private readonly debrisGraphics = new Map<number, Graphics>();
+  private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
   private drawnObstacleCount = -1;
   private drawnArenaWidth = -1;
   private drawnArenaHeight = -1;
@@ -120,30 +125,39 @@ export class ShipRenderer {
       const chunk = debris[i];
       if (chunk === undefined) continue;
       activeIds.add(chunk.id);
-      let g = this.debrisGraphics.get(chunk.id);
-      if (g === undefined) {
-        g = new Graphics();
+      let entry = this.debrisVisuals.get(chunk.id);
+      if (entry === undefined) {
+        const graphics = new Graphics();
+        entry = { graphics, renderedRevision: -1 };
+        this.debrisVisuals.set(chunk.id, entry);
+        this.debrisLayer.addChild(graphics);
+      }
+      if (entry.renderedRevision !== chunk.revision) {
+        const g = entry.graphics;
+        g.clear();
         for (let b = 0; b < chunk.blocks.length; b += 1) {
           const blk = chunk.blocks[b];
-          if (blk === undefined) continue;
-          drawBlockGeometry(g, blk.def, blk.rotation, blk.localX_M, blk.localY_M, halfM, 0.78, 0x94a3b8, 0.1);
+          if (blk === undefined || !blk.alive) continue;
+          drawBlockGeometry(
+            g, blk.def, blk.rotation, blk.localX_M, blk.localY_M, halfM,
+            0.78, 0x94a3b8, 0.1, { hpRatio: blk.hp / blk.def.maxHp },
+          );
           if (blk.def.category === 'turret') {
             drawTurretBarrel(g, blk.def, blk.localX_M, blk.localY_M, blk.rotation * (Math.PI * 0.5), 0.78);
           }
         }
-        this.debrisGraphics.set(chunk.id, g);
-        this.debrisLayer.addChild(g);
+        entry.renderedRevision = chunk.revision;
       }
-      g.position.set(chunk.x_M, chunk.y_M);
-      g.rotation = chunk.rotationRad;
-      g.alpha = chunk.fadeAlpha;
+      entry.graphics.position.set(chunk.x_M, chunk.y_M);
+      entry.graphics.rotation = chunk.rotationRad;
+      entry.graphics.alpha = chunk.fadeAlpha;
     }
 
-    for (const [id, g] of this.debrisGraphics.entries()) {
+    for (const [id, entry] of this.debrisVisuals.entries()) {
       if (!activeIds.has(id)) {
-        this.debrisLayer.removeChild(g);
-        g.destroy();
-        this.debrisGraphics.delete(id);
+        this.debrisLayer.removeChild(entry.graphics);
+        entry.graphics.destroy();
+        this.debrisVisuals.delete(id);
       }
     }
   }
@@ -276,6 +290,6 @@ export class ShipRenderer {
   destroy(): void {
     this.rootLayer.destroy({ children: true });
     this.shipVisuals.clear();
-    this.debrisGraphics.clear();
+    this.debrisVisuals.clear();
   }
 }

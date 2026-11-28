@@ -1,15 +1,15 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { stepFleetAi } from './ai';
-import { ArenaTerrain, createInitialWorldState, stepDebrisExpiry, syncWorldStateView } from './arena';
+import { ArenaTerrain, createInitialWorldState, syncWorldStateView } from './arena';
 import type { SimCommand } from './commands';
 import { DEFAULT_WORLD_SEED, FIXED_DT } from './constants';
-import type { DebrisChunk } from './debris';
+import { DebrisManager } from './debrisManager';
 import { destroyShipSlotAndFracture } from './fracture';
 import { applyShipHelm } from './helm';
 import { applyHydrodynamicDrag } from './hydrodynamics';
 import { SeededPrng } from './prng';
-import { ProjectileManager } from './projectiles';
+import { ProjectileManager, type DebrisDamageHost } from './projectiles';
 import { getRapier } from './rapier';
 import { populateSandboxArena } from './sandbox';
 import { Ship } from './ship';
@@ -37,7 +37,7 @@ export class World implements WorldCommandHost {
   private flagshipId: number | null = null;
   private readonly commandQueue: SimCommand[] = [];
   private readonly ships: Ship[] = [];
-  private readonly debris: DebrisChunk[] = [];
+  private readonly debrisManager = new DebrisManager();
   private readonly colliderToSlot = new Map<number, ColliderSlotRef>();
   private readonly arena = new ArenaTerrain();
   private readonly projectileManager = new ProjectileManager();
@@ -45,6 +45,13 @@ export class World implements WorldCommandHost {
 
   private readonly handleSpawnProjectile = (params: ProjectileSpawnParams): void => {
     this.projectileManager.spawn(this.allocId(), params);
+  };
+  private readonly debrisDamageHost: DebrisDamageHost = {
+    getChunks: () => this.debrisManager.getChunks(),
+    lookupByCollider: (handle) => this.debrisManager.lookupByCollider(handle),
+    damageSlot: (debrisId, slotIndex, damage) => {
+      this.debrisManager.damageSlot(debrisId, slotIndex, damage, this.rapier, this.rapierWorld, this.allocId);
+    },
   };
 
   constructor(seedOrOptions: number | WorldOptions = DEFAULT_WORLD_SEED) {
@@ -75,7 +82,7 @@ export class World implements WorldCommandHost {
   private syncStateView(): void {
     syncWorldStateView(
       this.stateView, this.tick, this.simTimeS, this.prng.getSeed(), this.paused,
-      this.rapierWorld, this.flagshipId, this.ships, this.debris, this.arena, this.projectileManager,
+      this.rapierWorld, this.flagshipId, this.ships, this.debrisManager.getChunks(), this.arena, this.projectileManager,
     );
   }
   private findShipById(shipId: number): { readonly index: number; readonly ship: Ship } | null {
@@ -102,7 +109,7 @@ export class World implements WorldCommandHost {
   resetWorld(seed?: number): void {
     const nextSeed = seed ?? this.prng.getSeed();
     this.ships.length = 0;
-    this.debris.length = 0;
+    this.debrisManager.clear();
     this.arena.clear();
     this.colliderToSlot.clear();
     this.projectileManager.clear();
@@ -139,6 +146,10 @@ export class World implements WorldCommandHost {
       if (ship === undefined) continue;
       const slotIndex = ship.findAliveSlotAtWorldPoint(worldX_M, worldY_M);
       if (slotIndex >= 0) return this.destroyShipSlot(ship.id, slotIndex);
+    }
+    if (this.debrisManager.destroyBlockAtPoint(worldX_M, worldY_M, this.rapier, this.rapierWorld, this.allocId)) {
+      this.syncStateView();
+      return true;
     }
     return false;
   }
@@ -214,11 +225,10 @@ export class World implements WorldCommandHost {
     this.assertNotDisposed();
     const found = this.findShipById(shipId);
     if (found === null) return false;
-    const result = destroyShipSlotAndFracture(found.ship, slotIndex, this.rapier, this.rapierWorld, this.allocId);
-    for (let i = 0; i < result.spawnedDebris.length; i += 1) {
-      const chunk = result.spawnedDebris[i];
-      if (chunk !== undefined) this.debris.push(chunk);
-    }
+    const result = destroyShipSlotAndFracture(
+      found.ship, slotIndex, this.rapier, this.rapierWorld, this.allocId, this.debrisManager.registry,
+    );
+    this.debrisManager.addChunks(result.spawnedDebris);
     if (result.coreDestroyed) {
       found.ship.dispose();
       this.ships.splice(found.index, 1);
@@ -237,6 +247,7 @@ export class World implements WorldCommandHost {
     this.pendingStepOnce = false;
 
     stepFleetAi(this.ships, this.stateView.obstacles, this.arena.getBounds());
+    const activeProj = this.projectileManager.getActiveProjectiles();
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
       if (ship === undefined) continue;
@@ -244,9 +255,9 @@ export class World implements WorldCommandHost {
       ship.body.resetTorques(true);
       applyShipHelm(ship.body, ship.slots, ship.throttleInput, ship.turnInput);
       applyHydrodynamicDrag(ship.body, ship.slots);
-      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile);
+      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships);
     }
-    for (let i = 0; i < this.debris.length; i += 1) this.debris[i]?.applyDrag();
+    this.debrisManager.applyDragAll();
 
     this.rapierWorld.step();
     this.tick += 1;
@@ -254,30 +265,17 @@ export class World implements WorldCommandHost {
 
     this.projectileManager.step(
       FIXED_DT, this.rapier, this.rapierWorld, this.ships,
-      this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire,
+      this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost,
     );
     for (let i = 0; i < this.ships.length; i += 1) this.ships[i]?.stepRegrowth(FIXED_DT);
-    stepDebrisExpiry(this.debris, this.rapierWorld, FIXED_DT);
+    this.debrisManager.stepExpiry(this.rapierWorld, FIXED_DT);
     this.syncStateView();
     return true;
   }
-
-  createDynamicBody(desc: RAPIER.RigidBodyDesc): RAPIER.RigidBody {
-    this.assertNotDisposed();
-    return this.rapierWorld.createRigidBody(desc);
-  }
-  createCollider(desc: RAPIER.ColliderDesc, parent?: RAPIER.RigidBody): RAPIER.Collider {
-    this.assertNotDisposed();
-    return this.rapierWorld.createCollider(desc, parent);
-  }
-  removeBody(body: RAPIER.RigidBody): void {
-    this.assertNotDisposed();
-    this.rapierWorld.removeRigidBody(body);
-  }
-  removeCollider(collider: RAPIER.Collider): void {
-    this.assertNotDisposed();
-    this.rapierWorld.removeCollider(collider, true);
-  }
+  createDynamicBody(desc: RAPIER.RigidBodyDesc): RAPIER.RigidBody { this.assertNotDisposed(); return this.rapierWorld.createRigidBody(desc); }
+  createCollider(desc: RAPIER.ColliderDesc, parent?: RAPIER.RigidBody): RAPIER.Collider { this.assertNotDisposed(); return this.rapierWorld.createCollider(desc, parent); }
+  removeBody(body: RAPIER.RigidBody): void { this.assertNotDisposed(); this.rapierWorld.removeRigidBody(body); }
+  removeCollider(collider: RAPIER.Collider): void { this.assertNotDisposed(); this.rapierWorld.removeCollider(collider, true); }
   getPrng(): SeededPrng {
     return this.prng;
   }
@@ -291,7 +289,7 @@ export class World implements WorldCommandHost {
     this.disposed = true;
     this.commandQueue.length = 0;
     this.ships.length = 0;
-    this.debris.length = 0;
+    this.debrisManager.clear();
     this.arena.clear();
     this.colliderToSlot.clear();
     this.projectileManager.clear();

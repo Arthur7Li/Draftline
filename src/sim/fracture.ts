@@ -1,5 +1,5 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
-import { DebrisChunk, type DebrisBlockInput } from './debris';
+import { DebrisChunk, type DebrisBlockInput, type DebrisColliderCallbacks } from './debris';
 import type { Ship } from './ship';
 import { areSlotsStructurallyConnected } from './shipTypes';
 
@@ -60,6 +60,7 @@ function collectConnectedComponent(
       def: slot.def,
       rotation: slot.rotation,
       wettedAreaFactor: slot.wettedAreaFactor,
+      hp: Math.max(1, slot.hp),
     });
 
     for (let dir = 0; dir < 4; dir += 1) {
@@ -93,6 +94,7 @@ export function destroyShipSlotAndFracture(
   rapier: typeof RAPIER,
   rapierWorld: RAPIER.World,
   nextDebrisId: () => number,
+  debrisRegistry?: DebrisColliderCallbacks,
 ): FractureResult {
   const slots = ship.slots;
   const target = slots[targetSlotIndex];
@@ -116,7 +118,7 @@ export function destroyShipSlotAndFracture(
       }
       const group = collectConnectedComponent(ship, i);
       if (group.length > 0) {
-        spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group));
+        spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group, debrisRegistry));
       }
     }
     return { coreDestroyed: true, spawnedDebris };
@@ -167,7 +169,7 @@ export function destroyShipSlotAndFracture(
     }
     const group = collectConnectedComponent(ship, i, toDetach);
     if (group.length > 0) {
-      spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group));
+      spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group, debrisRegistry));
     }
   }
 

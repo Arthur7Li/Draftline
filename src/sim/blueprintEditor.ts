@@ -1,15 +1,19 @@
-import { getBlockDef } from '../data/blocks';
-import type { BlockRotation } from '../schemas/block';
-import type { BlueprintBlock, ShipBlueprint } from '../schemas/blueprint';
+import { getBlockDef, getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
+import type { BlockRotation, PaletteGroup } from '../schemas/block';
+import type { BlueprintBlock, ShipBlueprint, WeaponGroup } from '../schemas/blueprint';
+import type { ArsenalFactionId } from '../schemas/faction';
 import {
+  applyWeaponGroupEdit,
   blueprintSnapshotsEqual,
   buildClipboardFromSelection,
   computeDrydockPreview,
+  computeSmartBlockRotation,
   DRY_MAX_GX,
   DRY_MAX_GY,
   findConnectedCluster,
   flipStampBlocksMirrorY,
   isInGridBounds,
+  mirrorRotationAcrossSpine,
   rotateStampBlocks,
   type PreviewGhostBlock,
   type StampBlock,
@@ -17,8 +21,6 @@ import {
 import {
   analyzeBlueprint,
   buildValidatedBlueprint,
-  computeSmartBlockRotation,
-  mirrorRotationAcrossSpine,
   sanitizeSlugId,
   type BlueprintAnalysis,
 } from './blueprintStats';
@@ -27,12 +29,8 @@ import { packGridCoord } from './shipTypes';
 export { DRY_MAX_GX, DRY_MAX_GY, type PreviewGhostBlock, type StampBlock };
 
 const MAX_HISTORY = 64;
-export const EDITOR_PALETTE_IDS: readonly string[] = [
-  'core:hull', 'core:hull_wedge', 'core:armor',
-  'core:thruster', 'core:turret_autocannon', 'core:turret_cannon',
-];
 
-/** Headless ship blueprint editor engine (grid, live gy=0 symmetry, smart wedges, stamps & undo). */
+/** Headless ship blueprint editor engine (faction palette groups, gy=0 symmetry, smart wedges, stamps & undo). */
 export class BlueprintEditor {
   private readonly cells = new Map<number, BlueprintBlock>();
   private readonly listeners = new Set<() => void>();
@@ -45,12 +43,16 @@ export class BlueprintEditor {
 
   shipId: string;
   shipName: string;
+  activeFaction: ArsenalFactionId = 'nato';
+  activeGroup: PaletteGroup = 'structure';
   activeBlockId = 'core:hull';
+  hoveredPaletteBlockId: string | null = null;
   brushRotation: BlockRotation = 0;
   manualRotOverride = false;
   mirrorSymmetry = true;
   autoFair = true;
   showVectors = true;
+  bindingMode = false;
   readonly selection = new Set<number>();
   clipboard: StampBlock[] = [];
   stampActive = false;
@@ -94,6 +96,9 @@ export class BlueprintEditor {
   onHoverCell(gx: number, gy: number): void {
     if (gx !== this.hoverGx || gy !== this.hoverGy) { this.hoverGx = gx; this.hoverGy = gy; this.manualRotOverride = false; }
   }
+  setHoveredPaletteBlock(blockId: string | null): void {
+    if (this.hoveredPaletteBlockId !== blockId) { this.hoveredPaletteBlockId = blockId; this.emitChange(false); }
+  }
   setShipName(name: string): void { this.shipName = name; this.shipId = sanitizeSlugId(name); this.emitChange(false); }
   loadBlueprint(bp: ShipBlueprint): void {
     this.shipId = bp.id; this.shipName = bp.name; this.undoStack = []; this.redoStack = [];
@@ -101,11 +106,47 @@ export class BlueprintEditor {
     this.applySnapshot(bp.blocks); this.emitChange(true);
   }
   setActiveBlock(blockId: string): void {
+    const def = getBlockDef(blockId);
+    if (def.paletteGroup !== undefined) this.activeGroup = def.paletteGroup;
     this.activeBlockId = blockId; this.manualRotOverride = false; this.stampActive = false; this.emitChange(false);
   }
+  setActiveGroup(group: PaletteGroup): void {
+    this.activeGroup = group;
+    const list = getFactionPaletteBlocks(this.activeFaction, group);
+    const first = list[0];
+    if (first !== undefined && !list.some((d) => d.id === this.activeBlockId)) {
+      this.activeBlockId = first.id;
+      this.manualRotOverride = false;
+    }
+    this.stampActive = false;
+    this.emitChange(false);
+  }
+  cyclePaletteGroup(delta: 1 | -1): void {
+    const idx = PALETTE_GROUPS.findIndex((g) => g.id === this.activeGroup);
+    const nextIdx = (Math.max(0, idx) + delta + PALETTE_GROUPS.length) % PALETTE_GROUPS.length;
+    const next = PALETTE_GROUPS[nextIdx];
+    if (next !== undefined) this.setActiveGroup(next.id);
+  }
+  selectGroupSlot(slotIndex: number): boolean {
+    const list = getFactionPaletteBlocks(this.activeFaction, this.activeGroup);
+    const target = list[slotIndex];
+    if (target === undefined) return false;
+    this.setActiveBlock(target.id);
+    return true;
+  }
+  stepPaletteBlock(delta: 1 | -1): void {
+    const list = getFactionPaletteBlocks(this.activeFaction, this.activeGroup);
+    if (list.length === 0) return;
+    const idx = list.findIndex((d) => d.id === this.activeBlockId);
+    const nextIdx = (Math.max(0, idx) + delta + list.length) % list.length;
+    const next = list[nextIdx];
+    if (next !== undefined) this.setActiveBlock(next.id);
+  }
+
   toggleMirrorSymmetry(): void { this.mirrorSymmetry = !this.mirrorSymmetry; this.emitChange(false); }
   toggleAutoFair(): void { this.autoFair = !this.autoFair; this.manualRotOverride = false; this.emitChange(false); }
   toggleVectors(): void { this.showVectors = !this.showVectors; this.emitChange(false); }
+  toggleBindingMode(): void { this.bindingMode = !this.bindingMode; this.stampActive = false; this.emitChange(false); }
 
   rotateActive(delta: 1 | -1, hoverGx = this.hoverGx, hoverGy = this.hoverGy): void {
     if (this.stampActive && this.clipboard.length > 0) {
@@ -144,19 +185,30 @@ export class BlueprintEditor {
     if (!this.autoFair || this.manualRotOverride) return this.brushRotation;
     return computeSmartBlockRotation(this.cells, gx, gy, this.activeBlockId, this.brushRotation);
   }
-  private setCellRaw(gx: number, gy: number, blockId: string, rotation: BlockRotation): boolean {
+  private setCellRaw(gx: number, gy: number, blockId: string, rotation: BlockRotation, fireGroup?: WeaponGroup): boolean {
     if ((gx === 0 && gy === 0) || !isInGridBounds(gx, gy)) return false;
-    this.cells.set(packGridCoord(gx, gy), { gx, gy, blockId, rotation });
+    this.cells.set(packGridCoord(gx, gy), {
+      gx, gy, blockId, rotation, ...(fireGroup !== undefined ? { fireGroup } : {}),
+    });
     return true;
   }
-  private applyMirroredPlacement(gx: number, gy: number, blockId: string, rot: BlockRotation): number {
-    let count = this.setCellRaw(gx, gy, blockId, rot) ? 1 : 0;
+  private applyMirroredPlacement(gx: number, gy: number, blockId: string, rot: BlockRotation, fireGroup?: WeaponGroup): number {
+    let count = this.setCellRaw(gx, gy, blockId, rot, fireGroup) ? 1 : 0;
     if (this.mirrorSymmetry && gy !== 0) {
       const mRot = mirrorRotationAcrossSpine(getBlockDef(blockId).shape, rot);
-      if (this.setCellRaw(gx, -gy, blockId, mRot)) count += 1;
+      if (this.setCellRaw(gx, -gy, blockId, mRot, fireGroup)) count += 1;
     }
     return count;
   }
+  private editWeaponGroup(gx: number, gy: number, target: WeaponGroup | 'cycle'): boolean {
+    this.beginStroke();
+    const changed = applyWeaponGroupEdit(this.cells, gx, gy, target, this.mirrorSymmetry, this.selection);
+    if (changed) this.emitChange(false);
+    this.commitStroke();
+    return changed;
+  }
+  cycleWeaponGroupAt(gx: number, gy: number): boolean { return this.editWeaponGroup(gx, gy, 'cycle'); }
+  setWeaponGroupAt(gx: number, gy: number, group: WeaponGroup): boolean { return this.editWeaponGroup(gx, gy, group); }
 
   paintCell(gx: number, gy: number): boolean {
     const changed = this.applyMirroredPlacement(gx, gy, this.activeBlockId, this.resolvePlacementRotation(gx, gy)) > 0;
@@ -195,10 +247,11 @@ export class BlueprintEditor {
   pickCell(gx: number, gy: number): boolean {
     const b = this.cells.get(packGridCoord(gx, gy));
     if (b === undefined || b.blockId === 'core:command') return false;
+    const def = getBlockDef(b.blockId);
+    if (def.paletteGroup !== undefined) this.activeGroup = def.paletteGroup;
     this.activeBlockId = b.blockId; this.brushRotation = b.rotation;
     this.manualRotOverride = true; this.stampActive = false; this.emitChange(false); return true;
   }
-
   selectRect(ax: number, ay: number, bx: number, by: number, additive = false): void {
     if (!additive) this.selection.clear();
     const minX = Math.min(ax, bx); const maxX = Math.max(ax, bx);
@@ -208,22 +261,13 @@ export class BlueprintEditor {
     }
     this.emitChange(false);
   }
-  selectAll(): void {
-    this.selection.clear();
-    for (const [key, b] of this.cells.entries()) if (!(b.gx === 0 && b.gy === 0)) this.selection.add(key);
-    this.emitChange(false);
-  }
-  selectConnectedCluster(gx: number, gy: number): number {
-    this.selection.clear();
-    for (const k of findConnectedCluster(this.cells, gx, gy)) this.selection.add(k);
-    this.emitChange(false); return this.selection.size;
-  }
+  selectAll(): void { this.selection.clear(); for (const [k, b] of this.cells.entries()) if (!(b.gx === 0 && b.gy === 0)) this.selection.add(k); this.emitChange(false); }
+  selectConnectedCluster(gx: number, gy: number): number { this.selection.clear(); for (const k of findConnectedCluster(this.cells, gx, gy)) this.selection.add(k); this.emitChange(false); return this.selection.size; }
   clearSelectionAndStamp(): void { this.selection.clear(); this.stampActive = false; this.emitChange(false); }
   activateStamp(): boolean { if (this.clipboard.length === 0) return false; this.stampActive = true; this.emitChange(false); return true; }
   deleteSelection(): number {
     if (this.selection.size === 0) return 0;
-    this.beginStroke();
-    let count = 0;
+    this.beginStroke(); let count = 0;
     for (const key of this.selection) {
       const b = this.cells.get(key);
       if (b !== undefined && !(b.gx === 0 && b.gy === 0)) {
@@ -233,43 +277,23 @@ export class BlueprintEditor {
     }
     this.selection.clear(); if (count > 0) this.emitChange(true); this.commitStroke(); return count;
   }
-  copySelection(): boolean {
-    const built = buildClipboardFromSelection(this.cells, this.selection);
-    if (built.length === 0) return false;
-    this.clipboard = built; this.stampActive = true; this.emitChange(false); return true;
-  }
-  cutSelection(): boolean {
-    if (!this.copySelection()) return false;
-    this.deleteSelection(); this.stampActive = true; this.emitChange(false); return true;
-  }
+  copySelection(): boolean { const built = buildClipboardFromSelection(this.cells, this.selection); if (built.length === 0) return false; this.clipboard = built; this.stampActive = true; this.emitChange(false); return true; }
+  cutSelection(): boolean { if (!this.copySelection()) return false; this.deleteSelection(); this.stampActive = true; this.emitChange(false); return true; }
   stampAt(gx: number, gy: number): number {
     if (this.clipboard.length === 0) return 0;
-    this.beginStroke();
-    let placed = 0;
-    for (const s of this.clipboard) placed += this.applyMirroredPlacement(gx + s.dx, gy + s.dy, s.blockId, s.rotation);
-    if (placed > 0) this.emitChange(true);
-    this.commitStroke(); return placed;
+    this.beginStroke(); let placed = 0;
+    for (const s of this.clipboard) placed += this.applyMirroredPlacement(gx + s.dx, gy + s.dy, s.blockId, s.rotation, s.fireGroup);
+    if (placed > 0) this.emitChange(true); this.commitStroke(); return placed;
   }
   pruneDisconnected(): number {
     if (this.analysis.disconnectedCount === 0) return 0;
-    this.beginStroke();
-    let removed = 0;
+    this.beginStroke(); let removed = 0;
     for (const k of this.analysis.disconnectedCoords) if (this.cells.delete(k)) removed += 1;
-    if (removed > 0) this.emitChange(true);
-    this.commitStroke(); return removed;
+    if (removed > 0) this.emitChange(true); this.commitStroke(); return removed;
   }
   computePreview(gx: number, gy: number, rectStart?: { readonly gx: number; readonly gy: number }, erasing = false): PreviewGhostBlock[] {
-    return computeDrydockPreview(
-      this.cells, this.activeBlockId, this.brushRotation, this.autoFair, this.manualRotOverride,
-      this.mirrorSymmetry, this.stampActive, this.clipboard, gx, gy, rectStart, erasing,
-    );
+    return computeDrydockPreview(this.cells, this.activeBlockId, this.brushRotation, this.autoFair, this.manualRotOverride, this.mirrorSymmetry, this.stampActive, this.clipboard, gx, gy, rectStart, erasing);
   }
-  buildLaunchBlueprint(): ShipBlueprint {
-    const name = this.shipName.trim() || 'Custom Vessel';
-    return buildValidatedBlueprint(sanitizeSlugId(name), name, this.cells, true, this.analysis.connectedCoords);
-  }
-  toDraftBlueprint(): ShipBlueprint {
-    const name = this.shipName.trim() || 'Custom Vessel';
-    return buildValidatedBlueprint(sanitizeSlugId(name), name, this.cells, false, this.analysis.connectedCoords);
-  }
+  buildLaunchBlueprint(): ShipBlueprint { const n = this.shipName.trim() || 'Custom Vessel'; return buildValidatedBlueprint(sanitizeSlugId(n), n, this.cells, true, this.analysis.connectedCoords); }
+  toDraftBlueprint(): ShipBlueprint { const n = this.shipName.trim() || 'Custom Vessel'; return buildValidatedBlueprint(sanitizeSlugId(n), n, this.cells, false, this.analysis.connectedCoords); }
 }

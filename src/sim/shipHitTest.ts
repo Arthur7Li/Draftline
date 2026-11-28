@@ -3,10 +3,12 @@ import { getWedgeVertices, pointInTriangle } from '../data/blocks';
 import { CELL_SIZE_M } from './constants';
 import { packGridCoord, type ShipSlot } from './shipTypes';
 
-/** Analytical O(1) hit-test against a ship's grid; works at Tick 0 and while paused. */
+export type HitTestSlot = Pick<ShipSlot, 'alive' | 'localX_M' | 'localY_M' | 'def' | 'rotation'>;
+
+/** Analytical O(1) hit-test against a compound hull grid; works at Tick 0 and while paused. */
 export function findAliveSlotAtWorldPoint(
   body: RAPIER.RigidBody,
-  slots: readonly ShipSlot[],
+  slots: readonly HitTestSlot[],
   coordToSlot: ReadonlyMap<number, number>,
   worldX_M: number,
   worldY_M: number,

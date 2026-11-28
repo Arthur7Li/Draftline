@@ -67,15 +67,15 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 - Live attached blocks mount one Rapier `cuboid` or `triangle` collider at `(gx * CELL_SIZE_M, gy * CELL_SIZE_M)` with `friction = 0` and explicit `setMass(massT)`.
 - `body.recomputeMassPropertiesFromColliders()` is called immediately whenever colliders are attached or detached so `mass`, `principalInertia`, and `localCom` update instantaneously (even while `PAUSED`).
 - Rapier `ColliderHandle` values are treated strictly as opaque `number` keys (`Map<number, ColliderSlotRef>`, never bitwise-truncated).
-- Single-root BFS from slot `0` (`(0, 0)`) across mutually solid cardinal faces detaches severed pieces into hydrodynamically damped `DebrisChunk` bodies (`8.0 s` lifetime, explicit body/collider cleanup); surviving hulls regrow adjacent missing blocks outward after a `3.0 s` post-damage cooldown (`0.30 s`/block), checking `rapierWorld.intersectionWithShape` so cells blocked by rocks, walls, debris, or foreign ships wait until clear.
+- Single-root BFS from slot `0` (`(0, 0)`) across mutually solid cardinal faces detaches severed pieces into destructible, hydrodynamically damped `DebrisChunk` bodies (`8.0 s` lifetime, explicit body/collider cleanup); sinking chunks inherit remaining block HP, display progressive damage cracks, shatter block-by-block under direct/HE fire, and sub-fracture via connected-component BFS while preserving sink age; surviving hulls regrow adjacent missing blocks outward after a `3.0 s` post-damage cooldown (`0.30 s`/block), checking `rapierWorld.intersectionWithShape` so cells blocked by rocks, walls, debris, or foreign ships wait until clear.
 - **Static Hull Visual Revision:** `Ship` tracks a monotonic `hullRevision` counter bumped only on block damage, attach/detach, or regrow flash expiry so `ShipRenderer` caches static hull `Graphics` and only redraws rotating turrets and plumes per frame.
 
 ### Propulsion & Anisotropic Hydrodynamics
 - **Anisotropic Water Drag ("Keel Feel"):** Shared per-block drag (`applyHydrodynamicDrag`) applies low longitudinal drag (`±X`) and `~30×` stronger lateral keel drag (`±Y`) weighted by block area (`1.0` square, `0.5` wedge) across both `Ship` and `DebrisChunk`, producing carving turns and length-scaled angular damping.
 - **Physical Thrusters & Smart Helm (`applyShipHelm`):** Engine blocks apply force at their physical mount via `addForceAtPoint` with `±30°` nozzle gimbal vectoring, port/starboard differential thrust, zero-speed pivot boost, and a capped `35%` yaw-rate stabilizer.
 
-### Weapons, Swept Projectiles & Friendly-Fire Contract (M2–M3)
-- **Ship-Agnostic Aim/Fire State:** Every `Ship` exposes `(aimWorldX_M, aimWorldY_M, fireInput)` driven identically by player `InputController` or fleet AI.
+### Weapons, Swept Projectiles & Friendly-Fire Contract (M2–M4a.6)
+- **Ship-Agnostic Aim & Multi-Group Fire State:** Every `Ship` exposes `(aimWorldX_M, aimWorldY_M, fireGroupsMask)` driven identically by player `InputController` (`1` = `LMB`, `2` = `RMB`, `3` = `Space`, `R` = Fire All) or fleet AI (`0b111`). Each turret carries a customizable `WeaponGroup` (`1 | 2 | 3 | 'auto'`) configured in Drydock `Bind (K)` mode, with role defaults (`1` Guns/Railguns, `2` Missiles, `3` Torpedoes, `'auto'` Phalanx CIWS). `'auto'` turrets autonomously track incoming threats (`pointDefense`) and in-range opposing hulls without manual triggers.
 - **Turrets (`stepShipTurrets`):** Rotate via shortest signed angle (`turnRateRadS`), apply deterministic `SeededPrng` spread, inherit mount velocity (`velocityAtPoint`), and impart equal-and-opposite physical recoil (`applyImpulseAtPoint`).
 - **Swept Raycast Projectiles (`ProjectileManager`):** Step via pooled `rapierWorld.castRay`:
   - Always ignore `ownerShipId` colliders.
@@ -111,7 +111,26 @@ src/render/ (PixiJS v8)    src/input/ (Keyboard & Mouse)
 
 ---
 
-## 6. Milestone Status & Modular M4+ Roadmap
+## 6. Three-Faction Naval Arsenal & Drop-In Expansion Workflow (Campaign Design)
+
+To mirror *Reassembly*'s replayability and distinct visual identities in a modern naval setting, Draftline separates **Campaign Arsenal Doctrine** (`ArsenalFactionId = 'nato' | 'soviet' | 'east_asia'` in [faction.ts](file:///Users/arthurli/Draftline/src/schemas/faction.ts)) from **Tactical Combat Team Allegiance** (`FactionId = 'player' | 'enemy'` in [shipTypes.ts](file:///Users/arthurli/Draftline/src/sim/shipTypes.ts)).
+
+| # | Faction ID | Display Code & Name | Modern Naval Style & *Reassembly* Silhouette | Weapon & Hull Doctrine | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | `'nato'` | **TF-1 NATO — Atlantic Alliance** (Western / NATO) | Navy slate/sky-blue chined stealth hulls, carbon-rib LCS composites, hexagonal citadels, octagonal Aegis radar cores, white Phalanx radomes, and flush `2×2` Mk 41 VLS hatches | Precision dual-purpose 57mm/127mm deck guns, 32MJ railguns, `360°` homing Mk 41 Harpoon salvos, Mk 32 torpedoes, and autonomous Mk 15 Phalanx CIWS | **Active (`M4a.5`, 18 blocks)** |
+| **2** | `'soviet'` | **RF-2 NORTHERN — Northern Red Fleet** (Soviet / Russian) | Red-ochre flight decks, heavy casemate armor belts, multi-barrel AK-630 rotary domes, twin AK-130 turrets, and inclined supersonic anti-ship missile racks | Heavy close-to-mid armor survivability, high-volume gunnery, and high-speed supersonic missile saturation salvos | **Metadata Wired (Deferred to `M4c+` Campaign)** |
+| **3** | `'east_asia'` | **PF-3 PACIFIC — Pacific Combine** (China / Japan / Korea) | Pale-slate stealth superstructures, clean integrated radar masts, teal/emerald accents, Type 1130 11-barrel CIWS, and dual-purpose UVLS cells | Balanced stealth & high-ROF point defense paired with versatile concentric VLS cruisers and agile hybrid drives | **Metadata Wired (Deferred to `M4c+` Campaign)** |
+
+### Drop-In Workflow for Expanding Faction 2 & Faction 3 (Campaign `M4c+`)
+Because schemas, renderer emblems (`drawBlockEmblem`, `drawWeaponBase`, `drawTurretBarrel`), ordnance mechanics (`homing`, `omniFire`, `salvoCount`, `pointDefense`), and Drydock category tabs are **100% data-driven**, adding Faction 2 or Faction 3 requires only **4 localized steps** with zero changes to core physics or Drydock UI code:
+1. **Create Faction Block Pack (`src/data/factions/soviet.ts` or `eastAsia.ts`):** Export a `BlockDefSchema.parse(...)` array setting `faction`, `paletteGroup` (`'structure' | 'propulsion' | 'guns' | 'missiles'`), `emblem`, `weapon.mountStyle`, and `weapon.projectileStyle`. (Extend Zod enums in `block.ts` and add visual drawers in `weaponShapes.ts` / `combatRenderer.ts` only if introducing brand-new weapon silhouettes.)
+2. **Create Faction Blueprints (`src/data/factions/sovietBlueprints.ts` or `eastAsiaBlueprints.ts`):** Define symmetric starter/frigate/cruiser warships using the new faction's block IDs and register them in `BUILTIN_BLUEPRINTS` (or region spawn tables in `M4c`).
+3. **Register & Enable in `src/data/factions/index.ts`:** Spread the new block array into `ALL_BLOCKS` and set `available: true` on its `FACTION_METAS` entry.
+4. **Update Drydock / Campaign Selection & Tests:** Allow switching `editor.activeFaction` in `DrydockBlockInspector.tsx` and run `npm run typecheck && npm test && npm run build`.
+
+---
+
+## 7. Milestone Status & Modular M4+ Roadmap
 
 | Locked Foundations | Deferred / M4+ Systems |
 | :--- | :--- |
@@ -128,9 +147,11 @@ src/render/ (PixiJS v8)    src/input/ (Keyboard & Mouse)
 - **M3 — Lightweight State AI Skirmishes `[Complete]`:** 4-state fleet AI (`Approach`, `Orbit`, `Kite`, `Regroup`), `Gunboat Striker` & `Artillery Frigate` blueprints, lead aiming, rock/ship avoidance, `4v4` skirmish + `+4v4 Wave` spawner, `Pilot: Manual / AI (G)` toggle, `F1` AI state rings, and `friendlyFire` toggle (`false` default; `true` wired for M4+).
 - **M3.5 — Skirmish Polish, Caching & Bounded Arena `[Complete]`:** Per-ship `hullRevision` static hull `Graphics` caching, Rapier `intersectionWithShape` regrowth overlap guard, pooled `Ray` + `O(1)` swap-pop projectile cleanup, `ArenaTerrain` extraction (`src/sim/world.ts <= 300` lines), `360 m × 260 m` physical Arena perimeter seawalls + AI wall-skim steering, dead-flagship auto-unlock to `Free` cam, and root `README.md`.
 - **M4a — Interactive Naval Drydock & Ship Blueprint Editor `[Complete]`:** Pure headless `BlueprintEditor` + `analyzeBlueprint` (`src/sim/blueprintEditor.ts`, `blueprintStats.ts`), live `gy = 0` mirror symmetry (`M`), Smart Wedge Auto-Fairing (`F`), live `CoM`/`CoT`/top-speed & BFS structural integrity diagnostics (`V`), *Reassembly*-style hotkeys (`1–6`, `Q/E`, eyedropper, `Shift+Drag` rect, `Ctrl+Drag/DblClick` + `C/X/V` stamps, `Ctrl+Z/Y`), `Starter Keel` + fleet presets, `localStorage` Hangar + JSON import/export, and `replace_flagship` / `spawn_blueprint_ship` live Arena hot-swapping.
+- **M4a.5 — Drydock Polish, 3-Faction Pipeline & Faction 1 NATO Arsenal `[Complete]`:** Drop-in 3-faction schema & registry (`nato` active; `soviet` & `east_asia` metadata wired for Campaign `M4c+`), `17` playable NATO blocks + `Aegis CIC Core`, autonomous `Mk 15 Phalanx CIWS` missile/torpedo interception, `360°` homing `Mk 41 VLS (Harpoon)` & `Mk 32 Triple Torpedo` salvos, `BAE 32MJ Railgun`, lateral `Azimuth Bow Thruster`, *Reassembly*-flavored procedural weapon/emblem silhouettes, `3` showcase NATO warships (*Visby*, *Zumwalt*, *Aegis DDG-1*), and Category-Tabbed (`Tab` / `1–7`) Drydock + Live Block Spec Inspector.
+- **M4a.6 — Drydock `B` Fix, Edge-Pan + Combat Weapon Bindings & Destructible Sinking Wreckage `[Complete]`:** Fixed `KeyB` `window` listener event cascade and unedited-ship resume on Drydock exit, switched Skirmish camera pan to edge-of-screen cursor movement (`C` re-follow), implemented *Reassembly*-style `1 (LMB) / 2 (RMB) / 3 (Space) / R (Fire All) / AUTO (PD)` combat bindings + Drydock `Bind (K)` badges + live HUD weapon readiness pills, and made sinking `DebrisChunk`s destructible and BFS sub-fracturable with `DebrisManager`.
 
 ### Planned M4+ Slices (Modular, Piece-by-Piece)
 - **M4b — Skirmish Rules, Flagship Re-Possession & Hardcore Mode:** Toggleable **Hardcore / Realistic Mode** (`friendlyFire: true`) in UI, skirmish win/wave rules, and *Reassembly*-style switching command to an allied ship if the flagship is destroyed.
-- **M4c — Declarative Procedural Regions & Obstacles:** Seeded archipelago/sector generation with varied island polygons and region-specific encounters.
+- **M4c — Declarative Procedural Regions, Campaign Progression & Faction 2/3 Arsenals:** Seeded archipelago/sector generation, region encounters, and activating Faction 2 (Soviet/Russian) & Faction 3 (East Asia) arsenals into the unified registry.
 - **M4d — Visual Polish & Water Effects:** Persistent vector/ribbon ship wakes, barrel recoil kickback, and optional custom GLSL water/bathymetry shaders.
 - **M4e — External Mod Pack Loader:** Runtime JSON mod manifest & override merging on top of `src/schemas/`.

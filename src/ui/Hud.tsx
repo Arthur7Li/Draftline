@@ -4,6 +4,11 @@ import type { ShipRenderer } from '../render/shipRenderer';
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
 import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState, World } from '../sim/world';
+import {
+  HudWeaponGroups,
+  summarizeShipWeaponGroups,
+  type HudWeaponGroupSummary,
+} from './HudWeaponGroups';
 
 interface HudProps {
   readonly world: World;
@@ -25,6 +30,8 @@ interface HudShipSummary {
   readonly isReconstructing: boolean;
   readonly aiControlled: boolean;
   readonly aiState: AiState;
+  readonly fireGroupsMask: number;
+  readonly weaponGroups: readonly HudWeaponGroupSummary[];
 }
 
 interface HudSnapshot {
@@ -44,17 +51,11 @@ interface HudSnapshot {
 function summarizeShip(ship: ReadonlyShipView | null): HudShipSummary | null {
   if (ship === null) return null;
   return {
-    name: ship.name,
-    speed_MS: ship.speed_MS,
-    aliveCount: ship.aliveCount,
-    totalCount: ship.totalCount,
-    massT: ship.massT,
-    localComX_M: ship.localComX_M,
-    localComY_M: ship.localComY_M,
-    regrowCooldownS: ship.regrowCooldownS,
-    isReconstructing: ship.isReconstructing,
-    aiControlled: ship.aiControlled,
-    aiState: ship.aiState,
+    name: ship.name, speed_MS: ship.speed_MS, aliveCount: ship.aliveCount, totalCount: ship.totalCount,
+    massT: ship.massT, localComX_M: ship.localComX_M, localComY_M: ship.localComY_M,
+    regrowCooldownS: ship.regrowCooldownS, isReconstructing: ship.isReconstructing,
+    aiControlled: ship.aiControlled, aiState: ship.aiState,
+    fireGroupsMask: ship.fireGroupsMask, weaponGroups: summarizeShipWeaponGroups(ship),
   };
 }
 
@@ -152,7 +153,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer, onOpenDrydo
       <section className="pointer-events-auto w-80 rounded-lg border border-slate-700/70 bg-slate-950/85 px-4 py-3 shadow-xl backdrop-blur-sm">
         <header className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
           <span className="font-mono text-xs font-semibold tracking-wider text-sky-300">
-            DRAFTLINE // M4a
+            DRAFTLINE // M4a.6
           </span>
           <span
             className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
@@ -167,16 +168,11 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer, onOpenDrydo
 
         <dl className="grid grid-cols-2 gap-y-1 font-mono text-xs text-slate-300">
           <dt className="text-slate-400">Tick / Time</dt>
-          <dd className="text-right tabular-nums text-slate-100">
-            {snap.tick} ({snap.simTimeS.toFixed(1)} s)
-          </dd>
-
+          <dd className="text-right tabular-nums text-slate-100">{snap.tick} ({snap.simTimeS.toFixed(1)} s)</dd>
           <dt className="text-slate-400">Fleet (Ally vs Enemy)</dt>
           <dd className="text-right tabular-nums text-slate-100">
-            <span className="text-sky-300">{snap.allyCount}</span> vs{' '}
-            <span className="text-red-300">{snap.enemyCount}</span>
+            <span className="text-sky-300">{snap.allyCount}</span> vs <span className="text-red-300">{snap.enemyCount}</span>
           </dd>
-
           <dt className="text-slate-400">Shells / Debris</dt>
           <dd className="text-right tabular-nums text-slate-100">
             {snap.projectileCount} / {snap.debrisCount} • {snap.pixelsPerMeter.toFixed(1)} px/m
@@ -188,32 +184,24 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer, onOpenDrydo
             <dl className="grid grid-cols-2 gap-y-1 font-mono text-xs text-slate-300">
               <dt className="text-slate-400">Flagship</dt>
               <dd className="text-right font-semibold text-sky-200">{snap.ship.name}</dd>
-
               <dt className="text-slate-400">Pilot / Speed</dt>
               <dd className="text-right tabular-nums text-slate-100">
-                {pilotAi ? `AI:${snap.ship.aiState.toUpperCase()}` : 'MANUAL'} •{' '}
-                {snap.ship.speed_MS.toFixed(1)} m/s
+                {pilotAi ? `AI:${snap.ship.aiState.toUpperCase()}` : 'MANUAL'} • {snap.ship.speed_MS.toFixed(1)} m/s
               </dd>
-
               <dt className="text-slate-400">Blocks / Mass</dt>
-              <dd className="text-right tabular-nums text-slate-100">
-                {snap.ship.aliveCount}/{snap.ship.totalCount} • {snap.ship.massT.toFixed(0)} t
-              </dd>
-
+              <dd className="text-right tabular-nums text-slate-100">{snap.ship.aliveCount}/{snap.ship.totalCount} • {snap.ship.massT.toFixed(0)} t</dd>
               <dt className="text-slate-400">CoM Offset</dt>
-              <dd className="text-right tabular-nums text-yellow-300">
-                ({snap.ship.localComX_M.toFixed(2)}, {snap.ship.localComY_M.toFixed(2)}) m
-              </dd>
-
+              <dd className="text-right tabular-nums text-yellow-300">({snap.ship.localComX_M.toFixed(2)}, {snap.ship.localComY_M.toFixed(2)}) m</dd>
               <dt className="text-slate-400">Hull Repair</dt>
-              <dd className="text-right tabular-nums text-cyan-300">
-                {formatRepairLabel(snap.ship)}
-              </dd>
+              <dd className="text-right tabular-nums text-cyan-300">{formatRepairLabel(snap.ship)}</dd>
             </dl>
           ) : (
             <p className="rounded bg-red-950/60 border border-red-700/50 px-2 py-1.5 text-center font-mono text-xs font-semibold text-red-300">
               FLAGSHIP LOST — FREE CAM (RESET TO RESPAWN)
             </p>
+          )}
+          {snap.ship !== null && (
+            <HudWeaponGroups groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} />
           )}
         </div>
 
@@ -292,7 +280,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer, onOpenDrydo
         </div>
 
         <footer className="mt-2.5 border-t border-slate-800 pt-2 font-mono text-[10px] text-slate-400 text-center">
-          WASD: Helm • LMB/Space: Fire • RMB: Pan • B: Drydock • G: AI • F1: Debug
+          WASD: Helm • LMB/RMB/Space/R: Weapons • Edge: Pan • B: Drydock
         </footer>
       </section>
     </div>

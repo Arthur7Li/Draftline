@@ -5,7 +5,8 @@ Modular 2D **"Naval *Reassembly*"** warship physics and fleet skirmish game buil
 ## Key Features
 - **Compound Rigid-Body Physics (`src/sim/`):** Warships are assembled on a `2.0 m` orthogonal grid of squares and oriented wedges anchored at a `(0, 0)` Command Core, with live `CoM`/inertia recomputation and anisotropic hydrodynamic keel drag.
 - **Fracture & Live Reconstruction:** Severed hull sections detach via BFS into drifting `DebrisChunk` bodies while surviving hulls regrow missing blocks outward (deferring cells blocked by rocks, walls, or ships).
-- **Interactive Naval Drydock (`B`):** *Reassembly*-inspired blueprint editor with live Port/Starboard symmetry (`M`), Smart Wedge Auto-Fairing (`F`), live BFS structural integrity + `CoM`/`CoT`/top-speed telemetry (`V`), `Ctrl+Z/Y` undo/redo, `Shift+Drag` box fill, `Ctrl+Drag` + `C/X/V` stamps, `localStorage` Hangar, JSON import/export, and 1-click Arena hot-swap & self-duel spawning.
+- **Interactive Naval Drydock (`B`):** *Reassembly*-inspired category-tabbed editor (`Tab` categories, `1–7` blocks, `Q/E` rotate) with live Port/Starboard symmetry (`M`), Smart Wedge Auto-Fairing (`F`), live Block Spec Inspector, `CoM`/`CoT`/top-speed/BFS diagnostics (`V`), `Ctrl+Z/Y` undo/redo, `Shift+Drag` box fill, `Ctrl+Drag` + `C/X/V` stamps, `localStorage` Hangar, JSON import/export, and 1-click Arena hot-swap & self-duel spawning.
+- **3-Faction Modern Naval Architecture (`M4a.5`):** Expanded **Faction 1 (Western / NATO)** arsenal (`17` playable blocks + `Aegis CIC Core` including Phalanx CIWS, 32MJ Railgun, `360°` homing Harpoon VLS, Mk 32 Torpedoes, LM2500 turbines, Azimuth bow thrusters, and composite stealth hulls) alongside showcase NATO warships (*Visby*, *Zumwalt*, *Aegis DDG-1*), with drop-in registry support for Faction 2 (Soviet/Russian) and Faction 3 (East Asia) in Campaign Mode (`M4c+`).
 - **Turrets, Swept Projectiles & 4-State Fleet AI:** `360°` rotating turrets, swept Rapier raycast projectiles with HE splash craters, bounded `360 m × 260 m` Skirmish Arena walls, and zero-allocation `Approach` / `Orbit` / `Kite` / `Regroup` fleet AI.
 - **Headless Determinism:** `src/sim/` has zero DOM/Pixi/React imports and uses a seeded PRNG (`SeededPrng`), enforced by running Vitest in `environment: 'node'`.
 
@@ -21,13 +22,17 @@ npm run dev
 | `W` / `S` or `↑` / `↓` | Throttle forward / reverse |
 | `A` / `D` or `←` / `→` | Steer Port / Starboard (zero-speed pivot supported) |
 | Mouse Move | Aim all turrets toward cursor (`Manual` pilot) |
-| Hold `Left-Click` or `Space` | Fire ready turrets |
-| `Right-Drag` / `Middle-Drag` | Pan camera (switches to `Free` mode) |
+| Edge of Screen (or `MMB Drag`) | Pan camera (switches to `Free` mode; pauses on HUD) |
+| `LMB` / `1` | Fire Weapon Group `1` (Primary Batteries / Guns) |
+| `RMB` / `2` | Fire Weapon Group `2` (Secondary Ordnance / Missiles) |
+| `Space` / `3` | Fire Weapon Group `3` (Tertiary Ordnance / Torpedoes) |
+| `R` | Fire All manual weapon groups (`1 + 2 + 3`) (`AUTO` fires PD & auto turrets automatically) |
 | `Scroll Wheel` | Zoom viewport (`px/m`) |
 | `C` | Toggle camera `Follow` / `Free` |
 | `G` | Toggle flagship pilot (`Manual` / `AI`) |
 | `B` | Open Ship Drydock / Launch updated Flagship |
-| `1–6` / `Q, E` | *(Drydock)* Select block / Rotate `90°` CCW or CW |
+| `K` | *(Drydock)* Toggle Weapon Group Binding Mode (click turret or press `1–4`) |
+| `Tab` / `1–7` / `Q, E` | *(Drydock)* Switch category / Select block / Rotate `90°` (`[`/`]` step) |
 | `M` / `F` / `V` | *(Drydock)* Toggle Mirror Symmetry / Auto-Fair Wedges / Vectors |
 | `Shift+Drag` / `Alt+Click` | *(Drydock)* Rectangle fill or erase / Eyedropper clone |
 | `Ctrl+Drag` / `C, X, V` | *(Drydock)* Box select + Copy / Cut / Paste Stamp (`Z`/`Y` Undo/Redo) |

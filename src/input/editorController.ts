@@ -1,6 +1,6 @@
 import type { DrydockOverlayState } from '../render/editorRenderer';
 import type { Viewport } from '../render/viewport';
-import { BlueprintEditor, EDITOR_PALETTE_IDS } from '../sim/blueprintEditor';
+import type { BlueprintEditor } from '../sim/blueprintEditor';
 import { CELL_SIZE_M } from '../sim/constants';
 
 export interface EditorControllerHooks {
@@ -145,6 +145,11 @@ export class EditorController {
       this.rectStart = { gx, gy };
       return;
     }
+    if (this.editor.bindingMode) {
+      this.editor.cycleWeaponGroupAt(gx, gy);
+      this.pointerMode = 'none';
+      return;
+    }
     if (this.editor.stampActive) {
       this.editor.stampAt(gx, gy);
       this.pointerMode = 'none';
@@ -216,20 +221,25 @@ export class EditorController {
     if (!this.enabled || isTypingTarget(e.target)) return;
     this.heldKeys.add(e.code);
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.code === 'KeyZ') {
-      e.preventDefault();
-      if (e.shiftKey) this.editor.redo(); else this.editor.undo();
-      return;
-    }
+    if (mod && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) this.editor.redo(); else this.editor.undo(); return; }
     if (mod && e.code === 'KeyY') { e.preventDefault(); this.editor.redo(); return; }
     if (mod && e.code === 'KeyC') { e.preventDefault(); this.editor.copySelection(); return; }
     if (mod && e.code === 'KeyX') { e.preventDefault(); this.editor.cutSelection(); return; }
     if (mod && e.code === 'KeyV') { if (this.editor.activateStamp()) e.preventDefault(); return; }
     if (mod && e.code === 'KeyA') { e.preventDefault(); this.editor.selectAll(); return; }
+    if (e.code === 'Tab') { e.preventDefault(); this.editor.cyclePaletteGroup(e.shiftKey ? -1 : 1); return; }
+    if (e.code === 'BracketLeft' && !e.repeat) { this.editor.stepPaletteBlock(-1); return; }
+    if (e.code === 'BracketRight' && !e.repeat) { this.editor.stepPaletteBlock(1); return; }
+    if (e.code === 'KeyK' && !e.repeat) { this.editor.toggleBindingMode(); return; }
     if (e.code.startsWith('Digit')) {
-      const bid = EDITOR_PALETTE_IDS[Number(e.code.slice(5)) - 1];
-      if (bid !== undefined) { this.editor.setActiveBlock(bid); return; }
       if (e.code === 'Digit0') { this.viewport.setCamera(0, 0, 24, false); return; }
+      const digitNum = Number(e.code.slice(5));
+      if (this.editor.bindingMode && digitNum >= 1 && digitNum <= 4) {
+        this.editor.setWeaponGroupAt(this.hoverGx, this.hoverGy, digitNum === 4 ? 'auto' : (digitNum as 1 | 2 | 3));
+        return;
+      }
+      const slotIdx = digitNum - 1;
+      if (this.editor.selectGroupSlot(slotIdx)) return;
     }
     if (e.code === 'Home') { this.viewport.setCamera(0, 0, 24, false); return; }
     if (e.code === 'KeyQ') { this.editor.rotateActive(-1, this.hoverGx, this.hoverGy); return; }
@@ -251,8 +261,9 @@ export class EditorController {
       else if (this.hasHover) { this.editor.beginStroke(); this.editor.eraseCell(this.hoverGx, this.hoverGy); this.editor.commitStroke(); }
       return;
     }
-    if (e.code === 'KeyB' && !e.repeat) { this.hooks.onLaunchFlagship(); return; }
+    if (e.code === 'KeyB' && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); this.hooks.onLaunchFlagship(); return; }
     if (e.code === 'Escape' && !e.repeat) {
+      e.preventDefault(); e.stopImmediatePropagation();
       if (this.editor.stampActive || this.editor.selection.size > 0) this.editor.clearSelectionAndStamp();
       else this.hooks.onCancelDrydock();
     }

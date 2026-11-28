@@ -49,16 +49,46 @@ export class CombatRenderer {
       if (speed < 1e-3) continue;
       const ux = p.vx_MS / speed;
       const uy = p.vy_MS / speed;
-      const isHeavy = p.splashRadius_M > 0;
-      const streakLen = Math.min(3.4, Math.max(0.95, speed * 0.032));
 
+      if (p.style === 'missile') {
+        g.moveTo(p.x_M - ux * 2.1, p.y_M - uy * 2.1);
+        g.lineTo(p.x_M - ux * 0.7, p.y_M - uy * 0.7);
+        g.stroke({ width: 0.26, color: p.color, alpha: 0.85 });
+        g.moveTo(p.x_M - ux * 0.85, p.y_M - uy * 0.85);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.22, color: 0xf8fafc, alpha: 0.98 });
+        continue;
+      }
+
+      if (p.style === 'torpedo') {
+        g.circle(p.x_M - ux * 1.6, p.y_M - uy * 1.6, 0.22);
+        g.circle(p.x_M - ux * 2.8, p.y_M - uy * 2.8, 0.15);
+        g.fill({ color: 0x99f6e4, alpha: 0.35 });
+        g.moveTo(p.x_M - ux * 1.1, p.y_M - uy * 1.1);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.26, color: p.color, alpha: 0.95 });
+        continue;
+      }
+
+      if (p.style === 'rail_slug') {
+        g.moveTo(p.x_M - ux * 5.6, p.y_M - uy * 5.6);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.32, color: 0x22d3ee, alpha: 0.9 });
+        g.moveTo(p.x_M - ux * 3.0, p.y_M - uy * 3.0);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.14, color: 0xffffff, alpha: 0.98 });
+        continue;
+      }
+
+      const isCiws = p.style === 'ciws_tracer';
+      const isHeavy = p.splashRadius_M > 0;
+      const streakLen = isCiws ? 1.05 : Math.min(3.4, Math.max(0.95, speed * 0.032));
       g.moveTo(p.x_M - ux * streakLen, p.y_M - uy * streakLen);
       g.lineTo(p.x_M, p.y_M);
-      g.stroke({ width: isHeavy ? 0.34 : 0.18, color: p.color, alpha: 0.9 });
-
+      g.stroke({ width: isCiws ? 0.12 : isHeavy ? 0.34 : 0.18, color: p.color, alpha: 0.9 });
       g.moveTo(p.x_M - ux * (streakLen * 0.45), p.y_M - uy * (streakLen * 0.45));
       g.lineTo(p.x_M, p.y_M);
-      g.stroke({ width: isHeavy ? 0.16 : 0.08, color: 0xffffff, alpha: 0.95 });
+      g.stroke({ width: isCiws ? 0.06 : isHeavy ? 0.16 : 0.08, color: 0xffffff, alpha: 0.95 });
     }
 
     for (let i = 0; i < state.impactBursts.length; i += 1) {

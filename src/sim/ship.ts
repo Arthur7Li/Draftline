@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import { DIR_DX, DIR_DY, getBlockDef } from '../data/blocks';
+import { ALL_MANUAL_GROUPS_MASK, resolveBlockWeaponGroup } from '../data/weaponGroups';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
 import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
@@ -46,12 +47,19 @@ export class Ship {
   turnInput = 0;
   aimWorldX_M = 100;
   aimWorldY_M = 0;
-  fireInput = false;
+  fireGroupsMask = 0;
   aiControlled: boolean;
   aiState: AiState;
   aiTargetId: number | null = null;
   aiOrbitSign: 1 | -1;
   private readonly view: MutableShipView;
+
+  get fireInput(): boolean {
+    return this.fireGroupsMask !== 0;
+  }
+  set fireInput(firing: boolean) {
+    this.fireGroupsMask = firing ? ALL_MANUAL_GROUPS_MASK : 0;
+  }
 
   constructor(
     id: number,
@@ -96,6 +104,7 @@ export class Ship {
         wettedAreaFactor: def.shape === 'wedge' ? 0.5 : 1.0,
         def,
         rotation: block.rotation,
+        fireGroup: resolveBlockWeaponGroup(def, block.fireGroup),
         neighbors: [-1, -1, -1, -1],
         alive: false,
         hp: def.maxHp,
@@ -127,7 +136,7 @@ export class Ship {
       id: this.id, faction: this.faction, blueprintId: blueprint.id, name: blueprint.name,
       x_M, y_M, rotationRad, vx_MS: 0, vy_MS: 0, speed_MS: 0, angvelRadS: 0,
       massT: 0, inertiaTM2: 0, localComX_M: 0, localComY_M: 0, worldComX_M: x_M, worldComY_M: y_M,
-      aimWorldX_M: this.aimWorldX_M, aimWorldY_M: this.aimWorldY_M,
+      aimWorldX_M: this.aimWorldX_M, aimWorldY_M: this.aimWorldY_M, fireGroupsMask: this.fireGroupsMask,
       aiControlled: this.aiControlled, aiState: this.aiState, aiTargetId: this.aiTargetId,
       aliveCount: this.aliveCount, totalCount: this.slots.length, regrowCooldownS: 0,
       isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
@@ -172,7 +181,7 @@ export class Ship {
       this.aiTargetId = null;
       this.throttleInput = 0;
       this.turnInput = 0;
-      this.fireInput = false;
+      this.fireGroupsMask = 0;
     }
   }
 
@@ -260,6 +269,7 @@ export class Ship {
     this.view.worldComY_M = worldCom.y;
     this.view.aimWorldX_M = this.aimWorldX_M;
     this.view.aimWorldY_M = this.aimWorldY_M;
+    this.view.fireGroupsMask = this.fireGroupsMask;
     this.view.aiControlled = this.aiControlled;
     this.view.aiState = this.aiState;
     this.view.aiTargetId = this.aiTargetId;

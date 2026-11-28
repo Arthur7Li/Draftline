@@ -1,5 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { getBlockDef } from '../data/blocks';
+import { getWeaponGroupMeta, resolveBlockWeaponGroup } from '../data/weaponGroups';
+import type { WeaponGroup } from '../schemas/blueprint';
 import { BlueprintEditor, DRY_MAX_GX, DRY_MAX_GY } from '../sim/blueprintEditor';
 import { CELL_SIZE_M } from '../sim/constants';
 import { drawArrow, drawBlockGeometry, drawTurretBarrel } from './vectorShapes';
@@ -75,11 +77,6 @@ export class EditorRenderer {
     }
     g.stroke({ width: 0.08, color: 0x2a527a, alpha: 0.65 });
 
-    // Mirror symmetry axis (gy = 0) + forward Bow chevron (+X)
-    g.moveTo(minX, 0);
-    g.lineTo(maxX, 0);
-    g.stroke({ width: 0.1, color: 0x38bdf8, alpha: 0.45 });
-
     g.rect(minX, minY, maxX - minX, maxY - minY);
     g.stroke({ width: 0.25, color: 0x38bdf8, alpha: 0.55 });
 
@@ -113,7 +110,61 @@ export class EditorRenderer {
       if (def.category === 'turret') {
         drawTurretBarrel(g, def, cx, cy, b.rotation * (Math.PI * 0.5), 0.96);
       }
+      if (def.weapon !== undefined) {
+        this.drawWeaponGroupBadge(g, cx, cy, resolveBlockWeaponGroup(def, b.fireGroup), editor.bindingMode);
+      }
     }
+  }
+
+  private drawWeaponGroupBadge(
+    g: Graphics,
+    cx: number,
+    cy: number,
+    group: WeaponGroup,
+    prominent: boolean,
+  ): void {
+    const meta = getWeaponGroupMeta(group);
+    if (!prominent) {
+      g.rect(cx - 0.88, cy - 0.88, 0.36, 0.36);
+      g.fill({ color: meta.color, alpha: 0.92 });
+      return;
+    }
+    const r = 0.52;
+    g.rect(cx - r, cy - r, r * 2, r * 2);
+    g.fill({ color: 0x020617, alpha: 0.86 });
+    g.stroke({ width: 0.1, color: meta.color, alpha: 0.98 });
+    const gw = 0.2;
+    const gh = 0.3;
+    g.beginPath();
+    if (group === 1) {
+      g.moveTo(cx - 0.08, cy - gh * 0.5);
+      g.lineTo(cx, cy - gh);
+      g.lineTo(cx, cy + gh);
+      g.moveTo(cx - 0.14, cy + gh);
+      g.lineTo(cx + 0.14, cy + gh);
+    } else if (group === 2) {
+      g.moveTo(cx - gw, cy - gh * 0.65);
+      g.lineTo(cx + gw, cy - gh * 0.65);
+      g.lineTo(cx + gw, cy);
+      g.lineTo(cx - gw, cy);
+      g.lineTo(cx - gw, cy + gh);
+      g.lineTo(cx + gw, cy + gh);
+    } else if (group === 3) {
+      g.moveTo(cx - gw, cy - gh);
+      g.lineTo(cx + gw, cy - gh);
+      g.lineTo(cx + gw, cy);
+      g.lineTo(cx - gw * 0.3, cy);
+      g.moveTo(cx + gw, cy);
+      g.lineTo(cx + gw, cy + gh);
+      g.lineTo(cx - gw, cy + gh);
+    } else {
+      g.moveTo(cx - gw, cy + gh);
+      g.lineTo(cx, cy - gh);
+      g.lineTo(cx + gw, cy + gh);
+      g.moveTo(cx - gw * 0.55, cy + 0.06);
+      g.lineTo(cx + gw * 0.55, cy + 0.06);
+    }
+    g.stroke({ width: 0.11, color: meta.color, alpha: 1 });
   }
 
   private drawOverlay(editor: BlueprintEditor, ui: DrydockOverlayState, timeS: number): void {
@@ -122,6 +173,17 @@ export class EditorRenderer {
     const halfM = CELL_SIZE_M * 0.5;
     const analysis = editor.getAnalysis();
     const pulse = 0.45 + 0.45 * Math.sin(timeS * 6.0);
+    const minX = (-DRY_MAX_GX - 0.5) * CELL_SIZE_M;
+    const maxX = (DRY_MAX_GX + 0.5) * CELL_SIZE_M;
+
+    // Dynamic gy = 0 symmetry laser (bright cyan when Sym ON, muted slate when OFF)
+    g.moveTo(minX, 0);
+    g.lineTo(maxX, 0);
+    g.stroke({
+      width: editor.mirrorSymmetry ? 0.14 : 0.06,
+      color: editor.mirrorSymmetry ? 0x38bdf8 : 0x475569,
+      alpha: editor.mirrorSymmetry ? 0.78 : 0.28,
+    });
 
     // Disconnected BFS structural warning boxes
     for (const key of analysis.disconnectedCoords) {
@@ -153,7 +215,12 @@ export class EditorRenderer {
     }
 
     // Hover / Mirror / Rect / Stamp Ghosts
-    if (ui.hasHover && ui.rectMode !== 'select') {
+    if (ui.hasHover && editor.bindingMode) {
+      const cx = ui.hoverGx * CELL_SIZE_M;
+      const cy = ui.hoverGy * CELL_SIZE_M;
+      g.rect(cx - halfM, cy - halfM, CELL_SIZE_M, CELL_SIZE_M);
+      g.stroke({ width: 0.16, color: 0xfacc15, alpha: 0.95 });
+    } else if (ui.hasHover && ui.rectMode !== 'select') {
       const erasing = ui.rectMode === 'erase';
       const rectArg = ui.rectMode === 'paint' || ui.rectMode === 'erase' ? ui.rectStart ?? undefined : undefined;
       const previews = editor.computePreview(ui.hoverGx, ui.hoverGy, rectArg, erasing);

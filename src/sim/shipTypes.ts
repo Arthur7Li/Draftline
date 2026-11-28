@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import { getSolidFaces, OPPOSITE_DIR } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
+import type { WeaponGroup } from '../schemas/blueprint';
 import type { HelmThrusterSlot } from './helm';
 import type { HydroSlot } from './hydrodynamics';
 
@@ -16,6 +17,7 @@ export interface ReadonlyShipSlotView {
   readonly localY_M: number;
   readonly def: BlockDef;
   readonly rotation: BlockRotation;
+  readonly fireGroup: WeaponGroup;
   readonly alive: boolean;
   readonly hp: number;
   readonly thrustRatio: number;
@@ -45,6 +47,7 @@ export interface ReadonlyShipView {
   readonly worldComY_M: number;
   readonly aimWorldX_M: number;
   readonly aimWorldY_M: number;
+  readonly fireGroupsMask: number;
   readonly aiControlled: boolean;
   readonly aiState: AiState;
   readonly aiTargetId: number | null;
@@ -76,6 +79,7 @@ export interface MutableShipView {
   worldComY_M: number;
   aimWorldX_M: number;
   aimWorldY_M: number;
+  fireGroupsMask: number;
   aiControlled: boolean;
   aiState: AiState;
   aiTargetId: number | null;
@@ -93,6 +97,7 @@ export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
   readonly gy: number;
   readonly distFromCore: number;
   readonly neighbors: [number, number, number, number];
+  readonly fireGroup: WeaponGroup;
   alive: boolean;
   hp: number;
   collider: RAPIER.Collider | null;

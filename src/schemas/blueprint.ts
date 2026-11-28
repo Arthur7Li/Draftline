@@ -2,11 +2,21 @@ import { z } from 'zod';
 import { BlockRotationSchema } from './block';
 import { NamespacedIdSchema } from './identifiers';
 
+export const WeaponGroupSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal('auto'),
+]);
+
+export type WeaponGroup = z.infer<typeof WeaponGroupSchema>;
+
 export const BlueprintBlockSchema = z.object({
   gx: z.number().int(),
   gy: z.number().int(),
   blockId: NamespacedIdSchema,
   rotation: BlockRotationSchema.default(0),
+  fireGroup: WeaponGroupSchema.optional(),
 });
 
 export type BlueprintBlock = z.infer<typeof BlueprintBlockSchema>;

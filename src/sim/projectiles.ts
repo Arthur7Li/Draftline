@@ -1,8 +1,25 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
+import type { ProjectileStyle } from '../schemas/block';
+import type { DebrisChunk } from './debris';
+import type { DebrisSlotRef } from './debrisManager';
+import {
+  collectExplosionSplashHits,
+  steerHomingProjectile,
+  tryInterceptOrdnance,
+  type DebrisSplashHit,
+  type InternalProjectile,
+  type SplashHit,
+} from './ordnance';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
 import type { ProjectileSpawnParams } from './turrets';
 import type { ColliderSlotRef } from './worldTypes';
+
+export interface DebrisDamageHost {
+  readonly getChunks: () => readonly DebrisChunk[];
+  readonly lookupByCollider: (colliderHandle: number) => DebrisSlotRef | undefined;
+  readonly damageSlot: (debrisId: number, slotIndex: number, damage: number) => void;
+}
 
 export interface ReadonlyProjectileView {
   readonly id: number;
@@ -16,6 +33,7 @@ export interface ReadonlyProjectileView {
   readonly lifetimeS: number;
   readonly splashRadius_M: number;
   readonly color: number;
+  readonly style: ProjectileStyle;
 }
 
 export interface ReadonlyImpactBurstView {
@@ -28,22 +46,6 @@ export interface ReadonlyImpactBurstView {
   readonly color: number;
 }
 
-interface InternalProjectile {
-  id: number;
-  ownerShipId: number;
-  faction: FactionId;
-  x_M: number;
-  y_M: number;
-  vx_MS: number;
-  vy_MS: number;
-  ageS: number;
-  lifetimeS: number;
-  damage: number;
-  splashRadius_M: number;
-  impulseKNS: number;
-  color: number;
-}
-
 interface InternalImpactBurst {
   id: number;
   x_M: number;
@@ -54,30 +56,19 @@ interface InternalImpactBurst {
   color: number;
 }
 
-interface SplashHit {
-  readonly shipId: number;
-  readonly slotIndex: number;
-  readonly damage: number;
-}
-
-const SPLASH_SHIP_BROAD_MARGIN_M = 24;
-const SPLASH_DAMAGE_FACTOR = 0.75;
-
 function swapPop<T>(arr: T[], index: number): void {
   const last = arr.pop();
-  if (last !== undefined && index < arr.length) {
-    arr[index] = last;
-  }
+  if (last !== undefined && index < arr.length) arr[index] = last;
 }
 
 /**
- * Swept-raycast projectile & HE shockwave manager.
- * Ignores owner ship colliders always; ignores same-faction colliders unless friendlyFire is true.
+ * Swept-raycast projectile, homing missile/torpedo, CIWS interception & HE shockwave manager.
  */
 export class ProjectileManager {
   private readonly projectiles: InternalProjectile[] = [];
   private readonly bursts: InternalImpactBurst[] = [];
   private readonly splashBuffer: SplashHit[] = [];
+  private readonly debrisSplashBuffer: DebrisSplashHit[] = [];
 
   private cachedRay: RAPIER.Ray | null = null;
   private filterOwnerShipId = -1;
@@ -92,6 +83,10 @@ export class ProjectileManager {
     if (!this.filterFriendlyFire && ref.faction === this.filterFaction) return false;
     return true;
   };
+
+  getActiveProjectiles(): readonly InternalProjectile[] {
+    return this.projectiles;
+  }
 
   spawn(id: number, params: ProjectileSpawnParams): void {
     this.projectiles.push({
@@ -108,6 +103,11 @@ export class ProjectileManager {
       splashRadius_M: params.splashRadius_M,
       impulseKNS: params.impulseKNS,
       color: params.color,
+      style: params.style,
+      homingTurnRateRadS: params.homingTurnRateRadS,
+      pointDefense: params.pointDefense,
+      interceptable: params.interceptable,
+      projectileHp: params.projectileHp,
     });
   }
 
@@ -120,6 +120,7 @@ export class ProjectileManager {
     damageSlot: (shipId: number, slotIndex: number, damage: number) => void,
     nextEntityId: () => number,
     friendlyFire = false,
+    debrisHost?: DebrisDamageHost,
   ): void {
     for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
       const burst = this.bursts[i];
@@ -128,19 +129,33 @@ export class ProjectileManager {
       if (burst.ageS >= burst.durationS) swapPop(this.bursts, i);
     }
 
-    if (this.cachedRay === null) {
-      this.cachedRay = new rapier.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
-    }
+    if (this.cachedRay === null) this.cachedRay = new rapier.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
     this.filterLookup = lookupSlot;
     this.filterFriendlyFire = friendlyFire;
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const proj = this.projectiles[i];
       if (proj === undefined) continue;
+      if (proj.interceptable && proj.projectileHp <= 0) {
+        this.pushBurst(nextEntityId(), proj.x_M, proj.y_M, 1.5, 0.22, 0xfef08a);
+        swapPop(this.projectiles, i);
+        continue;
+      }
+
+      if (proj.homingTurnRateRadS > 0) steerHomingProjectile(proj, dt, ships);
 
       const stepX = proj.vx_MS * dt;
       const stepY = proj.vy_MS * dt;
       const stepDist = Math.hypot(stepX, stepY);
+
+      if (proj.pointDefense && stepDist > 1e-6) {
+        const pdHit = tryInterceptOrdnance(proj, stepX, stepY, this.projectiles, friendlyFire);
+        if (pdHit !== null) {
+          this.pushBurst(nextEntityId(), pdHit.hx, pdHit.hy, 0.85, 0.14, 0xfef08a);
+          swapPop(this.projectiles, i);
+          continue;
+        }
+      }
 
       if (stepDist > 1e-6) {
         const ux = stepX / stepDist;
@@ -153,22 +168,12 @@ export class ProjectileManager {
         this.filterFaction = proj.faction;
 
         const hit = rapierWorld.castRay(
-          this.cachedRay,
-          stepDist,
-          true,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          this.rayPredicate,
+          this.cachedRay, stepDist, true, undefined, undefined, undefined, undefined, this.rayPredicate,
         );
-
         if (hit !== null) {
           const hx = proj.x_M + ux * hit.timeOfImpact;
           const hy = proj.y_M + uy * hit.timeOfImpact;
-          this.resolveHit(
-            proj, ux, uy, hx, hy, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire,
-          );
+          this.resolveHit(proj, ux, uy, hx, hy, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost);
           swapPop(this.projectiles, i);
           continue;
         }
@@ -179,92 +184,63 @@ export class ProjectileManager {
       proj.ageS += dt;
       if (proj.ageS >= proj.lifetimeS) swapPop(this.projectiles, i);
     }
+
+    // Sweep any interceptable ordnance destroyed by PD tracers that stepped after them
+    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
+      const p = this.projectiles[i];
+      if (p !== undefined && p.interceptable && p.projectileHp <= 0) {
+        this.pushBurst(nextEntityId(), p.x_M, p.y_M, 1.5, 0.22, 0xfef08a);
+        swapPop(this.projectiles, i);
+      }
+    }
+  }
+
+  private pushBurst(id: number, x_M: number, y_M: number, radius_M: number, durationS: number, color: number): void {
+    this.bursts.push({ id, x_M, y_M, radius_M, ageS: 0, durationS, color });
   }
 
   private resolveHit(
-    proj: InternalProjectile,
-    ux: number,
-    uy: number,
-    hx: number,
-    hy: number,
-    collider: RAPIER.Collider,
-    ships: readonly Ship[],
-    lookupSlot: (colliderHandle: number) => ColliderSlotRef | undefined,
+    proj: InternalProjectile, ux: number, uy: number, hx: number, hy: number, collider: RAPIER.Collider,
+    ships: readonly Ship[], lookupSlot: (colliderHandle: number) => ColliderSlotRef | undefined,
     damageSlot: (shipId: number, slotIndex: number, damage: number) => void,
-    nextEntityId: () => number,
-    friendlyFire: boolean,
+    nextEntityId: () => number, friendlyFire: boolean, debrisHost?: DebrisDamageHost,
   ): void {
     const parentBody = collider.parent();
     if (proj.impulseKNS > 0 && parentBody !== null && parentBody.isDynamic()) {
       parentBody.applyImpulseAtPoint({ x: ux * proj.impulseKNS, y: uy * proj.impulseKNS }, { x: hx, y: hy }, true);
     }
     const directRef = lookupSlot(collider.handle);
-    const directShipId = directRef?.shipId ?? -1;
-    const directSlotIdx = directRef?.slotIndex ?? -1;
-    if (proj.splashRadius_M > 0) this.collectSplashHits(proj, hx, hy, directShipId, directSlotIdx, ships, friendlyFire);
+    const directDebris = directRef === undefined ? debrisHost?.lookupByCollider(collider.handle) : undefined;
+    if (proj.splashRadius_M > 0) {
+      collectExplosionSplashHits(
+        proj, hx, hy, directRef?.shipId ?? -1, directRef?.slotIndex ?? -1,
+        directDebris?.debrisId ?? -1, directDebris?.slotIndex ?? -1, ships, friendlyFire,
+        debrisHost?.getChunks(), this.splashBuffer, this.debrisSplashBuffer,
+      );
+    }
     if (directRef !== undefined) damageSlot(directRef.shipId, directRef.slotIndex, proj.damage);
+    if (directDebris !== undefined && debrisHost !== undefined) {
+      debrisHost.damageSlot(directDebris.debrisId, directDebris.slotIndex, proj.damage);
+    }
     if (proj.splashRadius_M > 0) {
       for (let i = 0; i < this.splashBuffer.length; i += 1) {
         const s = this.splashBuffer[i];
         if (s !== undefined) damageSlot(s.shipId, s.slotIndex, s.damage);
       }
       this.splashBuffer.length = 0;
-    }
-    const hasSplash = proj.splashRadius_M > 0;
-    this.bursts.push({
-      id: nextEntityId(), x_M: hx, y_M: hy,
-      radius_M: hasSplash ? proj.splashRadius_M : 0.9,
-      ageS: 0, durationS: hasSplash ? 0.34 : 0.16, color: proj.color,
-    });
-  }
-
-  private collectSplashHits(
-    proj: InternalProjectile,
-    hx: number,
-    hy: number,
-    directShipId: number,
-    directSlotIdx: number,
-    ships: readonly Ship[],
-    friendlyFire: boolean,
-  ): void {
-    this.splashBuffer.length = 0;
-    const broadLimit = proj.splashRadius_M + SPLASH_SHIP_BROAD_MARGIN_M;
-
-    for (let s = 0; s < ships.length; s += 1) {
-      const ship = ships[s];
-      if (ship === undefined || ship.id === proj.ownerShipId) continue;
-      if (!friendlyFire && ship.faction === proj.faction) continue;
-
-      const pos = ship.body.translation();
-      if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) continue;
-
-      const rot = ship.body.rotation();
-      const cos = Math.cos(rot);
-      const sin = Math.sin(rot);
-
-      for (let i = 0; i < ship.slots.length; i += 1) {
-        if (ship.id === directShipId && i === directSlotIdx) continue;
-        const slot = ship.slots[i];
-        if (slot === undefined || !slot.alive) continue;
-        const sx = pos.x + slot.localX_M * cos - slot.localY_M * sin;
-        const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
-        const dist = Math.hypot(sx - hx, sy - hy);
-        if (dist < proj.splashRadius_M) {
-          const falloff = 1 - dist / proj.splashRadius_M;
-          this.splashBuffer.push({
-            shipId: ship.id,
-            slotIndex: i,
-            damage: proj.damage * falloff * SPLASH_DAMAGE_FACTOR,
-          });
+      if (debrisHost !== undefined) {
+        for (let i = 0; i < this.debrisSplashBuffer.length; i += 1) {
+          const d = this.debrisSplashBuffer[i];
+          if (d !== undefined) debrisHost.damageSlot(d.debrisId, d.slotIndex, d.damage);
         }
       }
+      this.debrisSplashBuffer.length = 0;
     }
+    const hasSplash = proj.splashRadius_M > 0;
+    this.pushBurst(nextEntityId(), hx, hy, hasSplash ? proj.splashRadius_M : 0.9, hasSplash ? 0.34 : 0.16, proj.color);
   }
 
-  fillViews(
-    outProjectiles: ReadonlyProjectileView[],
-    outBursts: ReadonlyImpactBurstView[],
-  ): void {
+  fillViews(outProjectiles: ReadonlyProjectileView[], outBursts: ReadonlyImpactBurstView[]): void {
     outProjectiles.length = 0;
     for (let i = 0; i < this.projectiles.length; i += 1) {
       const p = this.projectiles[i];
@@ -281,5 +257,6 @@ export class ProjectileManager {
     this.projectiles.length = 0;
     this.bursts.length = 0;
     this.splashBuffer.length = 0;
+    this.debrisSplashBuffer.length = 0;
   }
 }

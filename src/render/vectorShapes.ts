@@ -3,6 +3,9 @@ import { getWedgeVertices } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
 import type { FactionId } from '../sim/shipTypes';
 import type { ReadonlyArenaBounds } from '../sim/worldTypes';
+import { drawBlockEmblem, drawTurretBarrel, drawWeaponBase } from './weaponShapes';
+
+export { drawTurretBarrel };
 
 export interface BlockDrawOptions {
   readonly hpRatio?: number;
@@ -32,28 +35,10 @@ export function drawBlockGeometry(
   g.fill({ color: def.fillColor, alpha: fillAlpha });
   g.stroke({ width: strokeWidthM, color: strokeColor, alpha: 0.95 });
 
-  if (def.category === 'core') {
-    const d = inset * 0.48;
-    const coreColor = opts?.faction === 'enemy' ? 0xf87171 : 0x38bdf8;
-    g.poly([cx, cy - d, cx + d, cy, cx, cy + d, cx - d, cy]);
-    g.fill({ color: coreColor, alpha: 0.92 });
-  } else if (def.category === 'armor') {
-    const a = inset * 0.55;
-    g.moveTo(cx - a, cy - a);
-    g.lineTo(cx + a, cy + a);
-    g.moveTo(cx + a, cy - a);
-    g.lineTo(cx - a, cy + a);
-    g.stroke({ width: 0.07, color: 0x94a3b8, alpha: 0.65 });
-  } else if (def.category === 'thruster') {
-    const r = inset * 0.45;
-    g.rect(cx - r, cy - r, r * 2, r * 2);
-    g.fill({ color: 0x0ea5e9, alpha: 0.35 });
-    g.stroke({ width: 0.07, color: 0x22d3ee, alpha: 0.85 });
-  } else if (def.category === 'turret' && def.weapon !== undefined) {
-    const ringR = inset * 0.52;
-    g.circle(cx, cy, ringR);
-    g.fill({ color: 0x0f172a, alpha: 0.85 });
-    g.stroke({ width: 0.08, color: def.weapon.color, alpha: 0.9 });
+  if (def.category === 'turret') {
+    drawWeaponBase(g, def, cx, cy, inset);
+  } else {
+    drawBlockEmblem(g, def, rotation, cx, cy, inset, opts?.faction);
   }
 
   const hpRatio = opts?.hpRatio ?? 1;
@@ -99,9 +84,7 @@ export function drawArrow(
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len = Math.hypot(dx, dy);
-  if (len < 0.15) {
-    return;
-  }
+  if (len < 0.15) return;
   const ux = dx / len;
   const uy = dy / len;
   const head = Math.min(0.8, len * 0.3);
@@ -116,37 +99,17 @@ export function drawArrow(
   g.stroke({ width: widthM, color, alpha: 0.95 });
 }
 
-export function drawTurretBarrel(
-  g: Graphics,
-  def: BlockDef,
-  cx: number,
-  cy: number,
-  turretAngleRad: number,
-  alpha = 0.98,
-): void {
-  if (def.weapon === undefined) return;
-  const cos = Math.cos(turretAngleRad);
-  const sin = Math.sin(turretAngleRad);
-  const barrelLen = def.weapon.barrelLength_M;
-  const barrelWidth = def.weapon.splashRadius_M > 0 ? 0.28 : 0.16;
-  g.moveTo(cx + cos * 0.15, cy + sin * 0.15);
-  g.lineTo(cx + cos * barrelLen, cy + sin * barrelLen);
-  g.stroke({ width: barrelWidth, color: def.weapon.color, alpha });
-}
-
 export function drawArenaPerimeter(g: Graphics, bounds: ReadonlyArenaBounds): void {
   const hw = bounds.halfWidth_M;
   const hh = bounds.halfHeight_M;
   const t = bounds.wallThickness_M;
 
-  // Outer physical seawall bulkhead bands
   g.rect(-(hw + t), -(hh + t), (hw + t) * 2, t);
   g.rect(-(hw + t), hh, (hw + t) * 2, t);
   g.rect(-(hw + t), -hh, t, hh * 2);
   g.rect(hw, -hh, t, hh * 2);
   g.fill({ color: 0x0f172a, alpha: 0.92 });
 
-  // Outer wall trim & crisp inner containment line
   g.rect(-(hw + t), -(hh + t), (hw + t) * 2, (hh + t) * 2);
   g.stroke({ width: 0.25, color: 0x334155, alpha: 0.9 });
 

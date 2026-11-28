@@ -1,3 +1,4 @@
+import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
 import { ShipBlueprintSchema } from '../schemas/blueprint';
 import type { SimCommand } from './commands';
 import type { SeededPrng } from './prng';
@@ -48,7 +49,8 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     case 'set_firing': {
       const flagship = host.getFlagship();
       if (flagship !== null && !flagship.aiControlled) {
-        flagship.fireInput = cmd.firing;
+        flagship.fireGroupsMask =
+          cmd.groupsMask !== undefined ? cmd.groupsMask : cmd.firing ? ALL_MANUAL_GROUPS_MASK : 0;
       }
       break;
     }

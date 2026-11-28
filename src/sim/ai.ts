@@ -1,3 +1,4 @@
+import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
 import type { Ship } from './ship';
 import type { AiState } from './shipTypes';
 import { wrapAngleSigned } from './turrets';
@@ -60,6 +61,15 @@ export function stepFleetAi(
     let weightedMuzzleSpeed = 0;
     let maxWeaponRange = 0;
 
+    let hasOffensiveWeapon = false;
+    for (let s = 0; s < ship.slots.length; s += 1) {
+      const slot = ship.slots[s];
+      if (slot !== undefined && slot.alive && slot.def.weapon !== undefined && !slot.def.weapon.pointDefense) {
+        hasOffensiveWeapon = true;
+        break;
+      }
+    }
+
     for (let s = 0; s < ship.slots.length; s += 1) {
       const slot = ship.slots[s];
       if (slot === undefined || !slot.alive) continue;
@@ -67,8 +77,9 @@ export function stepFleetAi(
       const w = slot.def.weapon;
       if (w !== undefined) {
         liveWeapons += 1;
-        const wWeight = w.damage / w.cooldownS;
-        const pref = w.splashRadius_M > 0 ? 82 : 42;
+        if (hasOffensiveWeapon && w.pointDefense) continue;
+        const wWeight = (w.damage * w.salvoCount) / w.cooldownS;
+        const pref = w.preferredRange_M ?? (w.splashRadius_M > 0 ? 82 : 42);
         rangeWeightSum += wWeight;
         weightedPrefRange += pref * wWeight;
         weightedMuzzleSpeed += w.muzzleSpeed_MS * wWeight;
@@ -107,7 +118,7 @@ export function stepFleetAi(
       ship.aiState = 'approach';
       ship.throttleInput = 0;
       ship.turnInput = 0;
-      ship.fireInput = false;
+      ship.fireGroupsMask = 0;
       continue;
     }
 
@@ -262,6 +273,9 @@ export function stepFleetAi(
       obstacles,
       0.4,
     );
-    ship.fireInput = liveWeapons > 0 && !sightBlocked && rawDist <= maxWeaponRange * 1.02;
+    ship.fireGroupsMask =
+      liveWeapons > 0 && !sightBlocked && rawDist <= maxWeaponRange * 1.02
+        ? ALL_MANUAL_GROUPS_MASK
+        : 0;
   }
 }

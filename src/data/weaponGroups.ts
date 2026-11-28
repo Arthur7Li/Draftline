@@ -1,0 +1,97 @@
+import type { BlockDef } from '../schemas/block';
+import type { WeaponGroup } from '../schemas/blueprint';
+
+export const ALL_MANUAL_GROUPS_MASK = 0b111;
+
+export const WEAPON_GROUP_LIST: readonly WeaponGroup[] = [1, 2, 3, 'auto'];
+
+export interface WeaponGroupMeta {
+  readonly group: WeaponGroup;
+  readonly badge: string;
+  readonly keyHint: string;
+  readonly shortLabel: string;
+  readonly label: string;
+  readonly color: number;
+  readonly hex: string;
+  readonly bit: number;
+}
+
+const GROUP_META_MAP: Record<string, WeaponGroupMeta> = {
+  '1': {
+    group: 1,
+    badge: '1',
+    keyHint: 'LMB',
+    shortLabel: 'Primary',
+    label: 'Grp 1 • Primary (LMB)',
+    color: 0x38bdf8,
+    hex: '#38bdf8',
+    bit: 1,
+  },
+  '2': {
+    group: 2,
+    badge: '2',
+    keyHint: 'RMB',
+    shortLabel: 'Missiles',
+    label: 'Grp 2 • Missiles (RMB)',
+    color: 0xf59e0b,
+    hex: '#f59e0b',
+    bit: 2,
+  },
+  '3': {
+    group: 3,
+    badge: '3',
+    keyHint: 'SPC',
+    shortLabel: 'Torpedoes',
+    label: 'Grp 3 • Tertiary (Space)',
+    color: 0xa855f7,
+    hex: '#a855f7',
+    bit: 4,
+  },
+  auto: {
+    group: 'auto',
+    badge: 'A',
+    keyHint: 'AUTO',
+    shortLabel: 'Auto/PD',
+    label: 'AUTO • Point-Defense',
+    color: 0x10b981,
+    hex: '#10b981',
+    bit: 0,
+  },
+};
+
+export function getWeaponGroupMeta(group: WeaponGroup): WeaponGroupMeta {
+  const key = String(group);
+  const found = GROUP_META_MAP[key];
+  if (found !== undefined) return found;
+  const fallback = GROUP_META_MAP['1'];
+  if (fallback === undefined) throw new Error('Missing Group 1 metadata.');
+  return fallback;
+}
+
+export function getDefaultWeaponGroup(def: BlockDef): WeaponGroup {
+  const w = def.weapon;
+  if (w === undefined) return 1;
+  if (w.pointDefense) return 'auto';
+  if (w.projectileStyle === 'missile') return 2;
+  if (w.projectileStyle === 'torpedo') return 3;
+  return 1;
+}
+
+export function resolveBlockWeaponGroup(def: BlockDef, explicit?: WeaponGroup): WeaponGroup {
+  if (def.weapon === undefined) return 1;
+  return explicit ?? getDefaultWeaponGroup(def);
+}
+
+export function cycleWeaponGroup(group: WeaponGroup): WeaponGroup {
+  if (group === 1) return 2;
+  if (group === 2) return 3;
+  if (group === 3) return 'auto';
+  return 1;
+}
+
+export function weaponGroupToBit(group: WeaponGroup): number {
+  if (group === 1) return 1;
+  if (group === 2) return 2;
+  if (group === 3) return 4;
+  return 0;
+}
