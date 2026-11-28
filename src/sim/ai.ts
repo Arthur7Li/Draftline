@@ -1,7 +1,10 @@
 import type { Ship } from './ship';
 import type { AiState } from './shipTypes';
 import { wrapAngleSigned } from './turrets';
-import type { ReadonlyObstacleView } from './worldTypes';
+import type { ReadonlyArenaBounds, ReadonlyObstacleView } from './worldTypes';
+
+const WALL_AVOID_MARGIN_M = 32;
+const WALL_REVERSE_GUARD_MARGIN_M = 20;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -42,6 +45,7 @@ function isSegmentBlockedByObstacle(
 export function stepFleetAi(
   ships: readonly Ship[],
   obstacles: readonly ReadonlyObstacleView[],
+  arenaBounds: ReadonlyArenaBounds | null = null,
 ): void {
   for (let i = 0; i < ships.length; i += 1) {
     const ship = ships[i];
@@ -192,13 +196,49 @@ export function stepFleetAi(
       }
     }
 
+    // Bounded Arena perimeter wall avoidance (smooth inward push + wall-skim tangent)
+    let nearWall = false;
+    if (arenaBounds !== null) {
+      const hw = arenaBounds.halfWidth_M;
+      const hh = arenaBounds.halfHeight_M;
+      const sSign = ship.aiOrbitSign;
+      nearWall =
+        Math.abs(shipPos.x) > hw - WALL_REVERSE_GUARD_MARGIN_M ||
+        Math.abs(shipPos.y) > hh - WALL_REVERSE_GUARD_MARGIN_M;
+
+      const dWest = shipPos.x + hw;
+      if (dWest < WALL_AVOID_MARGIN_M) {
+        const w = (Math.max(0, WALL_AVOID_MARGIN_M - dWest) / WALL_AVOID_MARGIN_M) * 2.8;
+        steerX += w;
+        steerY += sSign * w * 0.65;
+      }
+      const dEast = hw - shipPos.x;
+      if (dEast < WALL_AVOID_MARGIN_M) {
+        const w = (Math.max(0, WALL_AVOID_MARGIN_M - dEast) / WALL_AVOID_MARGIN_M) * 2.8;
+        steerX -= w;
+        steerY -= sSign * w * 0.65;
+      }
+      const dNorth = shipPos.y + hh;
+      if (dNorth < WALL_AVOID_MARGIN_M) {
+        const w = (Math.max(0, WALL_AVOID_MARGIN_M - dNorth) / WALL_AVOID_MARGIN_M) * 2.8;
+        steerY += w;
+        steerX -= sSign * w * 0.65;
+      }
+      const dSouth = hh - shipPos.y;
+      if (dSouth < WALL_AVOID_MARGIN_M) {
+        const w = (Math.max(0, WALL_AVOID_MARGIN_M - dSouth) / WALL_AVOID_MARGIN_M) * 2.8;
+        steerY -= w;
+        steerX += sSign * w * 0.65;
+      }
+    }
+
     const desiredHeading = Math.atan2(steerY, steerX);
     const headingErr = wrapAngleSigned(desiredHeading - shipRot);
     ship.turnInput = clamp(headingErr * 1.85 - ship.body.angvel() * 0.35, -1, 1);
 
     const align = Math.cos(headingErr);
     const facingTarget = Math.abs(wrapAngleSigned(Math.atan2(ty, tx) - shipRot)) < 0.85;
-    if (nextState === 'kite' && rawDist < 34 && facingTarget) {
+    if (nextState === 'kite' && rawDist < 34 && facingTarget && !nearWall) {
       ship.throttleInput = -0.45;
     } else {
       ship.throttleInput = align > 0.2 ? clamp(align, 0.45, 1.0) : 0.18;

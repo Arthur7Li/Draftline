@@ -3,7 +3,12 @@ import { DIR_DX, DIR_DY, getBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
 import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
-import { repairAllShipSlots, stepShipRegrowth, type RegrowthTimers } from './regrowth';
+import {
+  isShipSlotClearForRegrowth,
+  repairAllShipSlots,
+  stepShipRegrowth,
+  type RegrowthTimers,
+} from './regrowth';
 import { findAliveSlotAtWorldPoint as findSlotAtPoint } from './shipHitTest';
 import {
   type AiState,
@@ -33,8 +38,8 @@ export class Ship {
   private readonly registry: ColliderRegistryCallbacks;
   private readonly coordToSlot = new Map<number, number>();
   private readonly regrowth: RegrowthTimers = { cooldownS: 0, stepTimerS: 0 };
-
   private aliveCount = 0;
+  private hullRevision = 1;
   private disposed = false;
 
   throttleInput = 0;
@@ -42,12 +47,10 @@ export class Ship {
   aimWorldX_M = 100;
   aimWorldY_M = 0;
   fireInput = false;
-
   aiControlled: boolean;
   aiState: AiState;
   aiTargetId: number | null = null;
   aiOrbitSign: 1 | -1;
-
   private readonly view: MutableShipView;
 
   constructor(
@@ -106,52 +109,28 @@ export class Ship {
       this.coordToSlot.set(packGridCoord(block.gx, block.gy), index);
       return slot;
     });
-
     this.buildAdjacency();
 
-    const bodyDesc = rapier.RigidBodyDesc.dynamic()
-      .setTranslation(x_M, y_M)
-      .setRotation(rotationRad)
-      .setLinearDamping(0)
-      .setAngularDamping(0);
-    this.body = rapierWorld.createRigidBody(bodyDesc);
-
-    for (let i = 0; i < this.slots.length; i += 1) {
-      this.attachSlotCollider(i);
-    }
+    this.body = rapierWorld.createRigidBody(
+      rapier.RigidBodyDesc.dynamic()
+        .setTranslation(x_M, y_M)
+        .setRotation(rotationRad)
+        .setLinearDamping(0)
+        .setAngularDamping(0),
+    );
+    for (let i = 0; i < this.slots.length; i += 1) this.attachSlotCollider(i);
     this.body.recomputeMassPropertiesFromColliders();
 
     this.aimWorldX_M = x_M + Math.cos(rotationRad) * 100;
     this.aimWorldY_M = y_M + Math.sin(rotationRad) * 100;
-
     this.view = {
-      id: this.id,
-      faction: this.faction,
-      blueprintId: blueprint.id,
-      name: blueprint.name,
-      x_M,
-      y_M,
-      rotationRad,
-      vx_MS: 0,
-      vy_MS: 0,
-      speed_MS: 0,
-      angvelRadS: 0,
-      massT: 0,
-      inertiaTM2: 0,
-      localComX_M: 0,
-      localComY_M: 0,
-      worldComX_M: x_M,
-      worldComY_M: y_M,
-      aimWorldX_M: this.aimWorldX_M,
-      aimWorldY_M: this.aimWorldY_M,
-      aiControlled: this.aiControlled,
-      aiState: this.aiState,
-      aiTargetId: this.aiTargetId,
-      aliveCount: this.aliveCount,
-      totalCount: this.slots.length,
-      regrowCooldownS: 0,
-      isReconstructing: false,
-      slots: this.slots,
+      id: this.id, faction: this.faction, blueprintId: blueprint.id, name: blueprint.name,
+      x_M, y_M, rotationRad, vx_MS: 0, vy_MS: 0, speed_MS: 0, angvelRadS: 0,
+      massT: 0, inertiaTM2: 0, localComX_M: 0, localComY_M: 0, worldComX_M: x_M, worldComY_M: y_M,
+      aimWorldX_M: this.aimWorldX_M, aimWorldY_M: this.aimWorldY_M,
+      aiControlled: this.aiControlled, aiState: this.aiState, aiTargetId: this.aiTargetId,
+      aliveCount: this.aliveCount, totalCount: this.slots.length, regrowCooldownS: 0,
+      isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
     };
   }
 
@@ -173,12 +152,21 @@ export class Ship {
     return this.aliveCount;
   }
 
+  bumpHullRevision(): void {
+    this.hullRevision += 1;
+  }
+
+  canRegrowSlot(slotIndex: number): boolean {
+    if (this.disposed) return false;
+    const slot = this.slots[slotIndex];
+    if (slot === undefined || slot.alive) return false;
+    return isShipSlotClearForRegrowth(this.rapier, this.rapierWorld, this.body, slot);
+  }
+
   setAiControlled(enabled: boolean): void {
     this.aiControlled = enabled;
     if (enabled) {
-      if (this.aiState === 'manual') {
-        this.aiState = 'approach';
-      }
+      if (this.aiState === 'manual') this.aiState = 'approach';
     } else {
       this.aiState = 'manual';
       this.aiTargetId = null;
@@ -191,13 +179,7 @@ export class Ship {
   attachSlotCollider(slotIndex: number): void {
     const slot = this.slots[slotIndex];
     if (slot === undefined || slot.alive) return;
-    const colDesc = createBlockColliderDesc(
-      this.rapier,
-      slot.def,
-      slot.rotation,
-      slot.localX_M,
-      slot.localY_M,
-    );
+    const colDesc = createBlockColliderDesc(this.rapier, slot.def, slot.rotation, slot.localX_M, slot.localY_M);
     const collider = this.rapierWorld.createCollider(colDesc, this.body);
     slot.collider = collider;
     slot.alive = true;
@@ -205,6 +187,7 @@ export class Ship {
     slot.weaponCooldownS = 0;
     slot.turretAngleRad = slot.rotation * (Math.PI * 0.5);
     this.aliveCount += 1;
+    this.hullRevision += 1;
     this.registry.onAttach(collider.handle, this.id, slotIndex);
   }
 
@@ -223,6 +206,7 @@ export class Ship {
     slot.weaponCooldownS = 0;
     slot.justRegrewS = 0;
     this.aliveCount -= 1;
+    this.hullRevision += 1;
   }
 
   recomputeMassProperties(): void {
@@ -239,13 +223,13 @@ export class Ship {
     const slot = this.slots[slotIndex];
     if (slot === undefined || !slot.alive) return false;
     slot.hp = Math.max(0, slot.hp - damage);
+    this.hullRevision += 1;
     this.triggerDamageCooldown();
     return slot.hp <= 0;
   }
 
   findAliveSlotAtWorldPoint(worldX_M: number, worldY_M: number): number {
-    if (this.disposed) return -1;
-    return findSlotAtPoint(this.body, this.slots, this.coordToSlot, worldX_M, worldY_M);
+    return this.disposed ? -1 : findSlotAtPoint(this.body, this.slots, this.coordToSlot, worldX_M, worldY_M);
   }
 
   stepRegrowth(dt: number): boolean {
@@ -261,7 +245,6 @@ export class Ship {
     const vel = this.body.linvel();
     const localCom = this.body.localCom();
     const worldCom = this.body.worldCom();
-
     this.view.x_M = pos.x;
     this.view.y_M = pos.y;
     this.view.rotationRad = this.body.rotation();
@@ -282,9 +265,8 @@ export class Ship {
     this.view.aiTargetId = this.aiTargetId;
     this.view.aliveCount = this.aliveCount;
     this.view.regrowCooldownS = this.regrowth.cooldownS;
-    this.view.isReconstructing =
-      this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
-
+    this.view.isReconstructing = this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
+    this.view.hullRevision = this.hullRevision;
     return this.view;
   }
 

@@ -41,6 +41,7 @@ async function bootstrap(): Promise<void> {
   let lastTimeMs = performance.now();
   let accumulatorS = 0;
   let rafId = 0;
+  let hadFlagship = world.getState().flagship !== null;
 
   const frame = (nowMs: number): void => {
     const frameDeltaS = Math.min((nowMs - lastTimeMs) / 1000, MAX_FRAME_DELTA_S);
@@ -59,6 +60,11 @@ async function bootstrap(): Promise<void> {
     }
 
     const state = world.getState();
+    const hasFlagship = state.flagship !== null;
+    if (hadFlagship && !hasFlagship) {
+      viewport.setFollowEnabled(false);
+    }
+    hadFlagship = hasFlagship;
     if (state.flagship !== null) {
       viewport.updateFollowTarget(state.flagship.x_M, state.flagship.y_M);
     }

@@ -67,7 +67,8 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 - Live attached blocks mount one Rapier `cuboid` or `triangle` collider at `(gx * CELL_SIZE_M, gy * CELL_SIZE_M)` with `friction = 0` and explicit `setMass(massT)`.
 - `body.recomputeMassPropertiesFromColliders()` is called immediately whenever colliders are attached or detached so `mass`, `principalInertia`, and `localCom` update instantaneously (even while `PAUSED`).
 - Rapier `ColliderHandle` values are treated strictly as opaque `number` keys (`Map<number, ColliderSlotRef>`, never bitwise-truncated).
-- Single-root BFS from slot `0` (`(0, 0)`) across mutually solid cardinal faces detaches severed pieces into hydrodynamically damped `DebrisChunk` bodies (`8.0 s` lifetime, explicit body/collider cleanup); surviving hulls regrow adjacent missing blocks outward after a `3.0 s` post-damage cooldown (`0.30 s`/block).
+- Single-root BFS from slot `0` (`(0, 0)`) across mutually solid cardinal faces detaches severed pieces into hydrodynamically damped `DebrisChunk` bodies (`8.0 s` lifetime, explicit body/collider cleanup); surviving hulls regrow adjacent missing blocks outward after a `3.0 s` post-damage cooldown (`0.30 s`/block), checking `rapierWorld.intersectionWithShape` so cells blocked by rocks, walls, debris, or foreign ships wait until clear.
+- **Static Hull Visual Revision:** `Ship` tracks a monotonic `hullRevision` counter bumped only on block damage, attach/detach, or regrow flash expiry so `ShipRenderer` caches static hull `Graphics` and only redraws rotating turrets and plumes per frame.
 
 ### Propulsion & Anisotropic Hydrodynamics
 - **Anisotropic Water Drag ("Keel Feel"):** Shared per-block drag (`applyHydrodynamicDrag`) applies low longitudinal drag (`±X`) and `~30×` stronger lateral keel drag (`±Y`) weighted by block area (`1.0` square, `0.5` wedge) across both `Ship` and `DebrisChunk`, producing carving turns and length-scaled angular damping.
@@ -76,14 +77,15 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 ### Weapons, Swept Projectiles & Friendly-Fire Contract (M2–M3)
 - **Ship-Agnostic Aim/Fire State:** Every `Ship` exposes `(aimWorldX_M, aimWorldY_M, fireInput)` driven identically by player `InputController` or fleet AI.
 - **Turrets (`stepShipTurrets`):** Rotate via shortest signed angle (`turnRateRadS`), apply deterministic `SeededPrng` spread, inherit mount velocity (`velocityAtPoint`), and impart equal-and-opposite physical recoil (`applyImpulseAtPoint`).
-- **Swept Raycast Projectiles (`ProjectileManager`):** Step via `rapierWorld.castRay`:
+- **Swept Raycast Projectiles (`ProjectileManager`):** Step via pooled `rapierWorld.castRay`:
   - Always ignore `ownerShipId` colliders.
   - Ignore same-faction colliders by default (`friendlyFire: false`), with `friendlyFire: true` wired in `WorldOptions` for **M4+ Hardcore / Realistic Mode**.
-  - Collide with opposing hulls, floating debris, and static rock islands (natural cover).
+  - Collide with opposing hulls, floating debris, static rock islands, and bounded Arena perimeter walls.
   - Apply impact knockback (`applyImpulseAtPoint`), direct block HP damage, and linear-falloff HE splash damage feeding M1 BFS fracture.
 
-### 4-State Fleet AI Contract (M3)
-- Zero-allocation `stepFleetAi` transitions with hysteresis across `Approach`, `Orbit`, `Kite`, and `Regroup` (`< 65%` hull or `0` weapons retreats until `>= 88%` reconstructed), using `0.85×` sticky target distance bias, rock + ship separation steering, PD helm control, relative-velocity ballistic lead aiming, and rock-cover fire gating.
+### 4-State Fleet AI & Bounded Combat Arena (M3–M3.5)
+- Zero-allocation `stepFleetAi` transitions with hysteresis across `Approach`, `Orbit`, `Kite`, and `Regroup` (`< 65%` hull or `0` weapons retreats until `>= 88%` reconstructed), using `0.85×` sticky target distance bias, rock/ship/perimeter-wall separation steering, PD helm control, relative-velocity ballistic lead aiming, and rock-cover fire gating.
+- **Customized Combat/Testing Arena (`M3.5`):** `populateSandboxArena` encloses the Skirmish Arena inside physical Rapier perimeter seawalls (`±180 m × ±130 m`) for focused testing and skirmishes, while large open procedural regions begin in `M4c`.
 
 ---
 
@@ -124,10 +126,11 @@ src/render/ (PixiJS v8)    src/input/ (Keyboard & Mouse)
 - **M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy `[Complete]`:** Block/blueprint schemas (`square`, `wedge`), anisotropic water keel drag, physical `addForceAtPoint` gimbaled thrusters, live `recomputeMassPropertiesFromColliders()` `CoM`/inertia updates, single-root BFS fracture into `DebrisChunk`s, timed outward reconstruction, and `F1` physics debug vectors.
 - **M2 — Weapons & Combat Loop `[Complete]`:** `360°` rotating turret blocks (`core:turret_autocannon`, `core:turret_cannon`), swept `castRay` projectiles with owner-hull immunity & rock occlusion, recoil/knockback impulses, per-block HP & HE splash craters, tracer/shockwave rendering, and `Follow (C)` / `Free (C)` camera switching.
 - **M3 — Lightweight State AI Skirmishes `[Complete]`:** 4-state fleet AI (`Approach`, `Orbit`, `Kite`, `Regroup`), `Gunboat Striker` & `Artillery Frigate` blueprints, lead aiming, rock/ship avoidance, `4v4` skirmish + `+4v4 Wave` spawner, `Pilot: Manual / AI (G)` toggle, `F1` AI state rings, and `friendlyFire` toggle (`false` default; `true` wired for M4+).
+- **M3.5 — Skirmish Polish, Caching & Bounded Arena `[Complete]`:** Per-ship `hullRevision` static hull `Graphics` caching, Rapier `intersectionWithShape` regrowth overlap guard, pooled `Ray` + `O(1)` swap-pop projectile cleanup, `ArenaTerrain` extraction (`src/sim/world.ts <= 300` lines), `360 m × 260 m` physical Arena perimeter seawalls + AI wall-skim steering, dead-flagship auto-unlock to `Free` cam, and root `README.md`.
 
 ### Planned M4+ Slices (Modular, Piece-by-Piece)
 - **M4a — Interactive Ship Blueprint Editor:** Grid build/erase, `gy = 0` mirror symmetry, block/turret rotation, live mass/`CoM`/thrust stats, JSON import/export, and instant "Test in Skirmish".
-- **M4b — Skirmish Rules, Flagship Re-Possession & Hardcore Mode:** Toggleable **Hardcore / Realistic Mode** (`friendlyFire: true`) in UI, arena boundaries/objectives, and *Reassembly*-style switching command to an allied ship if the flagship is destroyed.
+- **M4b — Skirmish Rules, Flagship Re-Possession & Hardcore Mode:** Toggleable **Hardcore / Realistic Mode** (`friendlyFire: true`) in UI, skirmish win/wave rules, and *Reassembly*-style switching command to an allied ship if the flagship is destroyed.
 - **M4c — Declarative Procedural Regions & Obstacles:** Seeded archipelago/sector generation with varied island polygons and region-specific encounters.
 - **M4d — Visual Polish & Water Effects:** Persistent vector/ribbon ship wakes, barrel recoil kickback, and optional custom GLSL water/bathymetry shaders.
 - **M4e — External Mod Pack Loader:** Runtime JSON mod manifest & override merging on top of `src/schemas/`.

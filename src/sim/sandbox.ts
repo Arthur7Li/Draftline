@@ -4,6 +4,7 @@ import {
   GUNBOAT_STRIKER_BLUEPRINT,
 } from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
+import { ARENA_HALF_HEIGHT_M, ARENA_HALF_WIDTH_M } from './constants';
 import type { SeededPrng } from './prng';
 import type { FactionId } from './shipTypes';
 
@@ -18,6 +19,7 @@ export interface SandboxHost {
     orbitSign?: 1 | -1,
   ): { readonly id: number };
   spawnObstacle(x_M: number, y_M: number, radius_M: number): unknown;
+  setArenaBounds(halfWidth_M: number, halfHeight_M: number, wallThickness_M?: number): unknown;
   removeEnemyShips(): void;
 }
 
@@ -69,6 +71,7 @@ export function spawnSkirmishWave(
 }
 
 export function populateSandboxArena(host: SandboxHost): number {
+  host.setArenaBounds(ARENA_HALF_WIDTH_M, ARENA_HALF_HEIGHT_M);
   host.spawnObstacle(0, -34, 6.5);
   host.spawnObstacle(8, 38, 7.0);
   host.spawnObstacle(72, -6, 6.0);

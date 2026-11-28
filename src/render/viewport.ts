@@ -17,39 +17,31 @@ const MAX_PPM = 80;
 const ZOOM_STEP_FACTOR = 1.12;
 const PAN_THRESHOLD_PX = 3;
 
-/**
- * PixiJS v8 viewport rendering meter grid, origin axes, and meter-scaled worldLayer.
- * Defaults to Follow Ship camera; Right/Middle-drag switches to Free pan; LMB fires.
- */
+/** PixiJS v8 viewport: meter grid, origin axes, Follow/Free camera, and pointer routing. */
 export class Viewport {
   private readonly app: Application;
   private readonly container: HTMLElement;
   private readonly gridGraphics: Graphics;
   readonly worldLayer: Container;
   private readonly resizeObserver: ResizeObserver;
-
   private centerX_M = 0;
   private centerY_M = 0;
   private pixelsPerMeter = DEFAULT_PPM;
   private followEnabled = true;
   private dirty = true;
   private destroyed = false;
-
   private panning = false;
   private panPointerId: number | null = null;
   private panStartX = 0;
   private panStartY = 0;
   private lastPanX = 0;
   private lastPanY = 0;
-
   private firePointerId: number | null = null;
   private cursorScreenX = 0;
   private cursorScreenY = 0;
   private hasCursor = false;
-
   private onPrimaryFireChange: ((firing: boolean) => void) | null = null;
   private onDebugBreakClick: ((worldX_M: number, worldY_M: number) => void) | null = null;
-
   private readonly cameraView = {
     centerX_M: 0,
     centerY_M: 0,
@@ -78,7 +70,6 @@ export class Viewport {
     canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('contextmenu', this.onContextMenu);
-
     this.syncCameraView();
     this.syncWorldLayerTransform();
   }
@@ -86,12 +77,8 @@ export class Viewport {
   static async create(container: HTMLElement): Promise<Viewport> {
     const app = new Application();
     await app.init({
-      resizeTo: container,
-      antialias: true,
-      autoStart: false,
-      backgroundColor: 0x07111a,
-      autoDensity: true,
-      resolution: window.devicePixelRatio || 1,
+      resizeTo: container, antialias: true, autoStart: false,
+      backgroundColor: 0x07111a, autoDensity: true, resolution: window.devicePixelRatio || 1,
     });
     container.appendChild(app.canvas);
     return new Viewport(app, container);

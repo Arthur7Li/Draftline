@@ -63,6 +63,13 @@ interface SplashHit {
 const SPLASH_SHIP_BROAD_MARGIN_M = 24;
 const SPLASH_DAMAGE_FACTOR = 0.75;
 
+function swapPop<T>(arr: T[], index: number): void {
+  const last = arr.pop();
+  if (last !== undefined && index < arr.length) {
+    arr[index] = last;
+  }
+}
+
 /**
  * Swept-raycast projectile & HE shockwave manager.
  * Ignores owner ship colliders always; ignores same-faction colliders unless friendlyFire is true.
@@ -71,6 +78,20 @@ export class ProjectileManager {
   private readonly projectiles: InternalProjectile[] = [];
   private readonly bursts: InternalImpactBurst[] = [];
   private readonly splashBuffer: SplashHit[] = [];
+
+  private cachedRay: RAPIER.Ray | null = null;
+  private filterOwnerShipId = -1;
+  private filterFaction: FactionId = 'player';
+  private filterFriendlyFire = false;
+  private filterLookup: ((handle: number) => ColliderSlotRef | undefined) | null = null;
+
+  private readonly rayPredicate = (collider: RAPIER.Collider): boolean => {
+    const ref = this.filterLookup?.(collider.handle);
+    if (ref === undefined) return true;
+    if (ref.shipId === this.filterOwnerShipId) return false;
+    if (!this.filterFriendlyFire && ref.faction === this.filterFaction) return false;
+    return true;
+  };
 
   spawn(id: number, params: ProjectileSpawnParams): void {
     this.projectiles.push({
@@ -104,8 +125,14 @@ export class ProjectileManager {
       const burst = this.bursts[i];
       if (burst === undefined) continue;
       burst.ageS += dt;
-      if (burst.ageS >= burst.durationS) this.bursts.splice(i, 1);
+      if (burst.ageS >= burst.durationS) swapPop(this.bursts, i);
     }
+
+    if (this.cachedRay === null) {
+      this.cachedRay = new rapier.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
+    }
+    this.filterLookup = lookupSlot;
+    this.filterFriendlyFire = friendlyFire;
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const proj = this.projectiles[i];
@@ -118,42 +145,31 @@ export class ProjectileManager {
       if (stepDist > 1e-6) {
         const ux = stepX / stepDist;
         const uy = stepY / stepDist;
-        const ray = new rapier.Ray({ x: proj.x_M, y: proj.y_M }, { x: ux, y: uy });
+        this.cachedRay.origin.x = proj.x_M;
+        this.cachedRay.origin.y = proj.y_M;
+        this.cachedRay.dir.x = ux;
+        this.cachedRay.dir.y = uy;
+        this.filterOwnerShipId = proj.ownerShipId;
+        this.filterFaction = proj.faction;
 
         const hit = rapierWorld.castRay(
-          ray,
+          this.cachedRay,
           stepDist,
           true,
           undefined,
           undefined,
           undefined,
           undefined,
-          (collider) => {
-            const ref = lookupSlot(collider.handle);
-            if (ref === undefined) return true;
-            if (ref.shipId === proj.ownerShipId) return false;
-            if (!friendlyFire && ref.faction === proj.faction) return false;
-            return true;
-          },
+          this.rayPredicate,
         );
 
         if (hit !== null) {
           const hx = proj.x_M + ux * hit.timeOfImpact;
           const hy = proj.y_M + uy * hit.timeOfImpact;
           this.resolveHit(
-            proj,
-            ux,
-            uy,
-            hx,
-            hy,
-            hit.collider,
-            ships,
-            lookupSlot,
-            damageSlot,
-            nextEntityId,
-            friendlyFire,
+            proj, ux, uy, hx, hy, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire,
           );
-          this.projectiles.splice(i, 1);
+          swapPop(this.projectiles, i);
           continue;
         }
       }
@@ -161,9 +177,7 @@ export class ProjectileManager {
       proj.x_M += stepX;
       proj.y_M += stepY;
       proj.ageS += dt;
-      if (proj.ageS >= proj.lifetimeS) {
-        this.projectiles.splice(i, 1);
-      }
+      if (proj.ageS >= proj.lifetimeS) swapPop(this.projectiles, i);
     }
   }
 
@@ -182,25 +196,13 @@ export class ProjectileManager {
   ): void {
     const parentBody = collider.parent();
     if (proj.impulseKNS > 0 && parentBody !== null && parentBody.isDynamic()) {
-      parentBody.applyImpulseAtPoint(
-        { x: ux * proj.impulseKNS, y: uy * proj.impulseKNS },
-        { x: hx, y: hy },
-        true,
-      );
+      parentBody.applyImpulseAtPoint({ x: ux * proj.impulseKNS, y: uy * proj.impulseKNS }, { x: hx, y: hy }, true);
     }
-
     const directRef = lookupSlot(collider.handle);
     const directShipId = directRef?.shipId ?? -1;
     const directSlotIdx = directRef?.slotIndex ?? -1;
-
-    if (proj.splashRadius_M > 0) {
-      this.collectSplashHits(proj, hx, hy, directShipId, directSlotIdx, ships, friendlyFire);
-    }
-
-    if (directRef !== undefined) {
-      damageSlot(directRef.shipId, directRef.slotIndex, proj.damage);
-    }
-
+    if (proj.splashRadius_M > 0) this.collectSplashHits(proj, hx, hy, directShipId, directSlotIdx, ships, friendlyFire);
+    if (directRef !== undefined) damageSlot(directRef.shipId, directRef.slotIndex, proj.damage);
     if (proj.splashRadius_M > 0) {
       for (let i = 0; i < this.splashBuffer.length; i += 1) {
         const s = this.splashBuffer[i];
@@ -208,16 +210,11 @@ export class ProjectileManager {
       }
       this.splashBuffer.length = 0;
     }
-
     const hasSplash = proj.splashRadius_M > 0;
     this.bursts.push({
-      id: nextEntityId(),
-      x_M: hx,
-      y_M: hy,
+      id: nextEntityId(), x_M: hx, y_M: hy,
       radius_M: hasSplash ? proj.splashRadius_M : 0.9,
-      ageS: 0,
-      durationS: hasSplash ? 0.34 : 0.16,
-      color: proj.color,
+      ageS: 0, durationS: hasSplash ? 0.34 : 0.16, color: proj.color,
     });
   }
 

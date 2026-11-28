@@ -93,63 +93,51 @@ function formatRepairLabel(ship: HudShipSummary): string {
 }
 
 export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps) {
-  const [snap, setSnap] = useState<HudSnapshot>(() =>
-    captureSnapshot(world, viewport, shipRenderer),
-  );
-
+  const [snap, setSnap] = useState<HudSnapshot>(() => captureSnapshot(world, viewport, shipRenderer));
   const refresh = useCallback(() => {
     setSnap(captureSnapshot(world, viewport, shipRenderer));
   }, [world, viewport, shipRenderer]);
-
   useEffect(() => {
     const id = window.setInterval(refresh, 100);
     return () => window.clearInterval(id);
   }, [refresh]);
-
   const handleTogglePause = () => {
     world.enqueueCommand({ type: 'set_paused', paused: !snap.paused });
     world.drainCommands();
     refresh();
   };
-
   const handleStepOnce = () => {
     world.enqueueCommand({ type: 'set_paused', paused: true });
     world.enqueueCommand({ type: 'step_once' });
     world.advanceTick();
     refresh();
   };
-
   const handleReset = () => {
     world.enqueueCommand({ type: 'reset_world' });
     world.drainCommands();
     viewport.resetCamera();
     refresh();
   };
-
   const handleSpawnWave = () => {
     world.enqueueCommand({ type: 'spawn_skirmish_wave', perSideCount: 4 });
     world.drainCommands();
     refresh();
   };
-
   const handleRepairHull = () => {
     world.enqueueCommand({ type: 'repair_ship' });
     world.drainCommands();
     refresh();
   };
-
   const handleTogglePilot = () => {
     const next = !(snap.ship?.aiControlled ?? false);
     world.enqueueCommand({ type: 'set_flagship_ai', enabled: next });
     world.drainCommands();
     refresh();
   };
-
   const handleToggleCameraMode = () => {
     viewport.toggleFollow();
     refresh();
   };
-
   const handleToggleDebug = () => {
     const next = shipRenderer.toggleDebug();
     combatRenderer.setDebugEnabled(next);
@@ -223,7 +211,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
             </dl>
           ) : (
             <p className="rounded bg-red-950/60 border border-red-700/50 px-2 py-1.5 text-center font-mono text-xs font-semibold text-red-300">
-              FLAGSHIP LOST — CLICK RESET
+              FLAGSHIP LOST — FREE CAM (RESET TO RESPAWN)
             </p>
           )}
         </div>

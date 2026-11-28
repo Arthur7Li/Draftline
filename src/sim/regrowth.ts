@@ -1,11 +1,14 @@
-import { REGROW_STEP_S } from './constants';
+import type RAPIER from '@dimforge/rapier2d-compat';
+import { CELL_SIZE_M, REGROW_STEP_S } from './constants';
 import { areSlotsStructurallyConnected, type ShipSlot } from './shipTypes';
 
 export interface ShipRegrowthHost {
   readonly slots: readonly ShipSlot[];
   getAliveCount(): number;
+  canRegrowSlot(slotIndex: number): boolean;
   attachSlotCollider(slotIndex: number): void;
   recomputeMassProperties(): void;
+  bumpHullRevision(): void;
 }
 
 export interface RegrowthTimers {
@@ -13,7 +16,43 @@ export interface RegrowthTimers {
   stepTimerS: number;
 }
 
-function findNextRegrowSlot(slots: readonly ShipSlot[]): number {
+let cachedProbeCuboid: RAPIER.Cuboid | null = null;
+const probePos = { x: 0, y: 0 };
+
+/**
+ * Checks whether a candidate block cell is free of foreign colliders (rocks, walls, debris, other ships).
+ */
+export function isShipSlotClearForRegrowth(
+  rapier: typeof RAPIER,
+  rapierWorld: RAPIER.World,
+  body: RAPIER.RigidBody,
+  slot: Pick<ShipSlot, 'localX_M' | 'localY_M'>,
+): boolean {
+  if (cachedProbeCuboid === null) {
+    const half = CELL_SIZE_M * 0.44;
+    cachedProbeCuboid = new rapier.Cuboid(half, half);
+  }
+  const bodyPos = body.translation();
+  const bodyRot = body.rotation();
+  const cos = Math.cos(bodyRot);
+  const sin = Math.sin(bodyRot);
+  probePos.x = bodyPos.x + slot.localX_M * cos - slot.localY_M * sin;
+  probePos.y = bodyPos.y + slot.localX_M * sin + slot.localY_M * cos;
+
+  const hit = rapierWorld.intersectionWithShape(
+    probePos,
+    bodyRot,
+    cachedProbeCuboid,
+    undefined,
+    undefined,
+    undefined,
+    body,
+  );
+  return hit === null;
+}
+
+function findNextRegrowSlot(host: ShipRegrowthHost): number {
+  const slots = host.slots;
   let bestIndex = -1;
   let bestDist = Infinity;
 
@@ -22,21 +61,23 @@ function findNextRegrowSlot(slots: readonly ShipSlot[]): number {
     if (candidate === undefined || candidate.alive || candidate.distFromCore >= bestDist) {
       continue;
     }
+    let connected = false;
     for (let dir = 0; dir < 4; dir += 1) {
       const nIdx = candidate.neighbors[dir];
-      if (nIdx === undefined || nIdx < 0) {
-        continue;
-      }
+      if (nIdx === undefined || nIdx < 0) continue;
       const neighbor = slots[nIdx];
       if (
         neighbor !== undefined &&
         neighbor.alive &&
         areSlotsStructurallyConnected(candidate, dir, neighbor)
       ) {
-        bestIndex = i;
-        bestDist = candidate.distFromCore;
+        connected = true;
         break;
       }
+    }
+    if (connected && host.canRegrowSlot(i)) {
+      bestIndex = i;
+      bestDist = candidate.distFromCore;
     }
   }
 
@@ -49,11 +90,16 @@ export function stepShipRegrowth(
   dt: number,
 ): boolean {
   const slots = host.slots;
+  let flashExpired = false;
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
     if (slot !== undefined && slot.justRegrewS > 0) {
       slot.justRegrewS = Math.max(0, slot.justRegrewS - dt);
+      if (slot.justRegrewS === 0) flashExpired = true;
     }
+  }
+  if (flashExpired) {
+    host.bumpHullRevision();
   }
 
   if (host.getAliveCount() >= slots.length) {
@@ -64,19 +110,18 @@ export function stepShipRegrowth(
 
   if (timers.cooldownS > 0) {
     timers.cooldownS = Math.max(0, timers.cooldownS - dt);
-    if (timers.cooldownS > 0) {
-      return false;
-    }
+    if (timers.cooldownS > 0) return false;
   }
 
   let regrewAny = false;
   timers.stepTimerS += dt;
   while (timers.stepTimerS >= REGROW_STEP_S && host.getAliveCount() < slots.length) {
-    timers.stepTimerS -= REGROW_STEP_S;
-    const nextIndex = findNextRegrowSlot(slots);
+    const nextIndex = findNextRegrowSlot(host);
     if (nextIndex < 0) {
+      timers.stepTimerS = REGROW_STEP_S;
       break;
     }
+    timers.stepTimerS -= REGROW_STEP_S;
     host.attachSlotCollider(nextIndex);
     const regrown = slots[nextIndex];
     if (regrown !== undefined) {

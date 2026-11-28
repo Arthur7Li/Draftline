@@ -2,22 +2,31 @@ import { Container, Graphics } from 'pixi.js';
 import { CELL_SIZE_M } from '../sim/constants';
 import type { ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyShipView } from '../sim/shipTypes';
-import type { ReadonlyObstacleView, ReadonlyWorldState } from '../sim/worldTypes';
-import { drawArrow, drawBlockGeometry, drawGhostBlock } from './vectorShapes';
+import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyWorldState } from '../sim/worldTypes';
+import {
+  drawArenaPerimeter,
+  drawArrow,
+  drawBlockGeometry,
+  drawGhostBlock,
+  drawTurretBarrel,
+} from './vectorShapes';
 
 interface ShipVisualEntry {
   readonly container: Container;
   readonly hull: Graphics;
+  readonly turrets: Graphics;
   readonly plumes: Graphics;
+  renderedRevision: number;
+  renderedDebug: boolean;
 }
 
 /**
- * Procedural PixiJS v8 vector renderer for ships, debris, rocks, and F1 debug vectors.
- * Operates strictly in world meter coordinates inside viewport.worldLayer.
+ * Procedural PixiJS v8 vector renderer for ships (cached hull Graphics + rotating turret layer),
+ * debris, terrain obstacles, Arena perimeter walls, and F1 debug vectors.
  */
 export class ShipRenderer {
   private readonly rootLayer: Container;
-  private readonly obstacleGraphics = new Graphics();
+  private readonly terrainGraphics = new Graphics();
   private readonly debrisLayer = new Container();
   private readonly shipLayer = new Container();
   private readonly debugGraphics = new Graphics();
@@ -25,16 +34,13 @@ export class ShipRenderer {
   private readonly shipVisuals = new Map<number, ShipVisualEntry>();
   private readonly debrisGraphics = new Map<number, Graphics>();
   private drawnObstacleCount = -1;
+  private drawnArenaWidth = -1;
+  private drawnArenaHeight = -1;
   private debugEnabled = true;
 
   constructor(worldLayer: Container) {
     this.rootLayer = new Container();
-    this.rootLayer.addChild(
-      this.obstacleGraphics,
-      this.debrisLayer,
-      this.shipLayer,
-      this.debugGraphics,
-    );
+    this.rootLayer.addChild(this.terrainGraphics, this.debrisLayer, this.shipLayer, this.debugGraphics);
     worldLayer.addChild(this.rootLayer);
   }
 
@@ -53,7 +59,7 @@ export class ShipRenderer {
   }
 
   render(state: ReadonlyWorldState): void {
-    this.syncObstacles(state.obstacles);
+    this.syncTerrain(state.obstacles, state.arenaBounds);
     this.syncDebris(state.debris);
     this.syncShips(state.ships);
     if (this.debugEnabled) {
@@ -63,13 +69,28 @@ export class ShipRenderer {
     }
   }
 
-  private syncObstacles(obstacles: readonly ReadonlyObstacleView[]): void {
-    if (this.drawnObstacleCount === obstacles.length) {
+  private syncTerrain(
+    obstacles: readonly ReadonlyObstacleView[],
+    arenaBounds: ReadonlyArenaBounds | null,
+  ): void {
+    const aw = arenaBounds?.halfWidth_M ?? -1;
+    const ah = arenaBounds?.halfHeight_M ?? -1;
+    if (
+      this.drawnObstacleCount === obstacles.length &&
+      this.drawnArenaWidth === aw &&
+      this.drawnArenaHeight === ah
+    ) {
       return;
     }
     this.drawnObstacleCount = obstacles.length;
-    const g = this.obstacleGraphics;
+    this.drawnArenaWidth = aw;
+    this.drawnArenaHeight = ah;
+
+    const g = this.terrainGraphics;
     g.clear();
+    if (arenaBounds !== null) {
+      drawArenaPerimeter(g, arenaBounds);
+    }
 
     for (let i = 0; i < obstacles.length; i += 1) {
       const obs = obstacles[i];
@@ -79,10 +100,7 @@ export class ShipRenderer {
       for (let s = 0; s < sides; s += 1) {
         const a = (s / sides) * Math.PI * 2;
         const wobble = s % 2 === 0 ? 1.0 : 0.88;
-        pts.push(
-          obs.x_M + Math.cos(a) * obs.radius_M * wobble,
-          obs.y_M + Math.sin(a) * obs.radius_M * wobble,
-        );
+        pts.push(obs.x_M + Math.cos(a) * obs.radius_M * wobble, obs.y_M + Math.sin(a) * obs.radius_M * wobble);
       }
       g.poly(pts);
       g.fill({ color: 0x1e293b, alpha: 0.95 });
@@ -103,18 +121,10 @@ export class ShipRenderer {
         g = new Graphics();
         for (let b = 0; b < chunk.blocks.length; b += 1) {
           const blk = chunk.blocks[b];
-          if (blk !== undefined) {
-            drawBlockGeometry(
-              g,
-              blk.def,
-              blk.rotation,
-              blk.localX_M,
-              blk.localY_M,
-              halfM,
-              0.78,
-              0x94a3b8,
-              0.1,
-            );
+          if (blk === undefined) continue;
+          drawBlockGeometry(g, blk.def, blk.rotation, blk.localX_M, blk.localY_M, halfM, 0.78, 0x94a3b8, 0.1);
+          if (blk.def.category === 'turret') {
+            drawTurretBarrel(g, blk.def, blk.localX_M, blk.localY_M, blk.rotation * (Math.PI * 0.5), 0.78);
           }
         }
         this.debrisGraphics.set(chunk.id, g);
@@ -145,10 +155,11 @@ export class ShipRenderer {
       let entry = this.shipVisuals.get(ship.id);
       if (entry === undefined) {
         const container = new Container();
-        const hull = new Graphics();
         const plumes = new Graphics();
-        container.addChild(plumes, hull);
-        entry = { container, hull, plumes };
+        const hull = new Graphics();
+        const turrets = new Graphics();
+        container.addChild(plumes, hull, turrets);
+        entry = { container, hull, turrets, plumes, renderedRevision: -1, renderedDebug: !this.debugEnabled };
         this.shipVisuals.set(ship.id, entry);
         this.shipLayer.addChild(container);
       }
@@ -156,7 +167,12 @@ export class ShipRenderer {
       entry.container.position.set(ship.x_M, ship.y_M);
       entry.container.rotation = ship.rotationRad;
 
-      this.drawShipHull(entry.hull, ship, halfM);
+      if (entry.renderedRevision !== ship.hullRevision || entry.renderedDebug !== this.debugEnabled) {
+        this.drawShipHull(entry.hull, ship, halfM);
+        entry.renderedRevision = ship.hullRevision;
+        entry.renderedDebug = this.debugEnabled;
+      }
+      this.drawShipTurrets(entry.turrets, ship);
       this.drawShipPlumes(entry.plumes, ship, halfM);
     }
 
@@ -176,29 +192,25 @@ export class ShipRenderer {
       const slot = ship.slots[i];
       if (slot === undefined) continue;
       if (slot.alive) {
-        const baseStroke = enemyBorderTint && slot.def.category === 'core'
-          ? 0xf87171
-          : slot.def.strokeColor;
+        const baseStroke = enemyBorderTint && slot.def.category === 'core' ? 0xf87171 : slot.def.strokeColor;
         const strokeColor = slot.justRegrewS > 0 ? 0x67e8f9 : baseStroke;
         const strokeWidth = slot.justRegrewS > 0 ? 0.16 : 0.1;
         drawBlockGeometry(
-          g,
-          slot.def,
-          slot.rotation,
-          slot.localX_M,
-          slot.localY_M,
-          halfM,
-          0.95,
-          strokeColor,
-          strokeWidth,
-          {
-            hpRatio: slot.hp / slot.def.maxHp,
-            turretAngleRad: slot.turretAngleRad,
-            faction: ship.faction,
-          },
+          g, slot.def, slot.rotation, slot.localX_M, slot.localY_M, halfM,
+          0.95, strokeColor, strokeWidth, { hpRatio: slot.hp / slot.def.maxHp, faction: ship.faction },
         );
       } else if (this.debugEnabled) {
         drawGhostBlock(g, slot.def, slot.rotation, slot.localX_M, slot.localY_M, halfM);
+      }
+    }
+  }
+
+  private drawShipTurrets(g: Graphics, ship: ReadonlyShipView): void {
+    g.clear();
+    for (let i = 0; i < ship.slots.length; i += 1) {
+      const slot = ship.slots[i];
+      if (slot !== undefined && slot.alive && slot.def.category === 'turret') {
+        drawTurretBarrel(g, slot.def, slot.localX_M, slot.localY_M, slot.turretAngleRad);
       }
     }
   }
@@ -207,28 +219,21 @@ export class ShipRenderer {
     g.clear();
     for (let i = 0; i < ship.slots.length; i += 1) {
       const slot = ship.slots[i];
-      if (slot === undefined || !slot.alive || Math.abs(slot.thrustRatio) <= 0.02) {
-        continue;
-      }
+      if (slot === undefined || !slot.alive || Math.abs(slot.thrustRatio) <= 0.02) continue;
       const dirAngle = slot.rotation * (Math.PI * 0.5) + slot.gimbalRad;
       const exhaustAngle = slot.thrustRatio >= 0 ? dirAngle + Math.PI : dirAngle;
       const ex = Math.cos(exhaustAngle);
       const ey = Math.sin(exhaustAngle);
       const px = -ey;
       const py = ex;
-
       const baseX = slot.localX_M + ex * halfM;
       const baseY = slot.localY_M + ey * halfM;
       const plumeLen = (0.7 + Math.abs(slot.thrustRatio) * 1.9) * CELL_SIZE_M * 0.5;
       const halfWidth = 0.45;
-
       g.poly([
-        baseX + px * halfWidth,
-        baseY + py * halfWidth,
-        baseX + ex * plumeLen,
-        baseY + ey * plumeLen,
-        baseX - px * halfWidth,
-        baseY - py * halfWidth,
+        baseX + px * halfWidth, baseY + py * halfWidth,
+        baseX + ex * plumeLen, baseY + ey * plumeLen,
+        baseX - px * halfWidth, baseY - py * halfWidth,
       ]);
       g.fill({ color: slot.thrustRatio >= 0 ? 0x38bdf8 : 0xfbbf24, alpha: 0.78 });
     }
@@ -237,47 +242,23 @@ export class ShipRenderer {
   private drawDebugOverlay(ships: readonly ReadonlyShipView[]): void {
     const g = this.debugGraphics;
     g.clear();
-
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
       if (ship === undefined) continue;
-
       g.moveTo(ship.x_M, ship.y_M);
       g.lineTo(ship.worldComX_M, ship.worldComY_M);
       g.stroke({ width: 0.08, color: 0xfacc15, alpha: 0.75 });
-
-      drawArrow(
-        g,
-        ship.worldComX_M,
-        ship.worldComY_M,
-        ship.worldComX_M + ship.vx_MS * 0.45,
-        ship.worldComY_M + ship.vy_MS * 0.45,
-        0x10b981,
-        0.12,
-      );
-
+      drawArrow(g, ship.worldComX_M, ship.worldComY_M, ship.worldComX_M + ship.vx_MS * 0.45, ship.worldComY_M + ship.vy_MS * 0.45, 0x10b981, 0.12);
       const cos = Math.cos(ship.rotationRad);
       const sin = Math.sin(ship.rotationRad);
       for (let s = 0; s < ship.slots.length; s += 1) {
         const slot = ship.slots[s];
-        if (slot === undefined || !slot.alive || Math.abs(slot.thrustRatio) <= 0.02) {
-          continue;
-        }
+        if (slot === undefined || !slot.alive || Math.abs(slot.thrustRatio) <= 0.02) continue;
         const wx = ship.x_M + slot.localX_M * cos - slot.localY_M * sin;
         const wy = ship.y_M + slot.localX_M * sin + slot.localY_M * cos;
         const forceAngle = ship.rotationRad + slot.rotation * (Math.PI * 0.5) + slot.gimbalRad;
-        const arrowLen = slot.thrustRatio * 4.5;
-        drawArrow(
-          g,
-          wx,
-          wy,
-          wx + Math.cos(forceAngle) * arrowLen,
-          wy + Math.sin(forceAngle) * arrowLen,
-          0xf97316,
-          0.11,
-        );
+        drawArrow(g, wx, wy, wx + Math.cos(forceAngle) * (slot.thrustRatio * 4.5), wy + Math.sin(forceAngle) * (slot.thrustRatio * 4.5), 0xf97316, 0.11);
       }
-
       const r = 0.55;
       g.circle(ship.worldComX_M, ship.worldComY_M, r);
       g.moveTo(ship.worldComX_M - r * 1.6, ship.worldComY_M);

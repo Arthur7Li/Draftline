@@ -16,6 +16,12 @@ export interface ReadonlyObstacleView {
   readonly radius_M: number;
 }
 
+export interface ReadonlyArenaBounds {
+  readonly halfWidth_M: number;
+  readonly halfHeight_M: number;
+  readonly wallThickness_M: number;
+}
+
 export interface ColliderSlotRef {
   readonly shipId: number;
   readonly faction: FactionId;
@@ -29,6 +35,7 @@ export interface ReadonlyWorldState {
   readonly paused: boolean;
   readonly bodyCount: number;
   readonly colliderCount: number;
+  readonly arenaBounds: ReadonlyArenaBounds | null;
   readonly flagship: ReadonlyShipView | null;
   readonly ships: readonly ReadonlyShipView[];
   readonly debris: readonly ReadonlyDebrisView[];
@@ -44,6 +51,7 @@ export interface MutableWorldState {
   paused: boolean;
   bodyCount: number;
   colliderCount: number;
+  arenaBounds: ReadonlyArenaBounds | null;
   flagship: ReadonlyShipView | null;
   ships: ReadonlyShipView[];
   debris: ReadonlyDebrisView[];

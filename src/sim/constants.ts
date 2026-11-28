@@ -39,3 +39,8 @@ export const THRUSTER_REVERSE_RATIO = 0.45;
 export const THRUSTER_MAX_GIMBAL_RAD = Math.PI / 6;
 export const HELM_YAW_DAMP_GAIN = 0.65;
 export const HELM_YAW_DAMP_MAX = 0.35;
+
+/** Bounded Skirmish / Test Arena perimeter dimensions in meters. */
+export const ARENA_HALF_WIDTH_M = 180;
+export const ARENA_HALF_HEIGHT_M = 130;
+export const ARENA_WALL_THICKNESS_M = 6.0;

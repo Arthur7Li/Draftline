@@ -1,10 +1,10 @@
 # Project Status
-- **Current Milestone:** `M3 Complete — Architecture Synced & M1–M3 Quality Audit Done -> Ready for M3.5 Polish or M4a+`
-- **Last Completed:** Synced `ARCHITECTURE.md` (M0–M3 implemented contracts, dependency graph, and modular M4a–M4e roadmap) and `AGENTS.md` (`src/data/` purity + Rapier `recomputeMassPropertiesFromColliders()` / opaque handle rules), and completed a codebase quality evaluation across M1–M3. (2026-11-28)
-- **Verified Passing:** `typecheck` (0 errors), `test` (8 files, 28 passing in Node), `build` (`vite build` clean), and live browser verification across M0–M3.
+- **Current Milestone:** `M3.5 Complete — Quality Polish, Caching & Bounded Arena Perimeter -> Ready for M4a+`
+- **Last Completed:** Completed M3.5 quality & performance pass (`README.md`, `hullRevision` static hull `Graphics` caching, `intersectionWithShape` regrowth foreign-collider overlap check, pooled `Ray` + `O(1)` swap-pop projectiles, `ArenaTerrain` split keeping all `src/` files `<= 300` lines, `360 m × 260 m` physical Arena perimeter walls + AI perimeter steering, and auto-unlock to `Free` camera on flagship loss). (2026-11-28)
+- **Verified Passing:** `typecheck` (0 errors), `test` (9 files, 32 passing in Node), `build` (`vite build` clean), line-count check (`<= 300` lines per file in `src/`), and live browser verification.
 - **Active Decisions / Notes:**
-  - Same-faction friendly-fire pass-through (`friendlyFire: false`) is default in M3; `friendlyFire: true` is wired and unit-tested for M4b Hardcore/Realistic Mode.
-  - M4+ split into modular vertical slices (`M4a` Blueprint Editor, `M4b` Skirmish Rules & Hardcore Mode, `M4c` Procedural Regions, `M4d` Water/Shader Polish, `M4e` Mod Loader).
+  - Bounded Arena (`±180 m × ±130 m` physical seawalls) serves as the customized combat/testing map; open procedural regions will be built in **M4c**.
+  - Same-faction friendly-fire pass-through (`friendlyFire: false`) is default; `friendlyFire: true` is wired and unit-tested for **M4b Hardcore/Realistic Mode**.
 - **Next Recommended Tasks:**
-  1. *(Optional)* Run a quick **M3.5 Polish & Optimization Pass** (static hull Graphics caching, regrowth overlap check, `world.ts` < 300-line split + pooled `Ray`, 120 Hz render interpolation, AI arena leash / dead-flagship camera unlock).
-  2. Begin **M4a** (Interactive Ship Blueprint Editor) or **M4b** (Hardcore Mode & Skirmish Rules).
+  1. Begin **M4a** (Interactive Ship Blueprint Editor with mirror symmetry, stats, JSON import/export, and "Test in Skirmish").
+  2. Or begin **M4b** (Hardcore Mode UI toggle, Skirmish objectives, and allied Flagship Re-Possession).

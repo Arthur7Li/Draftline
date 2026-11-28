@@ -52,6 +52,7 @@ export interface ReadonlyShipView {
   readonly totalCount: number;
   readonly regrowCooldownS: number;
   readonly isReconstructing: boolean;
+  readonly hullRevision: number;
   readonly slots: readonly ReadonlyShipSlotView[];
 }
 
@@ -82,6 +83,7 @@ export interface MutableShipView {
   totalCount: number;
   regrowCooldownS: number;
   isReconstructing: boolean;
+  hullRevision: number;
   slots: readonly ReadonlyShipSlotView[];
 }
 
