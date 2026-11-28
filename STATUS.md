@@ -1,11 +1,10 @@
 # Project Status
-- **Current Milestone:** `M2 — Weapons & Combat Loop (Complete) -> Ready for M3`
-- **Last Completed:** Implemented M2 weapon schemas & turret blocks (`core:turret_autocannon`, `core:turret_cannon`), `TARGET_BARGE_BLUEPRINT`, `Ship` faction/aim/fire state & `applySlotDamage`, `src/sim/turrets.ts` (`360°` traverse, spread, velocity inheritance, physical recoil), `src/sim/projectiles.ts` (Rapier `castRay` with owner-ship collider immunity, knockback impulse, linear-falloff HE splash, impact bursts), extracted `src/sim/regrowth.ts` & `src/sim/sandbox.ts`, added `src/render/combatRenderer.ts`, updated `Viewport` (`Cam: Follow (C)` default + `Cam: Free (C)` RMB pan switch, LMB/Space firing, `Alt+LMB` break), and `Hud` (`Targets / Shells`, `Respawn Targets`). (2026-11-28)
-- **Verified Passing:** `typecheck` (0 errors), `test` (7 files, 24 passing in Node), `build` (`vite build` clean), and live browser verification (`http://127.0.0.1:5173/`, zero console errors, turret tracking, tracers/HE splash, self-hull immunity `61/61`, `Debris` fracture, `Cam: Follow (C)`/`Cam: Free (C)` toggle, and `Respawn Targets` verified).
+- **Current Milestone:** `M3 — Lightweight State AI Skirmishes (Complete) -> Ready for M4+`
+- **Last Completed:** Implemented M3 4-state fleet AI (`src/sim/ai.ts`: `Approach`, `Orbit`, `Kite`, `Regroup`, relative-velocity lead aiming, rock/ship avoidance, obstacle cover fire gate), added `GUNBOAT_STRIKER_BLUEPRINT` (25 blocks) & `FRIGATE_ARTILLERY_BLUEPRINT` (75 blocks), wired `friendlyFire` toggle in `WorldOptions` & `ProjectileManager` (default `false` same-faction pass-through; `true` ready for M4+ Hardcore/Realistic Mode), extracted `shipHitTest.ts` & `worldCommands.ts`, updated `sandbox.ts` (`4v4` start + `+4v4 Wave`), `CombatRenderer` (`F1` AI state rings + target lock lines), `InputController` (`G` autopilot toggle), and `Hud.tsx`, and recorded M4+ Hardcore Mode in `ARCHITECTURE.md`. (2026-11-28)
+- **Verified Passing:** `typecheck` (0 errors), `test` (8 files, 28 passing in Node including 24-ship deterministic skirmish), `build` (`vite build` clean), and live browser verification (`http://127.0.0.1:5173/`, zero console errors, `4 vs 4` -> `8 vs 8` wave skirmish, `Pilot: AI (G)`, `85` active shells, `Debris` fracture, and `F1` state rings verified).
 - **Active Decisions / Notes:**
-  - Camera defaults to `Follow (C)` and switches cleanly to `Free (C)` via `C`, the HUD toggle button, or Right/Middle-Mouse pan.
-  - Ship aim & firing state (`aimWorldX_M`, `aimWorldY_M`, `fireInput`) is ship-agnostic, ready for M3 AI controllers to drive without changing weapon/projectile code.
+  - Same-faction friendly-fire pass-through is the default skirmish behavior (`friendlyFire: false`); `friendlyFire: true` is already wired and unit-tested for M4+ Hardcore/Realistic Mode.
+  - Default viewport zoom set to `10 px/m` with `Cam: Follow (C)` so multi-ship skirmishes are immediately readable on load.
 - **Next Recommended Tasks:**
-  1. Design & `/plan` **M3 — Lightweight State AI Skirmishes**:
-     - State-machine fleet AI (`Approach`, `Orbit`, `Kite`, `Regroup`) driving ship helm + turret aim/fire with lead targeting.
-     - Multi-ship skirmish arena (allied wingmen vs. enemy patrol squadron) with live fracture, reconstruction, and reinforcement/respawn controls.
+  1. Design & `/plan` **M4+ — Ship Builder UI, Procedural Regions, Custom Shaders, External Mod Loader & Hardcore Mode**:
+     - Choose the next vertical slice (e.g., interactive **Ship Blueprint Editor** for building/testing custom ships, **Procedural Ocean/Island Regions**, **Custom GLSL Water/Wake Shaders**, or **Hardcore Mode + External Mod Loader**).

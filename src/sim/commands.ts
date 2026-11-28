@@ -11,4 +11,6 @@ export type SimCommand =
       readonly worldY_M: number;
     }
   | { readonly type: 'repair_ship' }
-  | { readonly type: 'respawn_targets' };
+  | { readonly type: 'respawn_targets' }
+  | { readonly type: 'spawn_skirmish_wave'; readonly perSideCount?: number }
+  | { readonly type: 'set_flagship_ai'; readonly enabled: boolean };

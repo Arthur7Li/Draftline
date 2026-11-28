@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { CombatRenderer } from '../render/combatRenderer';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
-import type { ReadonlyShipView } from '../sim/shipTypes';
+import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState, World } from '../sim/world';
 
 interface HudProps {
@@ -18,20 +18,20 @@ interface HudShipSummary {
   readonly aliveCount: number;
   readonly totalCount: number;
   readonly massT: number;
-  readonly inertiaTM2: number;
   readonly localComX_M: number;
   readonly localComY_M: number;
   readonly regrowCooldownS: number;
   readonly isReconstructing: boolean;
+  readonly aiControlled: boolean;
+  readonly aiState: AiState;
 }
 
 interface HudSnapshot {
   readonly tick: number;
   readonly simTimeS: number;
   readonly paused: boolean;
-  readonly bodyCount: number;
-  readonly colliderCount: number;
   readonly debrisCount: number;
+  readonly allyCount: number;
   readonly enemyCount: number;
   readonly projectileCount: number;
   readonly pixelsPerMeter: number;
@@ -41,20 +41,19 @@ interface HudSnapshot {
 }
 
 function summarizeShip(ship: ReadonlyShipView | null): HudShipSummary | null {
-  if (ship === null) {
-    return null;
-  }
+  if (ship === null) return null;
   return {
     name: ship.name,
     speed_MS: ship.speed_MS,
     aliveCount: ship.aliveCount,
     totalCount: ship.totalCount,
     massT: ship.massT,
-    inertiaTM2: ship.inertiaTM2,
     localComX_M: ship.localComX_M,
     localComY_M: ship.localComY_M,
     regrowCooldownS: ship.regrowCooldownS,
     isReconstructing: ship.isReconstructing,
+    aiControlled: ship.aiControlled,
+    aiState: ship.aiState,
   };
 }
 
@@ -65,19 +64,19 @@ function captureSnapshot(
 ): HudSnapshot {
   const w: ReadonlyWorldState = world.getState();
   const c: ReadonlyCameraView = viewport.getCameraView();
+  let allyCount = 0;
   let enemyCount = 0;
   for (let i = 0; i < w.ships.length; i += 1) {
-    if (w.ships[i]?.faction === 'enemy') {
-      enemyCount += 1;
-    }
+    const s = w.ships[i];
+    if (s?.faction === 'player') allyCount += 1;
+    else if (s?.faction === 'enemy') enemyCount += 1;
   }
   return {
     tick: w.tick,
     simTimeS: w.simTimeS,
     paused: w.paused,
-    bodyCount: w.bodyCount,
-    colliderCount: w.colliderCount,
     debrisCount: w.debris.length,
+    allyCount,
     enemyCount,
     projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter,
@@ -104,9 +103,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
 
   useEffect(() => {
     const id = window.setInterval(refresh, 100);
-    return () => {
-      window.clearInterval(id);
-    };
+    return () => window.clearInterval(id);
   }, [refresh]);
 
   const handleTogglePause = () => {
@@ -129,14 +126,21 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
     refresh();
   };
 
+  const handleSpawnWave = () => {
+    world.enqueueCommand({ type: 'spawn_skirmish_wave', perSideCount: 4 });
+    world.drainCommands();
+    refresh();
+  };
+
   const handleRepairHull = () => {
     world.enqueueCommand({ type: 'repair_ship' });
     world.drainCommands();
     refresh();
   };
 
-  const handleRespawnTargets = () => {
-    world.enqueueCommand({ type: 'respawn_targets' });
+  const handleTogglePilot = () => {
+    const next = !(snap.ship?.aiControlled ?? false);
+    world.enqueueCommand({ type: 'set_flagship_ai', enabled: next });
     world.drainCommands();
     refresh();
   };
@@ -152,12 +156,14 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
     refresh();
   };
 
+  const pilotAi = snap.ship?.aiControlled ?? false;
+
   return (
     <div className="p-4 flex flex-col items-start gap-2">
       <section className="pointer-events-auto w-80 rounded-lg border border-slate-700/70 bg-slate-950/85 px-4 py-3 shadow-xl backdrop-blur-sm">
         <header className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
           <span className="font-mono text-xs font-semibold tracking-wider text-sky-300">
-            DRAFTLINE // M2
+            DRAFTLINE // M3
           </span>
           <span
             className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
@@ -176,14 +182,15 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
             {snap.tick} ({snap.simTimeS.toFixed(1)} s)
           </dd>
 
-          <dt className="text-slate-400">Targets / Shells</dt>
+          <dt className="text-slate-400">Fleet (Ally vs Enemy)</dt>
           <dd className="text-right tabular-nums text-slate-100">
-            {snap.enemyCount} / {snap.projectileCount}
+            <span className="text-sky-300">{snap.allyCount}</span> vs{' '}
+            <span className="text-red-300">{snap.enemyCount}</span>
           </dd>
 
-          <dt className="text-slate-400">Scale / Debris</dt>
+          <dt className="text-slate-400">Shells / Debris</dt>
           <dd className="text-right tabular-nums text-slate-100">
-            {snap.pixelsPerMeter.toFixed(1)} px/m • {snap.debrisCount}
+            {snap.projectileCount} / {snap.debrisCount} • {snap.pixelsPerMeter.toFixed(1)} px/m
           </dd>
         </dl>
 
@@ -193,19 +200,15 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
               <dt className="text-slate-400">Flagship</dt>
               <dd className="text-right font-semibold text-sky-200">{snap.ship.name}</dd>
 
-              <dt className="text-slate-400">Speed</dt>
+              <dt className="text-slate-400">Pilot / Speed</dt>
               <dd className="text-right tabular-nums text-slate-100">
+                {pilotAi ? `AI:${snap.ship.aiState.toUpperCase()}` : 'MANUAL'} •{' '}
                 {snap.ship.speed_MS.toFixed(1)} m/s
               </dd>
 
-              <dt className="text-slate-400">Blocks</dt>
+              <dt className="text-slate-400">Blocks / Mass</dt>
               <dd className="text-right tabular-nums text-slate-100">
-                {snap.ship.aliveCount} / {snap.ship.totalCount}
-              </dd>
-
-              <dt className="text-slate-400">Mass / Inertia</dt>
-              <dd className="text-right tabular-nums text-slate-100">
-                {snap.ship.massT.toFixed(1)} t / {snap.ship.inertiaTM2.toFixed(0)}
+                {snap.ship.aliveCount}/{snap.ship.totalCount} • {snap.ship.massT.toFixed(0)} t
               </dd>
 
               <dt className="text-slate-400">CoM Offset</dt>
@@ -220,7 +223,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
             </dl>
           ) : (
             <p className="rounded bg-red-950/60 border border-red-700/50 px-2 py-1.5 text-center font-mono text-xs font-semibold text-red-300">
-              CORE DESTROYED — CLICK RESET
+              FLAGSHIP LOST — CLICK RESET
             </p>
           )}
         </div>
@@ -229,7 +232,7 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
           <button
             type="button"
             onClick={handleTogglePause}
-            className="cursor-pointer rounded bg-sky-600/80 px-2.5 py-1.5 font-medium text-white hover:bg-sky-500 active:bg-sky-700"
+            className="cursor-pointer rounded bg-sky-600/80 px-2.5 py-1.5 font-medium text-white hover:bg-sky-500"
           >
             {snap.paused ? 'Resume' : 'Pause'}
           </button>
@@ -242,6 +245,13 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
           </button>
           <button
             type="button"
+            onClick={handleSpawnWave}
+            className="cursor-pointer rounded border border-orange-700/70 bg-orange-950/60 px-2.5 py-1.5 font-medium text-orange-200 hover:bg-orange-900/70"
+          >
+            +4v4 Wave
+          </button>
+          <button
+            type="button"
             onClick={handleRepairHull}
             className="cursor-pointer rounded border border-cyan-700/70 bg-cyan-950/60 px-2.5 py-1.5 font-medium text-cyan-200 hover:bg-cyan-900/70"
           >
@@ -249,10 +259,14 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
           </button>
           <button
             type="button"
-            onClick={handleRespawnTargets}
-            className="cursor-pointer rounded border border-orange-700/70 bg-orange-950/60 px-2.5 py-1.5 font-medium text-orange-200 hover:bg-orange-900/70"
+            onClick={handleTogglePilot}
+            className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${
+              pilotAi
+                ? 'border-violet-600/70 bg-violet-950/60 text-violet-200 hover:bg-violet-900/70'
+                : 'border-slate-600 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+            }`}
           >
-            Respawn Targets
+            Pilot: {pilotAi ? 'AI (G)' : 'Manual (G)'}
           </button>
           <button
             type="button"
@@ -275,14 +289,14 @@ export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps)
           <button
             type="button"
             onClick={handleReset}
-            className="col-span-2 cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+            className="cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
           >
-            Reset World
+            Reset Skirmish
           </button>
         </div>
 
         <footer className="mt-2.5 border-t border-slate-800 pt-2 font-mono text-[10px] text-slate-400 text-center">
-          WASD: Helm • LMB/Space: Fire • RMB: Pan • Alt+LMB: Break
+          WASD: Helm • LMB/Space: Fire • RMB: Pan • G: Autopilot • F1: Debug
         </footer>
       </section>
     </div>

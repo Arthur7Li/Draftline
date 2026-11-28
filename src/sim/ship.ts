@@ -1,16 +1,12 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
-import {
-  DIR_DX,
-  DIR_DY,
-  getBlockDef,
-  getWedgeVertices,
-  pointInTriangle,
-} from '../data/blocks';
+import { DIR_DX, DIR_DY, getBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
 import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
 import { repairAllShipSlots, stepShipRegrowth, type RegrowthTimers } from './regrowth';
+import { findAliveSlotAtWorldPoint as findSlotAtPoint } from './shipHitTest';
 import {
+  type AiState,
   type ColliderRegistryCallbacks,
   type FactionId,
   type MutableShipView,
@@ -19,7 +15,7 @@ import {
   type ShipSlot,
 } from './shipTypes';
 
-export type { FactionId, ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTypes';
+export type { AiState, FactionId, ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTypes';
 
 /**
  * Compound rigid-body ship anchored permanently at its (0, 0) Command Core.
@@ -47,6 +43,11 @@ export class Ship {
   aimWorldY_M = 0;
   fireInput = false;
 
+  aiControlled: boolean;
+  aiState: AiState;
+  aiTargetId: number | null = null;
+  aiOrbitSign: 1 | -1;
+
   private readonly view: MutableShipView;
 
   constructor(
@@ -59,6 +60,8 @@ export class Ship {
     y_M = 0,
     rotationRad = 0,
     faction: FactionId = 'player',
+    aiControlled = false,
+    orbitSign: 1 | -1 = 1,
   ) {
     this.id = id;
     this.faction = faction;
@@ -66,6 +69,9 @@ export class Ship {
     this.rapier = rapier;
     this.rapierWorld = rapierWorld;
     this.registry = registry;
+    this.aiControlled = aiControlled;
+    this.aiState = aiControlled ? 'approach' : 'manual';
+    this.aiOrbitSign = orbitSign;
 
     const sortedBlocks = [...blueprint.blocks].sort((a, b) => {
       if (a.gx === 0 && a.gy === 0) return -1;
@@ -138,6 +144,9 @@ export class Ship {
       worldComY_M: y_M,
       aimWorldX_M: this.aimWorldX_M,
       aimWorldY_M: this.aimWorldY_M,
+      aiControlled: this.aiControlled,
+      aiState: this.aiState,
+      aiTargetId: this.aiTargetId,
       aliveCount: this.aliveCount,
       totalCount: this.slots.length,
       regrowCooldownS: 0,
@@ -149,19 +158,13 @@ export class Ship {
   private buildAdjacency(): void {
     for (let i = 0; i < this.slots.length; i += 1) {
       const slot = this.slots[i];
-      if (slot === undefined) {
-        continue;
-      }
+      if (slot === undefined) continue;
       for (let dir = 0; dir < 4; dir += 1) {
         const dx = DIR_DX[dir];
         const dy = DIR_DY[dir];
-        if (dx === undefined || dy === undefined) {
-          continue;
-        }
+        if (dx === undefined || dy === undefined) continue;
         const nIdx = this.coordToSlot.get(packGridCoord(slot.gx + dx, slot.gy + dy));
-        if (nIdx !== undefined) {
-          slot.neighbors[dir] = nIdx;
-        }
+        if (nIdx !== undefined) slot.neighbors[dir] = nIdx;
       }
     }
   }
@@ -170,11 +173,24 @@ export class Ship {
     return this.aliveCount;
   }
 
+  setAiControlled(enabled: boolean): void {
+    this.aiControlled = enabled;
+    if (enabled) {
+      if (this.aiState === 'manual') {
+        this.aiState = 'approach';
+      }
+    } else {
+      this.aiState = 'manual';
+      this.aiTargetId = null;
+      this.throttleInput = 0;
+      this.turnInput = 0;
+      this.fireInput = false;
+    }
+  }
+
   attachSlotCollider(slotIndex: number): void {
     const slot = this.slots[slotIndex];
-    if (slot === undefined || slot.alive) {
-      return;
-    }
+    if (slot === undefined || slot.alive) return;
     const colDesc = createBlockColliderDesc(
       this.rapier,
       slot.def,
@@ -194,9 +210,7 @@ export class Ship {
 
   detachSlotCollider(slotIndex: number): void {
     const slot = this.slots[slotIndex];
-    if (slot === undefined || !slot.alive) {
-      return;
-    }
+    if (slot === undefined || !slot.alive) return;
     if (slot.collider !== null) {
       this.registry.onDetach(slot.collider.handle);
       this.rapierWorld.removeCollider(slot.collider, false);
@@ -212,9 +226,7 @@ export class Ship {
   }
 
   recomputeMassProperties(): void {
-    if (!this.disposed) {
-      this.body.recomputeMassPropertiesFromColliders();
-    }
+    if (!this.disposed) this.body.recomputeMassPropertiesFromColliders();
   }
 
   triggerDamageCooldown(): void {
@@ -222,62 +234,18 @@ export class Ship {
     this.regrowth.stepTimerS = 0;
   }
 
-  /** Applies HP damage to a live slot; returns true if the block reached 0 HP. */
   applySlotDamage(slotIndex: number, damage: number): boolean {
-    if (this.disposed || damage <= 0) {
-      return false;
-    }
+    if (this.disposed || damage <= 0) return false;
     const slot = this.slots[slotIndex];
-    if (slot === undefined || !slot.alive) {
-      return false;
-    }
+    if (slot === undefined || !slot.alive) return false;
     slot.hp = Math.max(0, slot.hp - damage);
     this.triggerDamageCooldown();
     return slot.hp <= 0;
   }
 
-  /** Analytical hit-test in O(1); works cleanly at Tick 0 and while paused. */
   findAliveSlotAtWorldPoint(worldX_M: number, worldY_M: number): number {
-    if (this.disposed) {
-      return -1;
-    }
-    const pos = this.body.translation();
-    const angle = this.body.rotation();
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-
-    const dx = worldX_M - pos.x;
-    const dy = worldY_M - pos.y;
-    const lx = dx * cos + dy * sin;
-    const ly = -dx * sin + dy * cos;
-
-    const gx = Math.round(lx / CELL_SIZE_M);
-    const gy = Math.round(ly / CELL_SIZE_M);
-    const slotIndex = this.coordToSlot.get(packGridCoord(gx, gy));
-    if (slotIndex === undefined) {
-      return -1;
-    }
-
-    const slot = this.slots[slotIndex];
-    if (slot === undefined || !slot.alive) {
-      return -1;
-    }
-
-    const halfM = CELL_SIZE_M * 0.5;
-    const cx = lx - slot.localX_M;
-    const cy = ly - slot.localY_M;
-    if (Math.abs(cx) > halfM || Math.abs(cy) > halfM) {
-      return -1;
-    }
-
-    if (slot.def.shape === 'wedge') {
-      const [v0, v1, v2] = getWedgeVertices(halfM, slot.rotation);
-      if (!pointInTriangle(cx, cy, v0, v1, v2)) {
-        return -1;
-      }
-    }
-
-    return slotIndex;
+    if (this.disposed) return -1;
+    return findSlotAtPoint(this.body, this.slots, this.coordToSlot, worldX_M, worldY_M);
   }
 
   stepRegrowth(dt: number): boolean {
@@ -285,9 +253,7 @@ export class Ship {
   }
 
   repairAll(): void {
-    if (!this.disposed) {
-      repairAllShipSlots(this, this.regrowth);
-    }
+    if (!this.disposed) repairAllShipSlots(this, this.regrowth);
   }
 
   getView(): ReadonlyShipView {
@@ -311,6 +277,9 @@ export class Ship {
     this.view.worldComY_M = worldCom.y;
     this.view.aimWorldX_M = this.aimWorldX_M;
     this.view.aimWorldY_M = this.aimWorldY_M;
+    this.view.aiControlled = this.aiControlled;
+    this.view.aiState = this.aiState;
+    this.view.aiTargetId = this.aiTargetId;
     this.view.aliveCount = this.aliveCount;
     this.view.regrowCooldownS = this.regrowth.cooldownS;
     this.view.isReconstructing =
@@ -320,9 +289,7 @@ export class Ship {
   }
 
   dispose(): void {
-    if (this.disposed) {
-      return;
-    }
+    if (this.disposed) return;
     this.disposed = true;
     for (let i = 0; i < this.slots.length; i += 1) {
       const slot = this.slots[i];

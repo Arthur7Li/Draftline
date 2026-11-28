@@ -1,5 +1,10 @@
-import { CORVETTE_MK1_BLUEPRINT, TARGET_BARGE_BLUEPRINT } from '../data/blueprints';
+import {
+  CORVETTE_MK1_BLUEPRINT,
+  FRIGATE_ARTILLERY_BLUEPRINT,
+  GUNBOAT_STRIKER_BLUEPRINT,
+} from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
+import type { SeededPrng } from './prng';
 import type { FactionId } from './shipTypes';
 
 export interface SandboxHost {
@@ -9,26 +14,71 @@ export interface SandboxHost {
     y_M?: number,
     rotationRad?: number,
     faction?: FactionId,
+    aiControlled?: boolean,
+    orbitSign?: 1 | -1,
   ): { readonly id: number };
   spawnObstacle(x_M: number, y_M: number, radius_M: number): unknown;
   removeEnemyShips(): void;
 }
 
-export function spawnSandboxTargets(host: SandboxHost): void {
-  host.spawnShip(TARGET_BARGE_BLUEPRINT, 42, 0, Math.PI * 0.5, 'enemy');
-  host.spawnShip(CORVETTE_MK1_BLUEPRINT, 86, -28, Math.PI * 0.78, 'enemy');
+const WAVE_BLUEPRINTS: readonly ShipBlueprint[] = [
+  GUNBOAT_STRIKER_BLUEPRINT,
+  CORVETTE_MK1_BLUEPRINT,
+  GUNBOAT_STRIKER_BLUEPRINT,
+  FRIGATE_ARTILLERY_BLUEPRINT,
+];
+
+export function spawnEnemySkirmishFlank(host: SandboxHost): void {
+  host.spawnShip(CORVETTE_MK1_BLUEPRINT, 56, -8, Math.PI, 'enemy', true, 1);
+  host.spawnShip(GUNBOAT_STRIKER_BLUEPRINT, 46, -32, Math.PI, 'enemy', true, -1);
+  host.spawnShip(GUNBOAT_STRIKER_BLUEPRINT, 46, 28, Math.PI, 'enemy', true, 1);
+  host.spawnShip(FRIGATE_ARTILLERY_BLUEPRINT, 76, 18, Math.PI, 'enemy', true, -1);
 }
 
 export function respawnSandboxTargets(host: SandboxHost): void {
   host.removeEnemyShips();
-  spawnSandboxTargets(host);
+  spawnEnemySkirmishFlank(host);
+}
+
+export function spawnSkirmishWave(
+  host: SandboxHost,
+  prng: SeededPrng,
+  perSideCount = 4,
+): void {
+  const count = Math.max(1, Math.min(24, Math.floor(perSideCount)));
+  for (let i = 0; i < count; i += 1) {
+    const bp = WAVE_BLUEPRINTS[i % WAVE_BLUEPRINTS.length] ?? GUNBOAT_STRIKER_BLUEPRINT;
+    const orbitSign: 1 | -1 = i % 2 === 0 ? 1 : -1;
+
+    const allyX = prng.nextRange(-125, -80);
+    const allyY = prng.nextRange(-75, 75);
+    host.spawnShip(bp, allyX, allyY, prng.nextRange(-0.25, 0.25), 'player', true, orbitSign);
+
+    const enemyX = prng.nextRange(80, 125);
+    const enemyY = prng.nextRange(-75, 75);
+    host.spawnShip(
+      bp,
+      enemyX,
+      enemyY,
+      Math.PI + prng.nextRange(-0.25, 0.25),
+      'enemy',
+      true,
+      orbitSign === 1 ? -1 : 1,
+    );
+  }
 }
 
 export function populateSandboxArena(host: SandboxHost): number {
-  const flagship = host.spawnShip(CORVETTE_MK1_BLUEPRINT, 0, 0, 0, 'player');
-  host.spawnObstacle(55, -24, 5.5);
-  host.spawnObstacle(-48, 42, 6.5);
-  host.spawnObstacle(88, 36, 7.5);
-  spawnSandboxTargets(host);
+  host.spawnObstacle(0, -34, 6.5);
+  host.spawnObstacle(8, 38, 7.0);
+  host.spawnObstacle(72, -6, 6.0);
+
+  // Allied 4-ship West flank (Player Corvette on Manual helm + 3 AI wingmen)
+  const flagship = host.spawnShip(CORVETTE_MK1_BLUEPRINT, -42, 0, 0, 'player', false, 1);
+  host.spawnShip(GUNBOAT_STRIKER_BLUEPRINT, -32, -26, 0, 'player', true, 1);
+  host.spawnShip(GUNBOAT_STRIKER_BLUEPRINT, -32, 26, 0, 'player', true, -1);
+  host.spawnShip(FRIGATE_ARTILLERY_BLUEPRINT, -62, 12, 0, 'player', true, 1);
+
+  spawnEnemySkirmishFlank(host);
   return flagship.id;
 }

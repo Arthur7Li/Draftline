@@ -65,7 +65,7 @@ const SPLASH_DAMAGE_FACTOR = 0.75;
 
 /**
  * Swept-raycast projectile & HE shockwave manager.
- * Ignores colliders belonging to the firing ship while colliding with enemies, debris, and rocks.
+ * Ignores owner ship colliders always; ignores same-faction colliders unless friendlyFire is true.
  */
 export class ProjectileManager {
   private readonly projectiles: InternalProjectile[] = [];
@@ -98,23 +98,18 @@ export class ProjectileManager {
     lookupSlot: (colliderHandle: number) => ColliderSlotRef | undefined,
     damageSlot: (shipId: number, slotIndex: number, damage: number) => void,
     nextEntityId: () => number,
+    friendlyFire = false,
   ): void {
     for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
       const burst = this.bursts[i];
-      if (burst === undefined) {
-        continue;
-      }
+      if (burst === undefined) continue;
       burst.ageS += dt;
-      if (burst.ageS >= burst.durationS) {
-        this.bursts.splice(i, 1);
-      }
+      if (burst.ageS >= burst.durationS) this.bursts.splice(i, 1);
     }
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const proj = this.projectiles[i];
-      if (proj === undefined) {
-        continue;
-      }
+      if (proj === undefined) continue;
 
       const stepX = proj.vx_MS * dt;
       const stepY = proj.vy_MS * dt;
@@ -133,13 +128,31 @@ export class ProjectileManager {
           undefined,
           undefined,
           undefined,
-          (collider) => lookupSlot(collider.handle)?.shipId !== proj.ownerShipId,
+          (collider) => {
+            const ref = lookupSlot(collider.handle);
+            if (ref === undefined) return true;
+            if (ref.shipId === proj.ownerShipId) return false;
+            if (!friendlyFire && ref.faction === proj.faction) return false;
+            return true;
+          },
         );
 
         if (hit !== null) {
           const hx = proj.x_M + ux * hit.timeOfImpact;
           const hy = proj.y_M + uy * hit.timeOfImpact;
-          this.resolveHit(proj, ux, uy, hx, hy, hit.collider, ships, lookupSlot, damageSlot, nextEntityId);
+          this.resolveHit(
+            proj,
+            ux,
+            uy,
+            hx,
+            hy,
+            hit.collider,
+            ships,
+            lookupSlot,
+            damageSlot,
+            nextEntityId,
+            friendlyFire,
+          );
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -165,6 +178,7 @@ export class ProjectileManager {
     lookupSlot: (colliderHandle: number) => ColliderSlotRef | undefined,
     damageSlot: (shipId: number, slotIndex: number, damage: number) => void,
     nextEntityId: () => number,
+    friendlyFire: boolean,
   ): void {
     const parentBody = collider.parent();
     if (proj.impulseKNS > 0 && parentBody !== null && parentBody.isDynamic()) {
@@ -180,7 +194,7 @@ export class ProjectileManager {
     const directSlotIdx = directRef?.slotIndex ?? -1;
 
     if (proj.splashRadius_M > 0) {
-      this.collectSplashHits(proj, hx, hy, directShipId, directSlotIdx, ships);
+      this.collectSplashHits(proj, hx, hy, directShipId, directSlotIdx, ships, friendlyFire);
     }
 
     if (directRef !== undefined) {
@@ -190,9 +204,7 @@ export class ProjectileManager {
     if (proj.splashRadius_M > 0) {
       for (let i = 0; i < this.splashBuffer.length; i += 1) {
         const s = this.splashBuffer[i];
-        if (s !== undefined) {
-          damageSlot(s.shipId, s.slotIndex, s.damage);
-        }
+        if (s !== undefined) damageSlot(s.shipId, s.slotIndex, s.damage);
       }
       this.splashBuffer.length = 0;
     }
@@ -216,32 +228,27 @@ export class ProjectileManager {
     directShipId: number,
     directSlotIdx: number,
     ships: readonly Ship[],
+    friendlyFire: boolean,
   ): void {
     this.splashBuffer.length = 0;
     const broadLimit = proj.splashRadius_M + SPLASH_SHIP_BROAD_MARGIN_M;
 
     for (let s = 0; s < ships.length; s += 1) {
       const ship = ships[s];
-      if (ship === undefined || ship.id === proj.ownerShipId) {
-        continue;
-      }
+      if (ship === undefined || ship.id === proj.ownerShipId) continue;
+      if (!friendlyFire && ship.faction === proj.faction) continue;
+
       const pos = ship.body.translation();
-      if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) {
-        continue;
-      }
+      if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) continue;
 
       const rot = ship.body.rotation();
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
 
       for (let i = 0; i < ship.slots.length; i += 1) {
-        if (ship.id === directShipId && i === directSlotIdx) {
-          continue;
-        }
+        if (ship.id === directShipId && i === directSlotIdx) continue;
         const slot = ship.slots[i];
-        if (slot === undefined || !slot.alive) {
-          continue;
-        }
+        if (slot === undefined || !slot.alive) continue;
         const sx = pos.x + slot.localX_M * cos - slot.localY_M * sin;
         const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
         const dist = Math.hypot(sx - hx, sy - hy);
@@ -264,16 +271,12 @@ export class ProjectileManager {
     outProjectiles.length = 0;
     for (let i = 0; i < this.projectiles.length; i += 1) {
       const p = this.projectiles[i];
-      if (p !== undefined) {
-        outProjectiles.push(p);
-      }
+      if (p !== undefined) outProjectiles.push(p);
     }
     outBursts.length = 0;
     for (let i = 0; i < this.bursts.length; i += 1) {
       const b = this.bursts[i];
-      if (b !== undefined) {
-        outBursts.push(b);
-      }
+      if (b !== undefined) outBursts.push(b);
     }
   }
 

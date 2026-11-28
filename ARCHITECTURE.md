@@ -109,5 +109,5 @@ src/render/ (PixiJS) ◀── src/ui/ (React, ~10 Hz / Events)
 - **M0 — Minimal Barebones Scaffold & Core Loop:** `package.json`, Vite, Vitest, Rapier2D init, seeded PRNG, fixed-step `World` + command queue, PixiJS reference grid + camera pan/zoom, minimal React HUD.
 - **M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy:** Static blueprint (`Core`, squares, wedges, thrusters), smart helm + `addForceAtPoint`, anisotropic keel drag, live `CoM` debug overlay, click-to-destroy & regrow blocks + BFS debris split.
 - **M2 — Weapons & Combat Loop:** Rotating turret blocks, projectiles/explosions, per-collider block damage.
-- **M3 — Lightweight State AI Skirmishes:** Dozens of AI ships fighting, fracturing, and reconstructing.
-- **M4+ — Ship Builder UI, Procedural Regions, Custom Shaders & External Mod Loader:** Layered on once M1–M3 feel genuinely addictive.
+- **M3 — Lightweight State AI Skirmishes:** Dozens of AI ships fighting, fracturing, and reconstructing (same-faction friendly-fire pass-through by default).
+- **M4+ — Ship Builder UI, Procedural Regions, Custom Shaders, External Mod Loader & Hardcore Mode:** Layered on once M1–M3 feel genuinely addictive, including a **Hardcore / Realistic Mode** toggle (`friendlyFire: true`) where allied shots and HE splash damage friendly hulls.

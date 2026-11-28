@@ -91,6 +91,7 @@ describe('Ship Physics, Water Keel Drag & Dynamic CoM', () => {
       if (liveCollider !== null && liveCollider !== undefined) {
         expect(world.lookupSlotByCollider(liveCollider.handle)).toEqual({
           shipId: ship.id,
+          faction: 'player',
           slotIndex: targetSlot,
         });
       }

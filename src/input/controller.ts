@@ -5,7 +5,7 @@ import type { World } from '../sim/world';
 
 /**
  * Binds keyboard helm (WASD / Arrows), mouse aim & firing (LMB / Space),
- * camera mode switch (C), F1 debug toggle, and Alt+Click debug break tool.
+ * autopilot toggle (G), camera mode switch (C), F1 debug, and Alt+Click break tool.
  */
 export class InputController {
   private readonly world: World;
@@ -67,6 +67,11 @@ export class InputController {
       this.viewport.toggleFollow();
       return;
     }
+    if (event.code === 'KeyG' && !event.repeat) {
+      const currentlyAi = this.world.getState().flagship?.aiControlled ?? false;
+      this.world.enqueueCommand({ type: 'set_flagship_ai', enabled: !currentlyAi });
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       this.spaceFiring = true;
@@ -119,8 +124,11 @@ export class InputController {
     }
   }
 
-  /** Updates turret world aim from cursor position each frame, tracking follow-camera motion. */
+  /** Updates turret world aim from cursor position when flagship is under manual control. */
   syncFrameAim(): void {
+    if (this.world.getState().flagship?.aiControlled === true) {
+      return;
+    }
     const cursor = this.viewport.getCursorWorldPosition();
     if (cursor === null) {
       return;

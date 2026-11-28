@@ -1,10 +1,12 @@
 import type { ReadonlyDebrisView } from './debris';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
-import type { ReadonlyShipView } from './shipTypes';
+import type { FactionId, ReadonlyShipView } from './shipTypes';
 
 export interface WorldOptions {
   readonly seed?: number;
   readonly sandbox?: boolean;
+  /** Default false (same-faction pass-through). Set true for M4+ Hardcore/Realistic Mode. */
+  readonly friendlyFire?: boolean;
 }
 
 export interface ReadonlyObstacleView {
@@ -16,6 +18,7 @@ export interface ReadonlyObstacleView {
 
 export interface ColliderSlotRef {
   readonly shipId: number;
+  readonly faction: FactionId;
   readonly slotIndex: number;
 }
 

@@ -11,7 +11,7 @@ export interface ReadonlyCameraView {
   readonly followEnabled: boolean;
 }
 
-const DEFAULT_PPM = 16;
+const DEFAULT_PPM = 10;
 const MIN_PPM = 2;
 const MAX_PPM = 80;
 const ZOOM_STEP_FACTOR = 1.12;
@@ -19,8 +19,7 @@ const PAN_THRESHOLD_PX = 3;
 
 /**
  * PixiJS v8 viewport rendering meter grid, origin axes, and meter-scaled worldLayer.
- * Defaults to Follow Ship camera; Right/Middle-drag pans in Free Camera mode;
- * Left-click fires weapons (Alt+Left-click triggers instant debug block destruction).
+ * Defaults to Follow Ship camera; Right/Middle-drag switches to Free pan; LMB fires.
  */
 export class Viewport {
   private readonly app: Application;
@@ -72,7 +71,14 @@ export class Viewport {
     });
     this.resizeObserver.observe(this.container);
 
-    this.bindInputListeners();
+    const canvas = this.app.canvas;
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', this.onContextMenu);
+
     this.syncCameraView();
     this.syncWorldLayerTransform();
   }
@@ -114,9 +120,7 @@ export class Viewport {
   }
 
   updateFollowTarget(worldX_M: number, worldY_M: number): void {
-    if (!this.followEnabled || this.panning) {
-      return;
-    }
+    if (!this.followEnabled || this.panning) return;
     if (
       Math.abs(this.centerX_M - worldX_M) > 1e-4 ||
       Math.abs(this.centerY_M - worldY_M) > 1e-4
@@ -128,33 +132,12 @@ export class Viewport {
   }
 
   getCursorWorldPosition(): { readonly worldX_M: number; readonly worldY_M: number } | null {
-    if (!this.hasCursor) {
-      return null;
-    }
-    return {
-      worldX_M: this.screenToWorldX(this.cursorScreenX),
-      worldY_M: this.screenToWorldY(this.cursorScreenY),
-    };
-  }
-
-  private bindInputListeners(): void {
-    const canvas = this.app.canvas;
-    canvas.addEventListener('pointerdown', this.onPointerDown);
-    canvas.addEventListener('pointermove', this.onPointerMove);
-    canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('pointercancel', this.onPointerUp);
-    canvas.addEventListener('wheel', this.onWheel, { passive: false });
-    canvas.addEventListener('contextmenu', this.onContextMenu);
-  }
-
-  private unbindInputListeners(): void {
-    const canvas = this.app.canvas;
-    canvas.removeEventListener('pointerdown', this.onPointerDown);
-    canvas.removeEventListener('pointermove', this.onPointerMove);
-    canvas.removeEventListener('pointerup', this.onPointerUp);
-    canvas.removeEventListener('pointercancel', this.onPointerUp);
-    canvas.removeEventListener('wheel', this.onWheel);
-    canvas.removeEventListener('contextmenu', this.onContextMenu);
+    return this.hasCursor
+      ? {
+          worldX_M: this.screenToWorldX(this.cursorScreenX),
+          worldY_M: this.screenToWorldY(this.cursorScreenY),
+        }
+      : null;
   }
 
   private readonly onContextMenu = (event: MouseEvent): void => {
@@ -170,7 +153,6 @@ export class Viewport {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.updateCursorFromEvent(event);
-
     if (event.button === 2 || event.button === 1) {
       this.panning = true;
       this.panPointerId = event.pointerId;
@@ -181,15 +163,12 @@ export class Viewport {
       this.app.canvas.setPointerCapture(event.pointerId);
       return;
     }
-
     if (event.button === 0) {
       if (event.altKey) {
-        if (this.onDebugBreakClick !== null) {
-          this.onDebugBreakClick(
-            this.screenToWorldX(this.cursorScreenX),
-            this.screenToWorldY(this.cursorScreenY),
-          );
-        }
+        this.onDebugBreakClick?.(
+          this.screenToWorldX(this.cursorScreenX),
+          this.screenToWorldY(this.cursorScreenY),
+        );
         return;
       }
       this.firePointerId = event.pointerId;
@@ -200,20 +179,14 @@ export class Viewport {
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     this.updateCursorFromEvent(event);
-
-    if (!this.panning || event.pointerId !== this.panPointerId) {
-      return;
-    }
-    const travel = Math.hypot(event.clientX - this.panStartX, event.clientY - this.panStartY);
-    if (travel >= PAN_THRESHOLD_PX) {
+    if (!this.panning || event.pointerId !== this.panPointerId) return;
+    if (Math.hypot(event.clientX - this.panStartX, event.clientY - this.panStartY) >= PAN_THRESHOLD_PX) {
       this.followEnabled = false;
     }
-
     const dxPx = event.clientX - this.lastPanX;
     const dyPx = event.clientY - this.lastPanY;
     this.lastPanX = event.clientX;
     this.lastPanY = event.clientY;
-
     if (!this.followEnabled) {
       this.centerX_M -= dxPx / this.pixelsPerMeter;
       this.centerY_M -= dyPx / this.pixelsPerMeter;
@@ -229,7 +202,6 @@ export class Viewport {
         this.app.canvas.releasePointerCapture(event.pointerId);
       }
     }
-
     if (event.pointerId === this.firePointerId) {
       this.firePointerId = null;
       if (this.app.canvas.hasPointerCapture(event.pointerId)) {
@@ -241,9 +213,7 @@ export class Viewport {
 
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();
-    if (event.deltaY === 0) {
-      return;
-    }
+    if (event.deltaY === 0) return;
     const rect = this.app.canvas.getBoundingClientRect();
     const cursorX = event.clientX - rect.left;
     const cursorY = event.clientY - rect.top;
@@ -253,19 +223,14 @@ export class Viewport {
 
     const worldBeforeX = this.screenToWorldX(cursorX);
     const worldBeforeY = this.screenToWorldY(cursorY);
-
     const factor = event.deltaY < 0 ? ZOOM_STEP_FACTOR : 1 / ZOOM_STEP_FACTOR;
     const nextPpm = Math.min(MAX_PPM, Math.max(MIN_PPM, this.pixelsPerMeter * factor));
-    if (nextPpm === this.pixelsPerMeter) {
-      return;
-    }
+    if (nextPpm === this.pixelsPerMeter) return;
     this.pixelsPerMeter = nextPpm;
 
     if (!this.followEnabled) {
-      const halfW = this.app.screen.width * 0.5;
-      const halfH = this.app.screen.height * 0.5;
-      this.centerX_M = worldBeforeX - (cursorX - halfW) / this.pixelsPerMeter;
-      this.centerY_M = worldBeforeY - (cursorY - halfH) / this.pixelsPerMeter;
+      this.centerX_M = worldBeforeX - (cursorX - this.app.screen.width * 0.5) / this.pixelsPerMeter;
+      this.centerY_M = worldBeforeY - (cursorY - this.app.screen.height * 0.5) / this.pixelsPerMeter;
     }
     this.dirty = true;
   };
@@ -300,9 +265,7 @@ export class Viewport {
   }
 
   render(_worldState: ReadonlyWorldState): void {
-    if (this.destroyed) {
-      return;
-    }
+    if (this.destroyed) return;
     if (this.dirty) {
       drawReferenceGrid(this.gridGraphics, {
         widthPx: this.app.screen.width,
@@ -333,12 +296,16 @@ export class Viewport {
   }
 
   destroy(): void {
-    if (this.destroyed) {
-      return;
-    }
+    if (this.destroyed) return;
     this.destroyed = true;
     this.resizeObserver.disconnect();
-    this.unbindInputListeners();
+    const canvas = this.app.canvas;
+    canvas.removeEventListener('pointerdown', this.onPointerDown);
+    canvas.removeEventListener('pointermove', this.onPointerMove);
+    canvas.removeEventListener('pointerup', this.onPointerUp);
+    canvas.removeEventListener('pointercancel', this.onPointerUp);
+    canvas.removeEventListener('wheel', this.onWheel);
+    canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.app.destroy(true);
   }
 }

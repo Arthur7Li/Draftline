@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import type { ShipBlueprint } from '../schemas/blueprint';
+import { stepFleetAi } from './ai';
 import type { SimCommand } from './commands';
 import { DEFAULT_WORLD_SEED, FIXED_DT } from './constants';
 import type { DebrisChunk } from './debris';
@@ -9,10 +10,11 @@ import { applyHydrodynamicDrag } from './hydrodynamics';
 import { SeededPrng } from './prng';
 import { ProjectileManager } from './projectiles';
 import { getRapier } from './rapier';
-import { populateSandboxArena, respawnSandboxTargets } from './sandbox';
+import { populateSandboxArena } from './sandbox';
 import { Ship } from './ship';
 import type { FactionId, ReadonlyShipView } from './shipTypes';
 import { stepShipTurrets } from './turrets';
+import { executeWorldCommand, type WorldCommandHost } from './worldCommands';
 import type {
   ColliderSlotRef,
   MutableWorldState,
@@ -36,11 +38,12 @@ interface InternalObstacle {
 
 /**
  * Headless deterministic simulation root.
- * Coordinates commands, fixed-timestep Rapier2D physics, ships, turrets, projectiles, and PRNG.
+ * Coordinates commands, Rapier2D physics, fleet AI, turrets, projectiles, and PRNG.
  */
-export class World {
+export class World implements WorldCommandHost {
   private readonly rapier: typeof RAPIER;
   private readonly sandbox: boolean;
+  private readonly friendlyFire: boolean;
   private rapierWorld: RAPIER.World;
   private prng: SeededPrng;
   private tick = 0;
@@ -65,6 +68,8 @@ export class World {
         ? seedOrOptions
         : (seedOrOptions.seed ?? DEFAULT_WORLD_SEED);
     this.sandbox = typeof seedOrOptions === 'number' ? false : Boolean(seedOrOptions.sandbox);
+    this.friendlyFire =
+      typeof seedOrOptions === 'number' ? false : Boolean(seedOrOptions.friendlyFire);
 
     this.rapier = getRapier();
     this.rapierWorld = this.createRapierWorld();
@@ -103,9 +108,7 @@ export class World {
   };
 
   private assertNotDisposed(): void {
-    if (this.disposed) {
-      throw new Error('Cannot operate on a disposed World.');
-    }
+    if (this.disposed) throw new Error('Cannot operate on a disposed World.');
   }
 
   private syncStateView(): void {
@@ -123,26 +126,20 @@ export class World {
       if (ship === undefined) continue;
       const view = ship.getView();
       this.stateView.ships.push(view);
-      if (ship.id === this.flagshipId) {
-        flagshipView = view;
-      }
+      if (ship.id === this.flagshipId) flagshipView = view;
     }
     this.stateView.flagship = flagshipView;
 
     this.stateView.debris.length = 0;
     for (let i = 0; i < this.debris.length; i += 1) {
       const chunk = this.debris[i];
-      if (chunk !== undefined) {
-        this.stateView.debris.push(chunk.getView());
-      }
+      if (chunk !== undefined) this.stateView.debris.push(chunk.getView());
     }
 
     this.stateView.obstacles.length = 0;
     for (let i = 0; i < this.obstacles.length; i += 1) {
       const obs = this.obstacles[i];
-      if (obs !== undefined) {
-        this.stateView.obstacles.push(obs.view);
-      }
+      if (obs !== undefined) this.stateView.obstacles.push(obs.view);
     }
 
     this.projectileManager.fillViews(this.stateView.projectiles, this.stateView.impactBursts);
@@ -151,18 +148,43 @@ export class World {
   private findShipById(shipId: number): { readonly index: number; readonly ship: Ship } | null {
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
-      if (ship !== undefined && ship.id === shipId) {
-        return { index: i, ship };
-      }
+      if (ship !== undefined && ship.id === shipId) return { index: i, ship };
     }
     return null;
   }
 
-  private getFlagship(): Ship | null {
-    if (this.flagshipId === null) {
-      return null;
-    }
-    return this.findShipById(this.flagshipId)?.ship ?? null;
+  getFlagship(): Ship | null {
+    return this.flagshipId === null ? null : (this.findShipById(this.flagshipId)?.ship ?? null);
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (!paused) this.pendingStepOnce = false;
+  }
+
+  requestStepOnce(): void {
+    if (this.paused) this.pendingStepOnce = true;
+  }
+
+  resetWorld(seed?: number): void {
+    const nextSeed = seed ?? this.prng.getSeed();
+    this.ships.length = 0;
+    this.debris.length = 0;
+    this.obstacles.length = 0;
+    this.colliderToSlot.clear();
+    this.projectileManager.clear();
+    this.flagshipId = null;
+    this.nextEntityId = 1;
+
+    this.rapierWorld.free();
+    this.rapierWorld = this.createRapierWorld();
+    this.prng = new SeededPrng(nextSeed);
+    this.tick = 0;
+    this.simTimeS = 0;
+    this.paused = false;
+    this.pendingStepOnce = false;
+
+    if (this.sandbox) this.flagshipId = populateSandboxArena(this);
   }
 
   enqueueCommand(command: SimCommand): void {
@@ -174,96 +196,18 @@ export class World {
     this.assertNotDisposed();
     for (let i = 0; i < this.commandQueue.length; i += 1) {
       const cmd = this.commandQueue[i];
-      if (cmd === undefined) continue;
-      this.applyCommand(cmd);
+      if (cmd !== undefined) executeWorldCommand(this, cmd);
     }
     this.commandQueue.length = 0;
     this.syncStateView();
   }
 
-  private applyCommand(cmd: SimCommand): void {
-    switch (cmd.type) {
-      case 'set_paused': {
-        this.paused = cmd.paused;
-        if (!cmd.paused) this.pendingStepOnce = false;
-        break;
-      }
-      case 'step_once': {
-        if (this.paused) this.pendingStepOnce = true;
-        break;
-      }
-      case 'reset_world': {
-        this.resetInternal(cmd.seed ?? this.prng.getSeed());
-        break;
-      }
-      case 'set_helm': {
-        const flagship = this.getFlagship();
-        if (flagship !== null) {
-          flagship.throttleInput = cmd.throttle;
-          flagship.turnInput = cmd.turn;
-        }
-        break;
-      }
-      case 'set_aim': {
-        const flagship = this.getFlagship();
-        if (flagship !== null) {
-          flagship.aimWorldX_M = cmd.worldX_M;
-          flagship.aimWorldY_M = cmd.worldY_M;
-        }
-        break;
-      }
-      case 'set_firing': {
-        const flagship = this.getFlagship();
-        if (flagship !== null) {
-          flagship.fireInput = cmd.firing;
-        }
-        break;
-      }
-      case 'destroy_block_at_point': {
-        this.destroyBlockAtPoint(cmd.worldX_M, cmd.worldY_M);
-        break;
-      }
-      case 'repair_ship': {
-        this.getFlagship()?.repairAll();
-        break;
-      }
-      case 'respawn_targets': {
-        respawnSandboxTargets(this);
-        break;
-      }
-    }
-  }
-
-  private resetInternal(seed: number): void {
-    this.ships.length = 0;
-    this.debris.length = 0;
-    this.obstacles.length = 0;
-    this.colliderToSlot.clear();
-    this.projectileManager.clear();
-    this.flagshipId = null;
-    this.nextEntityId = 1;
-
-    this.rapierWorld.free();
-    this.rapierWorld = this.createRapierWorld();
-    this.prng = new SeededPrng(seed);
-    this.tick = 0;
-    this.simTimeS = 0;
-    this.paused = false;
-    this.pendingStepOnce = false;
-
-    if (this.sandbox) {
-      this.flagshipId = populateSandboxArena(this);
-    }
-  }
-
-  private destroyBlockAtPoint(worldX_M: number, worldY_M: number): boolean {
+  destroyBlockAtPoint(worldX_M: number, worldY_M: number): boolean {
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
       if (ship === undefined) continue;
       const slotIndex = ship.findAliveSlotAtWorldPoint(worldX_M, worldY_M);
-      if (slotIndex >= 0) {
-        return this.destroyShipSlot(ship.id, slotIndex);
-      }
+      if (slotIndex >= 0) return this.destroyShipSlot(ship.id, slotIndex);
     }
     return false;
   }
@@ -274,6 +218,8 @@ export class World {
     y_M = 0,
     rotationRad = 0,
     faction: FactionId = 'player',
+    aiControlled = false,
+    orbitSign: 1 | -1 = 1,
   ): Ship {
     this.assertNotDisposed();
     const id = this.allocId();
@@ -284,7 +230,7 @@ export class World {
       this.rapierWorld,
       {
         onAttach: (handle, shipId, slotIndex) => {
-          this.colliderToSlot.set(handle, { shipId, slotIndex });
+          this.colliderToSlot.set(handle, { shipId, faction, slotIndex });
         },
         onDetach: (handle) => {
           this.colliderToSlot.delete(handle);
@@ -294,11 +240,11 @@ export class World {
       y_M,
       rotationRad,
       faction,
+      aiControlled,
+      orbitSign,
     );
     this.ships.push(ship);
-    if (this.flagshipId === null && faction === 'player') {
-      this.flagshipId = ship.id;
-    }
+    if (this.flagshipId === null && faction === 'player') this.flagshipId = ship.id;
     this.syncStateView();
     return ship;
   }
@@ -309,9 +255,7 @@ export class World {
     if (found === null) return false;
     found.ship.dispose();
     this.ships.splice(found.index, 1);
-    if (this.flagshipId === shipId) {
-      this.flagshipId = null;
-    }
+    if (this.flagshipId === shipId) this.flagshipId = null;
     this.syncStateView();
     return true;
   }
@@ -330,11 +274,13 @@ export class World {
   spawnObstacle(x_M: number, y_M: number, radius_M: number): ReadonlyObstacleView {
     this.assertNotDisposed();
     const id = this.allocId();
-    const bodyDesc = this.rapier.RigidBodyDesc.fixed().setTranslation(x_M, y_M);
-    const body = this.rapierWorld.createRigidBody(bodyDesc);
-    const colDesc = this.rapier.ColliderDesc.ball(radius_M).setFriction(0.1).setRestitution(0.25);
-    this.rapierWorld.createCollider(colDesc, body);
-
+    const body = this.rapierWorld.createRigidBody(
+      this.rapier.RigidBodyDesc.fixed().setTranslation(x_M, y_M),
+    );
+    this.rapierWorld.createCollider(
+      this.rapier.ColliderDesc.ball(radius_M).setFriction(0.1).setRestitution(0.25),
+      body,
+    );
     const view: ReadonlyObstacleView = { id, x_M, y_M, radius_M };
     this.obstacles.push({ view, body });
     this.syncStateView();
@@ -344,11 +290,7 @@ export class World {
   damageShipSlot = (shipId: number, slotIndex: number, damage: number): boolean => {
     const found = this.findShipById(shipId);
     if (found === null) return false;
-    const destroyed = found.ship.applySlotDamage(slotIndex, damage);
-    if (destroyed) {
-      return this.destroyShipSlot(shipId, slotIndex);
-    }
-    return false;
+    return found.ship.applySlotDamage(slotIndex, damage) ? this.destroyShipSlot(shipId, slotIndex) : false;
   };
 
   destroyShipSlot(shipId: number, slotIndex: number): boolean {
@@ -363,22 +305,15 @@ export class World {
       this.rapierWorld,
       this.allocId,
     );
-
     for (let i = 0; i < result.spawnedDebris.length; i += 1) {
       const chunk = result.spawnedDebris[i];
-      if (chunk !== undefined) {
-        this.debris.push(chunk);
-      }
+      if (chunk !== undefined) this.debris.push(chunk);
     }
-
     if (result.coreDestroyed) {
       found.ship.dispose();
       this.ships.splice(found.index, 1);
-      if (this.flagshipId === shipId) {
-        this.flagshipId = null;
-      }
+      if (this.flagshipId === shipId) this.flagshipId = null;
     }
-
     this.syncStateView();
     return true;
   }
@@ -388,10 +323,10 @@ export class World {
 
   advanceTick(): boolean {
     this.drainCommands();
-    if (this.paused && !this.pendingStepOnce) {
-      return false;
-    }
+    if (this.paused && !this.pendingStepOnce) return false;
     this.pendingStepOnce = false;
+
+    stepFleetAi(this.ships, this.stateView.obstacles);
 
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
@@ -406,8 +341,7 @@ export class World {
     }
 
     for (let i = 0; i < this.debris.length; i += 1) {
-      const chunk = this.debris[i];
-      if (chunk !== undefined) chunk.applyDrag();
+      this.debris[i]?.applyDrag();
     }
 
     this.rapierWorld.step();
@@ -422,12 +356,12 @@ export class World {
       this.lookupSlotByCollider,
       this.damageShipSlot,
       this.allocId,
+      this.friendlyFire,
     );
 
     for (let i = 0; i < this.ships.length; i += 1) {
       this.ships[i]?.stepRegrowth(FIXED_DT);
     }
-
     for (let i = this.debris.length - 1; i >= 0; i -= 1) {
       const chunk = this.debris[i];
       if (chunk !== undefined && chunk.stepAge(FIXED_DT)) {
@@ -465,9 +399,7 @@ export class World {
   }
 
   getState(): ReadonlyWorldState {
-    if (!this.disposed) {
-      this.syncStateView();
-    }
+    if (!this.disposed) this.syncStateView();
     return this.stateView;
   }
 
