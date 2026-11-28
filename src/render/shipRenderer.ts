@@ -73,9 +73,7 @@ export class ShipRenderer {
 
     for (let i = 0; i < obstacles.length; i += 1) {
       const obs = obstacles[i];
-      if (obs === undefined) {
-        continue;
-      }
+      if (obs === undefined) continue;
       const pts: number[] = [];
       const sides = 8;
       for (let s = 0; s < sides; s += 1) {
@@ -98,9 +96,7 @@ export class ShipRenderer {
 
     for (let i = 0; i < debris.length; i += 1) {
       const chunk = debris[i];
-      if (chunk === undefined) {
-        continue;
-      }
+      if (chunk === undefined) continue;
       activeIds.add(chunk.id);
       let g = this.debrisGraphics.get(chunk.id);
       if (g === undefined) {
@@ -144,9 +140,7 @@ export class ShipRenderer {
 
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
-      if (ship === undefined) {
-        continue;
-      }
+      if (ship === undefined) continue;
       activeIds.add(ship.id);
       let entry = this.shipVisuals.get(ship.id);
       if (entry === undefined) {
@@ -177,13 +171,15 @@ export class ShipRenderer {
 
   private drawShipHull(g: Graphics, ship: ReadonlyShipView, halfM: number): void {
     g.clear();
+    const enemyBorderTint = ship.faction === 'enemy';
     for (let i = 0; i < ship.slots.length; i += 1) {
       const slot = ship.slots[i];
-      if (slot === undefined) {
-        continue;
-      }
+      if (slot === undefined) continue;
       if (slot.alive) {
-        const strokeColor = slot.justRegrewS > 0 ? 0x67e8f9 : slot.def.strokeColor;
+        const baseStroke = enemyBorderTint && slot.def.category === 'core'
+          ? 0xf87171
+          : slot.def.strokeColor;
+        const strokeColor = slot.justRegrewS > 0 ? 0x67e8f9 : baseStroke;
         const strokeWidth = slot.justRegrewS > 0 ? 0.16 : 0.1;
         drawBlockGeometry(
           g,
@@ -195,6 +191,11 @@ export class ShipRenderer {
           0.95,
           strokeColor,
           strokeWidth,
+          {
+            hpRatio: slot.hp / slot.def.maxHp,
+            turretAngleRad: slot.turretAngleRad,
+            faction: ship.faction,
+          },
         );
       } else if (this.debugEnabled) {
         drawGhostBlock(g, slot.def, slot.rotation, slot.localX_M, slot.localY_M, halfM);
@@ -239,9 +240,7 @@ export class ShipRenderer {
 
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
-      if (ship === undefined) {
-        continue;
-      }
+      if (ship === undefined) continue;
 
       g.moveTo(ship.x_M, ship.y_M);
       g.lineTo(ship.worldComX_M, ship.worldComY_M);

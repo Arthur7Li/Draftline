@@ -1,6 +1,13 @@
 import type { Graphics } from 'pixi.js';
 import { getWedgeVertices } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
+import type { FactionId } from '../sim/shipTypes';
+
+export interface BlockDrawOptions {
+  readonly hpRatio?: number;
+  readonly turretAngleRad?: number;
+  readonly faction?: FactionId;
+}
 
 export function drawBlockGeometry(
   g: Graphics,
@@ -12,6 +19,7 @@ export function drawBlockGeometry(
   fillAlpha: number,
   strokeColor: number,
   strokeWidthM: number,
+  opts?: BlockDrawOptions,
 ): void {
   const inset = halfM - 0.04;
   if (def.shape === 'wedge') {
@@ -26,8 +34,9 @@ export function drawBlockGeometry(
 
   if (def.category === 'core') {
     const d = inset * 0.48;
+    const coreColor = opts?.faction === 'enemy' ? 0xf87171 : 0x38bdf8;
     g.poly([cx, cy - d, cx + d, cy, cx, cy + d, cx - d, cy]);
-    g.fill({ color: 0x38bdf8, alpha: 0.9 });
+    g.fill({ color: coreColor, alpha: 0.92 });
   } else if (def.category === 'armor') {
     const a = inset * 0.55;
     g.moveTo(cx - a, cy - a);
@@ -40,6 +49,32 @@ export function drawBlockGeometry(
     g.rect(cx - r, cy - r, r * 2, r * 2);
     g.fill({ color: 0x0ea5e9, alpha: 0.35 });
     g.stroke({ width: 0.07, color: 0x22d3ee, alpha: 0.85 });
+  } else if (def.category === 'turret' && def.weapon !== undefined) {
+    const turretAngle = opts?.turretAngleRad ?? rotation * (Math.PI * 0.5);
+    const cos = Math.cos(turretAngle);
+    const sin = Math.sin(turretAngle);
+    const ringR = inset * 0.52;
+    g.circle(cx, cy, ringR);
+    g.fill({ color: 0x0f172a, alpha: 0.85 });
+    g.stroke({ width: 0.08, color: def.weapon.color, alpha: 0.9 });
+
+    const barrelLen = def.weapon.barrelLength_M;
+    const barrelWidth = def.weapon.splashRadius_M > 0 ? 0.28 : 0.16;
+    g.moveTo(cx + cos * 0.15, cy + sin * 0.15);
+    g.lineTo(cx + cos * barrelLen, cy + sin * barrelLen);
+    g.stroke({ width: barrelWidth, color: def.weapon.color, alpha: 0.98 });
+  }
+
+  const hpRatio = opts?.hpRatio ?? 1;
+  if (hpRatio > 0 && hpRatio < 0.999) {
+    const dmgAlpha = (1 - hpRatio) * 0.55;
+    const c = inset * 0.65;
+    g.rect(cx - inset, cy - inset, inset * 2, inset * 2);
+    g.fill({ color: 0x020617, alpha: dmgAlpha });
+    g.moveTo(cx - c, cy - c * 0.4);
+    g.lineTo(cx - c * 0.1, cy + c * 0.15);
+    g.lineTo(cx + c * 0.8, cy - c * 0.6);
+    g.stroke({ width: 0.08, color: 0xf87171, alpha: 0.4 + (1 - hpRatio) * 0.5 });
   }
 }
 

@@ -2,6 +2,7 @@ import './styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { InputController } from './input/controller';
+import { CombatRenderer } from './render/combatRenderer';
 import { ShipRenderer } from './render/shipRenderer';
 import { Viewport } from './render/viewport';
 import { FIXED_DT, MAX_FRAME_DELTA_S } from './sim/constants';
@@ -22,12 +23,18 @@ async function bootstrap(): Promise<void> {
   const world = new World({ sandbox: true });
   const viewport = await Viewport.create(viewportContainer);
   const shipRenderer = new ShipRenderer(viewport.worldLayer);
-  const inputController = new InputController(world, viewport, shipRenderer);
+  const combatRenderer = new CombatRenderer(viewport.worldLayer);
+  const inputController = new InputController(world, viewport, shipRenderer, combatRenderer);
 
   const hudRoot = createRoot(hudContainer);
   hudRoot.render(
     <StrictMode>
-      <Hud world={world} viewport={viewport} shipRenderer={shipRenderer} />
+      <Hud
+        world={world}
+        viewport={viewport}
+        shipRenderer={shipRenderer}
+        combatRenderer={combatRenderer}
+      />
     </StrictMode>,
   );
 
@@ -40,6 +47,12 @@ async function bootstrap(): Promise<void> {
     lastTimeMs = nowMs;
     accumulatorS += frameDeltaS;
 
+    const current = world.getState();
+    if (current.flagship !== null) {
+      viewport.updateFollowTarget(current.flagship.x_M, current.flagship.y_M);
+    }
+    inputController.syncFrameAim();
+
     while (accumulatorS >= FIXED_DT) {
       world.advanceTick();
       accumulatorS -= FIXED_DT;
@@ -50,6 +63,7 @@ async function bootstrap(): Promise<void> {
       viewport.updateFollowTarget(state.flagship.x_M, state.flagship.y_M);
     }
     shipRenderer.render(state);
+    combatRenderer.render(state);
     viewport.render(state);
     rafId = window.requestAnimationFrame(frame);
   };
@@ -60,6 +74,7 @@ async function bootstrap(): Promise<void> {
     window.cancelAnimationFrame(rafId);
     inputController.destroy();
     hudRoot.unmount();
+    combatRenderer.destroy();
     shipRenderer.destroy();
     viewport.destroy();
     world.dispose();

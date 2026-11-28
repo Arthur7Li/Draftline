@@ -3,9 +3,12 @@ export type SimCommand =
   | { readonly type: 'step_once' }
   | { readonly type: 'reset_world'; readonly seed?: number }
   | { readonly type: 'set_helm'; readonly throttle: number; readonly turn: number }
+  | { readonly type: 'set_aim'; readonly worldX_M: number; readonly worldY_M: number }
+  | { readonly type: 'set_firing'; readonly firing: boolean }
   | {
       readonly type: 'destroy_block_at_point';
       readonly worldX_M: number;
       readonly worldY_M: number;
     }
-  | { readonly type: 'repair_ship' };
+  | { readonly type: 'repair_ship' }
+  | { readonly type: 'respawn_targets' };

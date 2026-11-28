@@ -4,6 +4,8 @@ import type { BlockDef, BlockRotation } from '../schemas/block';
 import type { HelmThrusterSlot } from './helm';
 import type { HydroSlot } from './hydrodynamics';
 
+export type FactionId = 'player' | 'enemy';
+
 export interface ReadonlyShipSlotView {
   readonly index: number;
   readonly gx: number;
@@ -16,11 +18,14 @@ export interface ReadonlyShipSlotView {
   readonly hp: number;
   readonly thrustRatio: number;
   readonly gimbalRad: number;
+  readonly turretAngleRad: number;
+  readonly weaponCooldownS: number;
   readonly justRegrewS: number;
 }
 
 export interface ReadonlyShipView {
   readonly id: number;
+  readonly faction: FactionId;
   readonly blueprintId: string;
   readonly name: string;
   readonly x_M: number;
@@ -36,6 +41,8 @@ export interface ReadonlyShipView {
   readonly localComY_M: number;
   readonly worldComX_M: number;
   readonly worldComY_M: number;
+  readonly aimWorldX_M: number;
+  readonly aimWorldY_M: number;
   readonly aliveCount: number;
   readonly totalCount: number;
   readonly regrowCooldownS: number;
@@ -45,6 +52,7 @@ export interface ReadonlyShipView {
 
 export interface MutableShipView {
   id: number;
+  faction: FactionId;
   blueprintId: string;
   name: string;
   x_M: number;
@@ -60,6 +68,8 @@ export interface MutableShipView {
   localComY_M: number;
   worldComX_M: number;
   worldComY_M: number;
+  aimWorldX_M: number;
+  aimWorldY_M: number;
   aliveCount: number;
   totalCount: number;
   regrowCooldownS: number;
@@ -76,6 +86,8 @@ export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
   alive: boolean;
   hp: number;
   collider: RAPIER.Collider | null;
+  turretAngleRad: number;
+  weaponCooldownS: number;
   justRegrewS: number;
 }
 

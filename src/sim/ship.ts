@@ -8,17 +8,18 @@ import {
 } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
-import { CELL_SIZE_M, REGROW_COOLDOWN_S, REGROW_STEP_S } from './constants';
+import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
+import { repairAllShipSlots, stepShipRegrowth, type RegrowthTimers } from './regrowth';
 import {
-  areSlotsStructurallyConnected,
   type ColliderRegistryCallbacks,
+  type FactionId,
   type MutableShipView,
   packGridCoord,
   type ReadonlyShipView,
   type ShipSlot,
 } from './shipTypes';
 
-export type { ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTypes';
+export type { FactionId, ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTypes';
 
 /**
  * Compound rigid-body ship anchored permanently at its (0, 0) Command Core.
@@ -26,6 +27,7 @@ export type { ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTyp
  */
 export class Ship {
   readonly id: number;
+  readonly faction: FactionId;
   readonly blueprint: ShipBlueprint;
   readonly body: RAPIER.RigidBody;
   readonly slots: ShipSlot[];
@@ -34,14 +36,16 @@ export class Ship {
   private readonly rapierWorld: RAPIER.World;
   private readonly registry: ColliderRegistryCallbacks;
   private readonly coordToSlot = new Map<number, number>();
+  private readonly regrowth: RegrowthTimers = { cooldownS: 0, stepTimerS: 0 };
 
   private aliveCount = 0;
-  private regrowCooldownS = 0;
-  private regrowTimerS = 0;
   private disposed = false;
 
   throttleInput = 0;
   turnInput = 0;
+  aimWorldX_M = 100;
+  aimWorldY_M = 0;
+  fireInput = false;
 
   private readonly view: MutableShipView;
 
@@ -54,8 +58,10 @@ export class Ship {
     x_M = 0,
     y_M = 0,
     rotationRad = 0,
+    faction: FactionId = 'player',
   ) {
     this.id = id;
+    this.faction = faction;
     this.blueprint = blueprint;
     this.rapier = rapier;
     this.rapierWorld = rapierWorld;
@@ -87,6 +93,8 @@ export class Ship {
         collider: null,
         thrustRatio: 0,
         gimbalRad: 0,
+        turretAngleRad: block.rotation * (Math.PI * 0.5),
+        weaponCooldownS: 0,
         justRegrewS: 0,
       };
       this.coordToSlot.set(packGridCoord(block.gx, block.gy), index);
@@ -107,8 +115,12 @@ export class Ship {
     }
     this.body.recomputeMassPropertiesFromColliders();
 
+    this.aimWorldX_M = x_M + Math.cos(rotationRad) * 100;
+    this.aimWorldY_M = y_M + Math.sin(rotationRad) * 100;
+
     this.view = {
       id: this.id,
+      faction: this.faction,
       blueprintId: blueprint.id,
       name: blueprint.name,
       x_M,
@@ -124,6 +136,8 @@ export class Ship {
       localComY_M: 0,
       worldComX_M: x_M,
       worldComY_M: y_M,
+      aimWorldX_M: this.aimWorldX_M,
+      aimWorldY_M: this.aimWorldY_M,
       aliveCount: this.aliveCount,
       totalCount: this.slots.length,
       regrowCooldownS: 0,
@@ -152,6 +166,10 @@ export class Ship {
     }
   }
 
+  getAliveCount(): number {
+    return this.aliveCount;
+  }
+
   attachSlotCollider(slotIndex: number): void {
     const slot = this.slots[slotIndex];
     if (slot === undefined || slot.alive) {
@@ -168,6 +186,8 @@ export class Ship {
     slot.collider = collider;
     slot.alive = true;
     slot.hp = slot.def.maxHp;
+    slot.weaponCooldownS = 0;
+    slot.turretAngleRad = slot.rotation * (Math.PI * 0.5);
     this.aliveCount += 1;
     this.registry.onAttach(collider.handle, this.id, slotIndex);
   }
@@ -178,8 +198,7 @@ export class Ship {
       return;
     }
     if (slot.collider !== null) {
-      const handle = slot.collider.handle;
-      this.registry.onDetach(handle);
+      this.registry.onDetach(slot.collider.handle);
       this.rapierWorld.removeCollider(slot.collider, false);
       slot.collider = null;
     }
@@ -187,6 +206,7 @@ export class Ship {
     slot.hp = 0;
     slot.thrustRatio = 0;
     slot.gimbalRad = 0;
+    slot.weaponCooldownS = 0;
     slot.justRegrewS = 0;
     this.aliveCount -= 1;
   }
@@ -198,8 +218,22 @@ export class Ship {
   }
 
   triggerDamageCooldown(): void {
-    this.regrowCooldownS = REGROW_COOLDOWN_S;
-    this.regrowTimerS = 0;
+    this.regrowth.cooldownS = REGROW_COOLDOWN_S;
+    this.regrowth.stepTimerS = 0;
+  }
+
+  /** Applies HP damage to a live slot; returns true if the block reached 0 HP. */
+  applySlotDamage(slotIndex: number, damage: number): boolean {
+    if (this.disposed || damage <= 0) {
+      return false;
+    }
+    const slot = this.slots[slotIndex];
+    if (slot === undefined || !slot.alive) {
+      return false;
+    }
+    slot.hp = Math.max(0, slot.hp - damage);
+    this.triggerDamageCooldown();
+    return slot.hp <= 0;
   }
 
   /** Analytical hit-test in O(1); works cleanly at Tick 0 and while paused. */
@@ -247,95 +281,12 @@ export class Ship {
   }
 
   stepRegrowth(dt: number): boolean {
-    for (let i = 0; i < this.slots.length; i += 1) {
-      const slot = this.slots[i];
-      if (slot !== undefined && slot.justRegrewS > 0) {
-        slot.justRegrewS = Math.max(0, slot.justRegrewS - dt);
-      }
-    }
-
-    if (this.aliveCount >= this.slots.length) {
-      this.regrowCooldownS = 0;
-      this.regrowTimerS = 0;
-      return false;
-    }
-
-    if (this.regrowCooldownS > 0) {
-      this.regrowCooldownS = Math.max(0, this.regrowCooldownS - dt);
-      if (this.regrowCooldownS > 0) {
-        return false;
-      }
-    }
-
-    let regrewAny = false;
-    this.regrowTimerS += dt;
-    while (this.regrowTimerS >= REGROW_STEP_S && this.aliveCount < this.slots.length) {
-      this.regrowTimerS -= REGROW_STEP_S;
-      const nextIndex = this.findNextRegrowSlot();
-      if (nextIndex < 0) {
-        break;
-      }
-      this.attachSlotCollider(nextIndex);
-      const regrown = this.slots[nextIndex];
-      if (regrown !== undefined) {
-        regrown.justRegrewS = 0.35;
-      }
-      regrewAny = true;
-    }
-
-    if (regrewAny) {
-      this.recomputeMassProperties();
-    }
-    return regrewAny;
-  }
-
-  private findNextRegrowSlot(): number {
-    let bestIndex = -1;
-    let bestDist = Infinity;
-
-    for (let i = 0; i < this.slots.length; i += 1) {
-      const candidate = this.slots[i];
-      if (candidate === undefined || candidate.alive || candidate.distFromCore >= bestDist) {
-        continue;
-      }
-      for (let dir = 0; dir < 4; dir += 1) {
-        const nIdx = candidate.neighbors[dir];
-        if (nIdx === undefined || nIdx < 0) {
-          continue;
-        }
-        const neighbor = this.slots[nIdx];
-        if (
-          neighbor !== undefined &&
-          neighbor.alive &&
-          areSlotsStructurallyConnected(candidate, dir, neighbor)
-        ) {
-          bestIndex = i;
-          bestDist = candidate.distFromCore;
-          break;
-        }
-      }
-    }
-
-    return bestIndex;
+    return stepShipRegrowth(this, this.regrowth, dt);
   }
 
   repairAll(): void {
-    if (this.disposed) {
-      return;
-    }
-    let changed = false;
-    for (let i = 0; i < this.slots.length; i += 1) {
-      const slot = this.slots[i];
-      if (slot !== undefined && !slot.alive) {
-        this.attachSlotCollider(i);
-        slot.justRegrewS = 0.35;
-        changed = true;
-      }
-    }
-    this.regrowCooldownS = 0;
-    this.regrowTimerS = 0;
-    if (changed) {
-      this.recomputeMassProperties();
+    if (!this.disposed) {
+      repairAllShipSlots(this, this.regrowth);
     }
   }
 
@@ -358,10 +309,12 @@ export class Ship {
     this.view.localComY_M = localCom.y;
     this.view.worldComX_M = worldCom.x;
     this.view.worldComY_M = worldCom.y;
+    this.view.aimWorldX_M = this.aimWorldX_M;
+    this.view.aimWorldY_M = this.aimWorldY_M;
     this.view.aliveCount = this.aliveCount;
-    this.view.regrowCooldownS = this.regrowCooldownS;
+    this.view.regrowCooldownS = this.regrowth.cooldownS;
     this.view.isReconstructing =
-      this.aliveCount < this.slots.length && this.regrowCooldownS <= 0;
+      this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
 
     return this.view;
   }

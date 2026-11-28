@@ -15,11 +15,12 @@ const DEFAULT_PPM = 16;
 const MIN_PPM = 2;
 const MAX_PPM = 80;
 const ZOOM_STEP_FACTOR = 1.12;
-const CLICK_DRAG_THRESHOLD_PX = 5;
+const PAN_THRESHOLD_PX = 3;
 
 /**
- * PixiJS v8 viewport rendering world-space meter reference lines, origin axes,
- * and a meter-scaled worldLayer container for game entities.
+ * PixiJS v8 viewport rendering meter grid, origin axes, and meter-scaled worldLayer.
+ * Defaults to Follow Ship camera; Right/Middle-drag pans in Free Camera mode;
+ * Left-click fires weapons (Alt+Left-click triggers instant debug block destruction).
  */
 export class Viewport {
   private readonly app: Application;
@@ -35,14 +36,20 @@ export class Viewport {
   private dirty = true;
   private destroyed = false;
 
-  private dragging = false;
-  private movedDuringDrag = false;
-  private activePointerId: number | null = null;
-  private downPointerX = 0;
-  private downPointerY = 0;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
-  private onWorldClick: ((worldX_M: number, worldY_M: number) => void) | null = null;
+  private panning = false;
+  private panPointerId: number | null = null;
+  private panStartX = 0;
+  private panStartY = 0;
+  private lastPanX = 0;
+  private lastPanY = 0;
+
+  private firePointerId: number | null = null;
+  private cursorScreenX = 0;
+  private cursorScreenY = 0;
+  private hasCursor = false;
+
+  private onPrimaryFireChange: ((firing: boolean) => void) | null = null;
+  private onDebugBreakClick: ((worldX_M: number, worldY_M: number) => void) | null = null;
 
   private readonly cameraView = {
     centerX_M: 0,
@@ -84,8 +91,12 @@ export class Viewport {
     return new Viewport(app, container);
   }
 
-  setWorldClickHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void {
-    this.onWorldClick = handler;
+  setPrimaryFireHandler(handler: ((firing: boolean) => void) | null): void {
+    this.onPrimaryFireChange = handler;
+  }
+
+  setDebugBreakHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void {
+    this.onDebugBreakClick = handler;
   }
 
   isFollowEnabled(): boolean {
@@ -97,8 +108,13 @@ export class Viewport {
     this.syncCameraView();
   }
 
+  toggleFollow(): boolean {
+    this.setFollowEnabled(!this.followEnabled);
+    return this.followEnabled;
+  }
+
   updateFollowTarget(worldX_M: number, worldY_M: number): void {
-    if (!this.followEnabled || this.dragging) {
+    if (!this.followEnabled || this.panning) {
       return;
     }
     if (
@@ -111,6 +127,16 @@ export class Viewport {
     }
   }
 
+  getCursorWorldPosition(): { readonly worldX_M: number; readonly worldY_M: number } | null {
+    if (!this.hasCursor) {
+      return null;
+    }
+    return {
+      worldX_M: this.screenToWorldX(this.cursorScreenX),
+      worldY_M: this.screenToWorldY(this.cursorScreenY),
+    };
+  }
+
   private bindInputListeners(): void {
     const canvas = this.app.canvas;
     canvas.addEventListener('pointerdown', this.onPointerDown);
@@ -118,6 +144,7 @@ export class Viewport {
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', this.onContextMenu);
   }
 
   private unbindInputListeners(): void {
@@ -127,41 +154,67 @@ export class Viewport {
     canvas.removeEventListener('pointerup', this.onPointerUp);
     canvas.removeEventListener('pointercancel', this.onPointerUp);
     canvas.removeEventListener('wheel', this.onWheel);
+    canvas.removeEventListener('contextmenu', this.onContextMenu);
+  }
+
+  private readonly onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+  };
+
+  private updateCursorFromEvent(event: PointerEvent): void {
+    const rect = this.app.canvas.getBoundingClientRect();
+    this.cursorScreenX = event.clientX - rect.left;
+    this.cursorScreenY = event.clientY - rect.top;
+    this.hasCursor = true;
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0) {
+    this.updateCursorFromEvent(event);
+
+    if (event.button === 2 || event.button === 1) {
+      this.panning = true;
+      this.panPointerId = event.pointerId;
+      this.panStartX = event.clientX;
+      this.panStartY = event.clientY;
+      this.lastPanX = event.clientX;
+      this.lastPanY = event.clientY;
+      this.app.canvas.setPointerCapture(event.pointerId);
       return;
     }
-    this.dragging = true;
-    this.movedDuringDrag = false;
-    this.activePointerId = event.pointerId;
-    this.downPointerX = event.clientX;
-    this.downPointerY = event.clientY;
-    this.lastPointerX = event.clientX;
-    this.lastPointerY = event.clientY;
-    this.app.canvas.setPointerCapture(event.pointerId);
+
+    if (event.button === 0) {
+      if (event.altKey) {
+        if (this.onDebugBreakClick !== null) {
+          this.onDebugBreakClick(
+            this.screenToWorldX(this.cursorScreenX),
+            this.screenToWorldY(this.cursorScreenY),
+          );
+        }
+        return;
+      }
+      this.firePointerId = event.pointerId;
+      this.app.canvas.setPointerCapture(event.pointerId);
+      this.onPrimaryFireChange?.(true);
+    }
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    if (!this.dragging || event.pointerId !== this.activePointerId) {
+    this.updateCursorFromEvent(event);
+
+    if (!this.panning || event.pointerId !== this.panPointerId) {
       return;
     }
-    const travel = Math.hypot(
-      event.clientX - this.downPointerX,
-      event.clientY - this.downPointerY,
-    );
-    if (!this.movedDuringDrag && travel >= CLICK_DRAG_THRESHOLD_PX) {
-      this.movedDuringDrag = true;
+    const travel = Math.hypot(event.clientX - this.panStartX, event.clientY - this.panStartY);
+    if (travel >= PAN_THRESHOLD_PX) {
       this.followEnabled = false;
     }
 
-    const dxPx = event.clientX - this.lastPointerX;
-    const dyPx = event.clientY - this.lastPointerY;
-    this.lastPointerX = event.clientX;
-    this.lastPointerY = event.clientY;
+    const dxPx = event.clientX - this.lastPanX;
+    const dyPx = event.clientY - this.lastPanY;
+    this.lastPanX = event.clientX;
+    this.lastPanY = event.clientY;
 
-    if (this.movedDuringDrag) {
+    if (!this.followEnabled) {
       this.centerX_M -= dxPx / this.pixelsPerMeter;
       this.centerY_M -= dyPx / this.pixelsPerMeter;
       this.dirty = true;
@@ -169,21 +222,20 @@ export class Viewport {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (event.pointerId !== this.activePointerId) {
-      return;
-    }
-    const wasClick = !this.movedDuringDrag && event.type === 'pointerup';
-    this.dragging = false;
-    this.activePointerId = null;
-    if (this.app.canvas.hasPointerCapture(event.pointerId)) {
-      this.app.canvas.releasePointerCapture(event.pointerId);
+    if (event.pointerId === this.panPointerId) {
+      this.panning = false;
+      this.panPointerId = null;
+      if (this.app.canvas.hasPointerCapture(event.pointerId)) {
+        this.app.canvas.releasePointerCapture(event.pointerId);
+      }
     }
 
-    if (wasClick && this.onWorldClick !== null) {
-      const rect = this.app.canvas.getBoundingClientRect();
-      const wx = this.screenToWorldX(event.clientX - rect.left);
-      const wy = this.screenToWorldY(event.clientY - rect.top);
-      this.onWorldClick(wx, wy);
+    if (event.pointerId === this.firePointerId) {
+      this.firePointerId = null;
+      if (this.app.canvas.hasPointerCapture(event.pointerId)) {
+        this.app.canvas.releasePointerCapture(event.pointerId);
+      }
+      this.onPrimaryFireChange?.(false);
     }
   };
 
@@ -195,6 +247,9 @@ export class Viewport {
     const rect = this.app.canvas.getBoundingClientRect();
     const cursorX = event.clientX - rect.left;
     const cursorY = event.clientY - rect.top;
+    this.cursorScreenX = cursorX;
+    this.cursorScreenY = cursorY;
+    this.hasCursor = true;
 
     const worldBeforeX = this.screenToWorldX(cursorX);
     const worldBeforeY = this.screenToWorldY(cursorY);

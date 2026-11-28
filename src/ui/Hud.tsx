@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { CombatRenderer } from '../render/combatRenderer';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
-import type { ReadonlyShipView } from '../sim/ship';
+import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState, World } from '../sim/world';
 
 interface HudProps {
   readonly world: World;
   readonly viewport: Viewport;
   readonly shipRenderer: ShipRenderer;
+  readonly combatRenderer: CombatRenderer;
 }
 
 interface HudShipSummary {
@@ -26,11 +28,12 @@ interface HudShipSummary {
 interface HudSnapshot {
   readonly tick: number;
   readonly simTimeS: number;
-  readonly seed: number;
   readonly paused: boolean;
   readonly bodyCount: number;
   readonly colliderCount: number;
   readonly debrisCount: number;
+  readonly enemyCount: number;
+  readonly projectileCount: number;
   readonly pixelsPerMeter: number;
   readonly followEnabled: boolean;
   readonly debugEnabled: boolean;
@@ -62,14 +65,21 @@ function captureSnapshot(
 ): HudSnapshot {
   const w: ReadonlyWorldState = world.getState();
   const c: ReadonlyCameraView = viewport.getCameraView();
+  let enemyCount = 0;
+  for (let i = 0; i < w.ships.length; i += 1) {
+    if (w.ships[i]?.faction === 'enemy') {
+      enemyCount += 1;
+    }
+  }
   return {
     tick: w.tick,
     simTimeS: w.simTimeS,
-    seed: w.seed,
     paused: w.paused,
     bodyCount: w.bodyCount,
     colliderCount: w.colliderCount,
     debrisCount: w.debris.length,
+    enemyCount,
+    projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter,
     followEnabled: c.followEnabled,
     debugEnabled: shipRenderer.isDebugEnabled(),
@@ -78,16 +88,12 @@ function captureSnapshot(
 }
 
 function formatRepairLabel(ship: HudShipSummary): string {
-  if (ship.aliveCount >= ship.totalCount) {
-    return 'INTACT';
-  }
-  if (ship.isReconstructing) {
-    return 'RECONSTRUCTING';
-  }
+  if (ship.aliveCount >= ship.totalCount) return 'INTACT';
+  if (ship.isReconstructing) return 'RECONSTRUCTING';
   return `COOLDOWN ${ship.regrowCooldownS.toFixed(1)}s`;
 }
 
-export function Hud({ world, viewport, shipRenderer }: HudProps) {
+export function Hud({ world, viewport, shipRenderer, combatRenderer }: HudProps) {
   const [snap, setSnap] = useState<HudSnapshot>(() =>
     captureSnapshot(world, viewport, shipRenderer),
   );
@@ -119,7 +125,7 @@ export function Hud({ world, viewport, shipRenderer }: HudProps) {
   const handleReset = () => {
     world.enqueueCommand({ type: 'reset_world' });
     world.drainCommands();
-    viewport.setFollowEnabled(true);
+    viewport.resetCamera();
     refresh();
   };
 
@@ -129,13 +135,20 @@ export function Hud({ world, viewport, shipRenderer }: HudProps) {
     refresh();
   };
 
-  const handleToggleFollow = () => {
-    viewport.setFollowEnabled(!snap.followEnabled);
+  const handleRespawnTargets = () => {
+    world.enqueueCommand({ type: 'respawn_targets' });
+    world.drainCommands();
+    refresh();
+  };
+
+  const handleToggleCameraMode = () => {
+    viewport.toggleFollow();
     refresh();
   };
 
   const handleToggleDebug = () => {
-    shipRenderer.toggleDebug();
+    const next = shipRenderer.toggleDebug();
+    combatRenderer.setDebugEnabled(next);
     refresh();
   };
 
@@ -144,7 +157,7 @@ export function Hud({ world, viewport, shipRenderer }: HudProps) {
       <section className="pointer-events-auto w-80 rounded-lg border border-slate-700/70 bg-slate-950/85 px-4 py-3 shadow-xl backdrop-blur-sm">
         <header className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
           <span className="font-mono text-xs font-semibold tracking-wider text-sky-300">
-            DRAFTLINE // M1
+            DRAFTLINE // M2
           </span>
           <span
             className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
@@ -163,9 +176,9 @@ export function Hud({ world, viewport, shipRenderer }: HudProps) {
             {snap.tick} ({snap.simTimeS.toFixed(1)} s)
           </dd>
 
-          <dt className="text-slate-400">Bodies / Colliders</dt>
+          <dt className="text-slate-400">Targets / Shells</dt>
           <dd className="text-right tabular-nums text-slate-100">
-            {snap.bodyCount} / {snap.colliderCount}
+            {snap.enemyCount} / {snap.projectileCount}
           </dd>
 
           <dt className="text-slate-400">Scale / Debris</dt>
@@ -236,17 +249,21 @@ export function Hud({ world, viewport, shipRenderer }: HudProps) {
           </button>
           <button
             type="button"
-            onClick={handleReset}
-            className="cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+            onClick={handleRespawnTargets}
+            className="cursor-pointer rounded border border-orange-700/70 bg-orange-950/60 px-2.5 py-1.5 font-medium text-orange-200 hover:bg-orange-900/70"
           >
-            Reset
+            Respawn Targets
           </button>
           <button
             type="button"
-            onClick={handleToggleFollow}
-            className="cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+            onClick={handleToggleCameraMode}
+            className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${
+              snap.followEnabled
+                ? 'border-emerald-600/70 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/70'
+                : 'border-slate-600 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+            }`}
           >
-            Follow: {snap.followEnabled ? 'ON' : 'OFF'}
+            Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}
           </button>
           <button
             type="button"
@@ -255,10 +272,17 @@ export function Hud({ world, viewport, shipRenderer }: HudProps) {
           >
             Debug (F1): {snap.debugEnabled ? 'ON' : 'OFF'}
           </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="col-span-2 cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+          >
+            Reset World
+          </button>
         </div>
 
         <footer className="mt-2.5 border-t border-slate-800 pt-2 font-mono text-[10px] text-slate-400 text-center">
-          WASD: Helm • Click Block: Break • Drag: Pan • F1: Debug
+          WASD: Helm • LMB/Space: Fire • RMB: Pan • Alt+LMB: Break
         </footer>
       </section>
     </div>

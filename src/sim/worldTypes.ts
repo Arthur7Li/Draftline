@@ -1,4 +1,5 @@
 import type { ReadonlyDebrisView } from './debris';
+import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 import type { ReadonlyShipView } from './shipTypes';
 
 export interface WorldOptions {
@@ -29,6 +30,8 @@ export interface ReadonlyWorldState {
   readonly ships: readonly ReadonlyShipView[];
   readonly debris: readonly ReadonlyDebrisView[];
   readonly obstacles: readonly ReadonlyObstacleView[];
+  readonly projectiles: readonly ReadonlyProjectileView[];
+  readonly impactBursts: readonly ReadonlyImpactBurstView[];
 }
 
 export interface MutableWorldState {
@@ -42,4 +45,6 @@ export interface MutableWorldState {
   ships: ReadonlyShipView[];
   debris: ReadonlyDebrisView[];
   obstacles: ReadonlyObstacleView[];
+  projectiles: ReadonlyProjectileView[];
+  impactBursts: ReadonlyImpactBurstView[];
 }
