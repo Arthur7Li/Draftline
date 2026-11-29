@@ -49,6 +49,9 @@ export class Ship {
   aimWorldY_M = 0;
   fireGroupsMask = 0;
   aiControlled: boolean;
+  isElite = false;
+  patrolX_M: number | null = null;
+  patrolY_M: number | null = null;
   aiState: AiState;
   aiTargetId: number | null = null;
   aiOrbitSign: 1 | -1;
@@ -137,7 +140,7 @@ export class Ship {
       x_M, y_M, rotationRad, vx_MS: 0, vy_MS: 0, speed_MS: 0, angvelRadS: 0,
       massT: 0, inertiaTM2: 0, localComX_M: 0, localComY_M: 0, worldComX_M: x_M, worldComY_M: y_M,
       aimWorldX_M: this.aimWorldX_M, aimWorldY_M: this.aimWorldY_M, fireGroupsMask: this.fireGroupsMask,
-      aiControlled: this.aiControlled, aiState: this.aiState, aiTargetId: this.aiTargetId,
+      aiControlled: this.aiControlled, isElite: this.isElite, aiState: this.aiState, aiTargetId: this.aiTargetId,
       aliveCount: this.aliveCount, totalCount: this.slots.length, regrowCooldownS: 0,
       isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
     };
@@ -271,6 +274,7 @@ export class Ship {
     this.view.aimWorldY_M = this.aimWorldY_M;
     this.view.fireGroupsMask = this.fireGroupsMask;
     this.view.aiControlled = this.aiControlled;
+    this.view.isElite = this.isElite;
     this.view.aiState = this.aiState;
     this.view.aiTargetId = this.aiTargetId;
     this.view.aliveCount = this.aliveCount;

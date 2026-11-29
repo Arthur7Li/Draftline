@@ -1,4 +1,5 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
+import type { DifficultyMode, GameMode } from '../schemas/campaign';
 import { ARENA_WALL_THICKNESS_M } from './constants';
 import type { DebrisChunk } from './debris';
 import type { ProjectileManager } from './projectiles';
@@ -8,6 +9,7 @@ import type {
   MutableWorldState,
   ReadonlyArenaBounds,
   ReadonlyObstacleView,
+  ReadonlyPortView,
 } from './worldTypes';
 
 interface InternalObstacle {
@@ -16,21 +18,32 @@ interface InternalObstacle {
 }
 
 /**
- * Manages static rock obstacles, optional hard Arena perimeter walls,
+ * Manages static rock obstacles, Naval Ports, Arena/Theater perimeter walls,
  * and zero-allocation World state view synchronization.
  */
 export class ArenaTerrain {
   private readonly obstacles: InternalObstacle[] = [];
   private readonly obstacleColliderHandles = new Set<number>();
+  private readonly ports: ReadonlyPortView[] = [];
   private arenaBounds: ReadonlyArenaBounds | null = null;
   private perimeterBody: RAPIER.RigidBody | null = null;
+  private terrainRevision = 1;
 
   getBounds(): ReadonlyArenaBounds | null {
     return this.arenaBounds;
   }
 
+  getTerrainRevision(): number {
+    return this.terrainRevision;
+  }
+
   readonly isObstacleCollider = (colliderHandle: number): boolean =>
     this.obstacleColliderHandles.has(colliderHandle);
+
+  addPort(port: ReadonlyPortView): void {
+    this.ports.push(port);
+    this.terrainRevision += 1;
+  }
 
   spawnObstacle(
     id: number,
@@ -50,6 +63,7 @@ export class ArenaTerrain {
     this.obstacleColliderHandles.add(collider.handle);
     const view: ReadonlyObstacleView = { id, x_M, y_M, radius_M };
     this.obstacles.push({ view, body });
+    this.terrainRevision += 1;
     return view;
   }
 
@@ -91,6 +105,7 @@ export class ArenaTerrain {
 
     this.perimeterBody = body;
     this.arenaBounds = { halfWidth_M: hw, halfHeight_M: hh, wallThickness_M: t };
+    this.terrainRevision += 1;
     return this.arenaBounds;
   }
 
@@ -102,27 +117,49 @@ export class ArenaTerrain {
     }
   }
 
+  fillPortViews(out: ReadonlyPortView[]): void {
+    out.length = 0;
+    for (let i = 0; i < this.ports.length; i += 1) {
+      const port = this.ports[i];
+      if (port !== undefined) out.push(port);
+    }
+  }
+
   clear(): void {
     this.obstacles.length = 0;
     this.obstacleColliderHandles.clear();
+    this.ports.length = 0;
     this.arenaBounds = null;
     this.perimeterBody = null;
+    this.terrainRevision += 1;
   }
 }
 
-export function createInitialWorldState(seed: number): MutableWorldState {
+export function createInitialWorldState(
+  seed: number,
+  mode: GameMode,
+  difficulty: DifficultyMode,
+  friendlyFire: boolean,
+): MutableWorldState {
   return {
     tick: 0,
     simTimeS: 0,
     seed,
+    mode,
+    difficulty,
+    friendlyFire,
+    terrainRevision: 1,
     paused: false,
     bodyCount: 0,
     colliderCount: 0,
     arenaBounds: null,
     flagship: null,
+    dockedPortName: null,
     ships: [],
     debris: [],
     obstacles: [],
+    ports: [],
+    fleetBlips: [],
     projectiles: [],
     impactBursts: [],
   };
@@ -136,6 +173,7 @@ export function syncWorldStateView(
   paused: boolean,
   rapierWorld: RAPIER.World,
   flagshipId: number | null,
+  dockedPortName: string | null,
   ships: readonly Ship[],
   debris: readonly DebrisChunk[],
   arena: ArenaTerrain,
@@ -144,10 +182,12 @@ export function syncWorldStateView(
   stateView.tick = tick;
   stateView.simTimeS = simTimeS;
   stateView.seed = seed;
+  stateView.terrainRevision = arena.getTerrainRevision();
   stateView.paused = paused;
   stateView.bodyCount = rapierWorld.bodies.len();
   stateView.colliderCount = rapierWorld.colliders.len();
   stateView.arenaBounds = arena.getBounds();
+  stateView.dockedPortName = dockedPortName;
 
   stateView.ships.length = 0;
   let flagshipView: ReadonlyShipView | null = null;
@@ -167,5 +207,6 @@ export function syncWorldStateView(
   }
 
   arena.fillObstacleViews(stateView.obstacles);
+  arena.fillPortViews(stateView.ports);
   projectiles.fillViews(stateView.projectiles, stateView.impactBursts);
 }

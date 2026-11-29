@@ -7,7 +7,8 @@ Modular 2D **"Naval *Reassembly*"** warship physics and fleet skirmish game buil
 - **Fracture & Live Reconstruction:** Severed hull sections detach via BFS into drifting `DebrisChunk` bodies while surviving hulls regrow missing blocks outward (deferring cells blocked by rocks, walls, or ships).
 - **Interactive Naval Drydock (`B`):** *Reassembly*-inspired category-tabbed editor (`Tab` categories, `1–7` blocks, `Q/E` rotate) with live Port/Starboard symmetry (`M`), Smart Wedge Auto-Fairing (`F`), live Block Spec Inspector, `CoM`/`CoT`/top-speed/BFS diagnostics (`V`), `Ctrl+Z/Y` undo/redo, `Shift+Drag` box fill, `Ctrl+Drag` + `C/X/V` stamps, `localStorage` Hangar, JSON import/export, and 1-click Arena hot-swap & self-duel spawning.
 - **3-Faction Modern Naval Architecture (`M4a.5`):** Expanded **Faction 1 (Western / NATO)** arsenal (`17` playable blocks + `Aegis CIC Core` including Phalanx CIWS, 32MJ Railgun, `360°` homing Harpoon VLS, Mk 32 Torpedoes, LM2500 turbines, Azimuth bow thrusters, and composite stealth hulls) alongside showcase NATO warships (*Visby*, *Zumwalt*, *Aegis DDG-1*), with drop-in registry support for Faction 2 (Soviet/Russian) and Faction 3 (East Asia) in Campaign Mode (`M4c+`).
-- **Turrets, Swept Projectiles & 4-State Fleet AI:** `360°` rotating turrets, swept Rapier raycast projectiles with HE splash craters, bounded `360 m × 260 m` Skirmish Arena walls, and zero-allocation `Approach` / `Orbit` / `Kite` / `Regroup` fleet AI.
+- **Mode Hub, Campaign World Generator & Active Bubble (`M4b + M4c Part 1`):** Switch cleanly between **Campaign Mode** and **Arena Mode**. Configure World Size (`1.6–4.2 km`), Seed, Islands, Naval Ports, Elite Roaming Fleets ("Agents"), Starter Gunboat, and `Casual (Normal)` vs `Hardcore (Realistic • Friendly Fire ON)` with a live Tactical Chart preview, `M` Full World Chart, Radar Minimap, `2×` Allied Port Repair Aura, Allied Re-Possession (`Tab`), and Home Port respawn.
+- **Turrets, Swept Projectiles & 4-State Fleet AI:** `360°` rotating turrets, swept Rapier raycast projectiles with HE splash craters, Arena & procedural Campaign worlds, and zero-allocation `Approach` / `Orbit` / `Kite` / `Regroup` / `Patrol` fleet AI.
 - **Headless Determinism:** `src/sim/` has zero DOM/Pixi/React imports and uses a seeded PRNG (`SeededPrng`), enforced by running Vitest in `environment: 'node'`.
 
 ## Quickstart
@@ -29,6 +30,8 @@ npm run dev
 | `R` | Fire All manual weapon groups (`1 + 2 + 3`) (`AUTO` fires PD & auto turrets automatically) |
 | `Scroll Wheel` | Zoom viewport (`px/m`) |
 | `C` | Toggle camera `Follow` / `Free` |
+| `M` | *(Campaign)* Toggle Full Tactical World Chart |
+| `Tab` | *(Fleet)* Switch Flagship command to nearest surviving Ally |
 | `G` | Toggle flagship pilot (`Manual` / `AI`) |
 | `B` | Open Ship Drydock / Launch updated Flagship |
 | `K` | *(Drydock)* Toggle Weapon Group Binding Mode (click turret or press `1–4`) |

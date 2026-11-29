@@ -2,9 +2,9 @@ import { Container, Graphics } from 'pixi.js';
 import { CELL_SIZE_M } from '../sim/constants';
 import type { ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyShipView } from '../sim/shipTypes';
-import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyWorldState } from '../sim/worldTypes';
+import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState } from '../sim/worldTypes';
+import { drawTerrainAndPorts } from './terrainRenderer';
 import {
-  drawArenaPerimeter,
   drawArrow,
   drawBlockGeometry,
   drawGhostBlock,
@@ -38,9 +38,7 @@ export class ShipRenderer {
 
   private readonly shipVisuals = new Map<number, ShipVisualEntry>();
   private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
-  private drawnObstacleCount = -1;
-  private drawnArenaWidth = -1;
-  private drawnArenaHeight = -1;
+  private drawnTerrainRevision = -1;
   private debugEnabled = true;
 
   constructor(worldLayer: Container) {
@@ -67,8 +65,24 @@ export class ShipRenderer {
     return this.debugEnabled;
   }
 
+  resetCaches(): void {
+    this.drawnTerrainRevision = -1;
+    this.terrainGraphics.clear();
+    for (const entry of this.shipVisuals.values()) {
+      this.shipLayer.removeChild(entry.container);
+      entry.container.destroy({ children: true });
+    }
+    this.shipVisuals.clear();
+    for (const entry of this.debrisVisuals.values()) {
+      this.debrisLayer.removeChild(entry.graphics);
+      entry.graphics.destroy();
+    }
+    this.debrisVisuals.clear();
+    this.debugGraphics.clear();
+  }
+
   render(state: ReadonlyWorldState): void {
-    this.syncTerrain(state.obstacles, state.arenaBounds);
+    this.syncTerrain(state.terrainRevision, state.obstacles, state.arenaBounds, state.ports);
     this.syncDebris(state.debris);
     this.syncShips(state.ships);
     if (this.debugEnabled) {
@@ -79,42 +93,14 @@ export class ShipRenderer {
   }
 
   private syncTerrain(
+    terrainRevision: number,
     obstacles: readonly ReadonlyObstacleView[],
     arenaBounds: ReadonlyArenaBounds | null,
+    ports: readonly ReadonlyPortView[],
   ): void {
-    const aw = arenaBounds?.halfWidth_M ?? -1;
-    const ah = arenaBounds?.halfHeight_M ?? -1;
-    if (
-      this.drawnObstacleCount === obstacles.length &&
-      this.drawnArenaWidth === aw &&
-      this.drawnArenaHeight === ah
-    ) {
-      return;
-    }
-    this.drawnObstacleCount = obstacles.length;
-    this.drawnArenaWidth = aw;
-    this.drawnArenaHeight = ah;
-
-    const g = this.terrainGraphics;
-    g.clear();
-    if (arenaBounds !== null) {
-      drawArenaPerimeter(g, arenaBounds);
-    }
-
-    for (let i = 0; i < obstacles.length; i += 1) {
-      const obs = obstacles[i];
-      if (obs === undefined) continue;
-      const pts: number[] = [];
-      const sides = 8;
-      for (let s = 0; s < sides; s += 1) {
-        const a = (s / sides) * Math.PI * 2;
-        const wobble = s % 2 === 0 ? 1.0 : 0.88;
-        pts.push(obs.x_M + Math.cos(a) * obs.radius_M * wobble, obs.y_M + Math.sin(a) * obs.radius_M * wobble);
-      }
-      g.poly(pts);
-      g.fill({ color: 0x1e293b, alpha: 0.95 });
-      g.stroke({ width: 0.2, color: 0x475569, alpha: 0.95 });
-    }
+    if (this.drawnTerrainRevision === terrainRevision) return;
+    this.drawnTerrainRevision = terrainRevision;
+    drawTerrainAndPorts(this.terrainGraphics, obstacles, arenaBounds, ports);
   }
 
   private syncDebris(debris: readonly ReadonlyDebrisView[]): void {
@@ -263,6 +249,10 @@ export class ShipRenderer {
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
       if (ship === undefined) continue;
+      if (ship.isElite) {
+        g.circle(ship.x_M, ship.y_M, 14);
+        g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.65 });
+      }
       g.moveTo(ship.x_M, ship.y_M);
       g.lineTo(ship.worldComX_M, ship.worldComY_M);
       g.stroke({ width: 0.08, color: 0xfacc15, alpha: 0.75 });

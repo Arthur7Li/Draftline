@@ -12,15 +12,13 @@ export interface ReadonlyCameraView {
 }
 
 const DEFAULT_PPM = 10;
-const MIN_PPM = 2;
+const MIN_PPM = 1.5;
 const MAX_PPM = 80;
 const ZOOM_STEP_FACTOR = 1.12;
 const PAN_THRESHOLD_PX = 3;
 const EDGE_MARGIN_PX = 32;
 const EDGE_PAN_SPEED_PX_S = 680;
 const EDGE_DWELL_S = 0.1;
-const MAX_PAN_X_M = 320;
-const MAX_PAN_Y_M = 260;
 
 /** PixiJS v8 viewport: meter grid, origin axes, Follow/Free camera, edge pan & pointer routing. */
 export class Viewport {
@@ -31,6 +29,8 @@ export class Viewport {
   private readonly resizeObserver: ResizeObserver;
   private centerX_M = 0;
   private centerY_M = 0;
+  private maxPanX_M = 320;
+  private maxPanY_M = 260;
   private pixelsPerMeter = DEFAULT_PPM;
   private followEnabled = true;
   private mode: 'skirmish' | 'drydock' = 'skirmish';
@@ -80,14 +80,10 @@ export class Viewport {
 
   static async create(container: HTMLElement): Promise<Viewport> {
     const app = new Application();
-    await app.init({
-      resizeTo: container, antialias: true, autoStart: false,
-      backgroundColor: 0x07111a, autoDensity: true, resolution: window.devicePixelRatio || 1,
-    });
+    await app.init({ resizeTo: container, antialias: true, autoStart: false, backgroundColor: 0x07111a, autoDensity: true, resolution: window.devicePixelRatio || 1 });
     container.appendChild(app.canvas);
     return new Viewport(app, container);
   }
-
   setPrimaryFireHandler(handler: ((firing: boolean) => void) | null): void { this.onPrimaryFireChange = handler; }
   setSecondaryFireHandler(handler: ((firing: boolean) => void) | null): void { this.onSecondaryFireChange = handler; }
   setDebugBreakHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void { this.onDebugBreakClick = handler; }
@@ -190,8 +186,8 @@ export class Viewport {
       this.followEnabled = false;
     }
     const stepM = (EDGE_PAN_SPEED_PX_S * dt) / this.pixelsPerMeter;
-    this.centerX_M = Math.max(-MAX_PAN_X_M, Math.min(MAX_PAN_X_M, this.centerX_M + vx * stepM));
-    this.centerY_M = Math.max(-MAX_PAN_Y_M, Math.min(MAX_PAN_Y_M, this.centerY_M + vy * stepM));
+    this.centerX_M = Math.max(-this.maxPanX_M, Math.min(this.maxPanX_M, this.centerX_M + vx * stepM));
+    this.centerY_M = Math.max(-this.maxPanY_M, Math.min(this.maxPanY_M, this.centerY_M + vy * stepM));
     this.dirty = true;
   }
 
@@ -273,8 +269,12 @@ export class Viewport {
     this.worldLayer.scale.set(this.pixelsPerMeter, this.pixelsPerMeter);
     this.worldLayer.position.set(this.app.screen.width * 0.5 - this.centerX_M * this.pixelsPerMeter, this.app.screen.height * 0.5 - this.centerY_M * this.pixelsPerMeter);
   }
-  render(_worldState: ReadonlyWorldState): void {
+  render(worldState: ReadonlyWorldState): void {
     if (this.destroyed) return;
+    if (worldState.arenaBounds !== null) {
+      this.maxPanX_M = worldState.arenaBounds.halfWidth_M + 140;
+      this.maxPanY_M = worldState.arenaBounds.halfHeight_M + 140;
+    }
     if (this.dirty) {
       drawReferenceGrid(this.gridGraphics, {
         widthPx: this.app.screen.width, heightPx: this.app.screen.height, pixelsPerMeter: this.pixelsPerMeter,

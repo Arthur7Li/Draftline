@@ -1,5 +1,5 @@
 import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
-import { ShipBlueprintSchema } from '../schemas/blueprint';
+import { ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
 import type { SimCommand } from './commands';
 import type { SeededPrng } from './prng';
 import { respawnSandboxTargets, spawnSkirmishWave, type SandboxHost } from './sandbox';
@@ -14,6 +14,10 @@ export interface WorldCommandHost extends SandboxHost {
   removeShip(shipId: number): boolean;
   getPrng(): SeededPrng;
   destroyBlockAtPoint(worldX_M: number, worldY_M: number): boolean;
+  onPlayerBlueprintChanged(bp: ShipBlueprint): void;
+  takeCommandOfAlliedShip(): boolean;
+  respawnFlagship(blueprint?: ShipBlueprint): Ship | null;
+  instantDockRepair(): boolean;
 }
 
 export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): void {
@@ -76,6 +80,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'replace_flagship': {
       const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      host.onPlayerBlueprintChanged(bp);
       const prev = host.getFlagship();
       const x = prev !== null ? prev.body.translation().x : -95;
       const y = prev !== null ? prev.body.translation().y : 0;
@@ -94,6 +99,18 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       const y = prng.nextRange(-75, 75);
       const rot = isPlayer ? prng.nextRange(-0.2, 0.2) : Math.PI + prng.nextRange(-0.2, 0.2);
       host.spawnShip(bp, x, y, rot, cmd.faction, true, prng.next() < 0.5 ? 1 : -1);
+      break;
+    }
+    case 'take_command_allied': {
+      host.takeCommandOfAlliedShip();
+      break;
+    }
+    case 'respawn_flagship': {
+      host.respawnFlagship(cmd.blueprint !== undefined ? ShipBlueprintSchema.parse(cmd.blueprint) : undefined);
+      break;
+    }
+    case 'instant_dock_repair': {
+      host.instantDockRepair();
       break;
     }
   }

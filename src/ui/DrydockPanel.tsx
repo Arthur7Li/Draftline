@@ -14,6 +14,7 @@ import { deleteFromHangar, loadSavedHangar, saveBlueprintToHangar, saveWorkingDr
 interface DrydockPanelProps {
   readonly editor: BlueprintEditor;
   readonly controller: EditorController;
+  readonly isArenaMode: boolean;
   readonly onLaunchFlagship: (bp: ShipBlueprint) => void;
   readonly onSpawnShip: (bp: ShipBlueprint, faction: FactionId) => void;
   readonly onCancelDrydock: () => void;
@@ -34,7 +35,7 @@ function formatBlockChipTag(def: BlockDef): string {
 }
 
 export function DrydockPanel({
-  editor, controller, onLaunchFlagship, onSpawnShip, onCancelDrydock, onResetView,
+  editor, controller, isArenaMode, onLaunchFlagship, onSpawnShip, onCancelDrydock, onResetView,
 }: DrydockPanelProps) {
   const [, setRev] = useState(() => editor.revision);
   const [hangar, setHangar] = useState<ShipBlueprint[]>(() => loadSavedHangar());
@@ -126,8 +127,12 @@ export function DrydockPanel({
           <button type="button" disabled={!editor.canUndo()} onClick={() => editor.undo()} className="cursor-pointer rounded border border-slate-700 bg-slate-800/90 px-2 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40">Undo</button>
           <button type="button" disabled={!editor.canRedo()} onClick={() => editor.redo()} className="cursor-pointer rounded border border-slate-700 bg-slate-800/90 px-2 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40">Redo</button>
           <button type="button" onClick={onResetView} className="cursor-pointer rounded border border-slate-700 bg-slate-800/90 px-2 py-1 text-slate-300 hover:bg-slate-700">Center (0)</button>
-          <button type="button" onClick={() => triggerSpawn('player')} className="cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2.5 py-1 text-sky-200 hover:bg-sky-900/70">+ Spawn Ally</button>
-          <button type="button" onClick={() => triggerSpawn('enemy')} className="cursor-pointer rounded border border-orange-700/70 bg-orange-950/60 px-2.5 py-1 text-orange-200 hover:bg-orange-900/70">+ Spawn Enemy</button>
+          {isArenaMode && (
+            <>
+              <button type="button" onClick={() => triggerSpawn('player')} className="cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2.5 py-1 text-sky-200 hover:bg-sky-900/70">+ Spawn Ally</button>
+              <button type="button" onClick={() => triggerSpawn('enemy')} className="cursor-pointer rounded border border-orange-700/70 bg-orange-950/60 px-2.5 py-1 text-orange-200 hover:bg-orange-900/70">+ Spawn Enemy</button>
+            </>
+          )}
           <button type="button" onClick={onCancelDrydock} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Resume (Esc)</button>
           <button type="button" disabled={!canLaunch} onClick={() => onLaunchFlagship(editor.buildLaunchBlueprint())} className="cursor-pointer rounded bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Launch Flagship (B)</button>
         </div>

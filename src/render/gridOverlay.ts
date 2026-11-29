@@ -57,7 +57,12 @@ export function drawReferenceGrid(g: Graphics, view: GridViewportTransform): voi
   }
 
   strokeGridLines(g, view, MAJOR_GRID_SIZE_M, minX_M, maxX_M, minY_M, maxY_M);
-  g.stroke({ width: 1, color: 0x1d3f5e, alpha: 0.85 });
+  g.stroke({ width: 1, color: 0x1d3f5e, alpha: view.pixelsPerMeter < 6 ? 0.35 : 0.85 });
+
+  if (view.pixelsPerMeter < 6) {
+    strokeGridLines(g, view, MAJOR_GRID_SIZE_M * 5, minX_M, maxX_M, minY_M, maxY_M);
+    g.stroke({ width: 1, color: 0x224b70, alpha: 0.78 });
+  }
 
   const ox = view.worldToScreenX(0);
   const oy = view.worldToScreenY(0);

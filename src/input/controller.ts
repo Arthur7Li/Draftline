@@ -7,10 +7,10 @@ import type { World } from '../sim/world';
 /**
  * Binds keyboard helm (WASD / Arrows), mouse aim & multi-group weapon firing
  * (LMB: Grp 1, RMB: Grp 2, Space: Grp 3, 1-3 direct, R: Fire All),
- * autopilot toggle (G), camera mode switch (C), Drydock (B), F1 debug, and Alt+Click break.
+ * autopilot (G), camera follow (C), Drydock (B), Chart (M), Take Command (Tab), F1 debug, and Alt+Click break.
  */
 export class InputController {
-  private readonly world: World;
+  private world: World | null;
   private readonly viewport: Viewport;
   private readonly shipRenderer: ShipRenderer;
   private readonly combatRenderer: CombatRenderer;
@@ -23,21 +23,27 @@ export class InputController {
   private lastGroupsMaskSent = 0;
   private lastAimX = Number.NaN;
   private lastAimY = Number.NaN;
-  private enabled = true;
+  private enabled = false;
   private readonly onOpenDrydock?: () => void;
+  private readonly onToggleChart?: () => void;
+  private readonly onTakeCommand?: () => void;
 
   constructor(
-    world: World,
+    world: World | null,
     viewport: Viewport,
     shipRenderer: ShipRenderer,
     combatRenderer: CombatRenderer,
     onOpenDrydock?: () => void,
+    onToggleChart?: () => void,
+    onTakeCommand?: () => void,
   ) {
     this.world = world;
     this.viewport = viewport;
     this.shipRenderer = shipRenderer;
     this.combatRenderer = combatRenderer;
     this.onOpenDrydock = onOpenDrydock;
+    this.onToggleChart = onToggleChart;
+    this.onTakeCommand = onTakeCommand;
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -45,6 +51,18 @@ export class InputController {
     this.viewport.setPrimaryFireHandler(this.onPrimaryFireChange);
     this.viewport.setSecondaryFireHandler(this.onSecondaryFireChange);
     this.viewport.setDebugBreakHandler(this.onDebugBreakClick);
+  }
+
+  setWorld(world: World | null): void {
+    this.onBlur();
+    this.world = world;
+    this.lastAimX = Number.NaN;
+    this.lastAimY = Number.NaN;
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) this.onBlur();
   }
 
   private readonly onPrimaryFireChange = (firing: boolean): void => {
@@ -58,29 +76,29 @@ export class InputController {
   };
 
   private readonly onDebugBreakClick = (worldX_M: number, worldY_M: number): void => {
-    this.world.enqueueCommand({
-      type: 'destroy_block_at_point',
-      worldX_M,
-      worldY_M,
-    });
-    if (this.world.getState().paused) {
-      this.world.drainCommands();
-    }
+    if (this.world === null) return;
+    this.world.enqueueCommand({ type: 'destroy_block_at_point', worldX_M, worldY_M });
+    if (this.world.getState().paused) this.world.drainCommands();
   };
 
-  setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-    if (!enabled) this.onBlur();
-  }
-
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (!this.enabled) return;
+    if (!this.enabled || this.world === null) return;
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (event.code === 'KeyB' && !event.repeat) {
       event.preventDefault();
       event.stopImmediatePropagation();
       this.onOpenDrydock?.();
+      return;
+    }
+    if (event.code === 'KeyM' && !event.repeat) {
+      event.preventDefault();
+      this.onToggleChart?.();
+      return;
+    }
+    if (event.code === 'Tab' && !event.repeat) {
+      event.preventDefault();
+      this.onTakeCommand?.();
       return;
     }
     if (event.code === 'F1') {
@@ -98,9 +116,7 @@ export class InputController {
       this.world.enqueueCommand({ type: 'set_flagship_ai', enabled: !currentlyAi });
       return;
     }
-    if (event.code === 'Space') {
-      event.preventDefault();
-    }
+    if (event.code === 'Space') event.preventDefault();
     this.heldKeys.add(event.code);
     this.syncHelm();
     this.syncFiring();
@@ -121,6 +137,7 @@ export class InputController {
   };
 
   private syncHelm(): void {
+    if (this.world === null) return;
     const up = this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp');
     const down = this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown');
     const right = this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight');
@@ -137,6 +154,7 @@ export class InputController {
   }
 
   private syncFiring(): void {
+    if (this.world === null) return;
     const fireAll = this.heldKeys.has('KeyR');
     const g1 = this.lmbFiring || this.heldKeys.has('Digit1') || fireAll ? 1 : 0;
     const g2 = this.rmbFiring || this.heldKeys.has('Digit2') || fireAll ? 2 : 0;
@@ -150,24 +168,16 @@ export class InputController {
 
   /** Updates turret world aim from cursor position when flagship is under manual control. */
   syncFrameAim(): void {
-    if (!this.enabled || this.world.getState().flagship?.aiControlled === true) {
-      return;
-    }
+    if (!this.enabled || this.world === null || this.world.getState().flagship?.aiControlled === true) return;
     const cursor = this.viewport.getCursorWorldPosition();
-    if (cursor === null) {
-      return;
-    }
+    if (cursor === null) return;
     if (
       Number.isNaN(this.lastAimX) ||
       Math.hypot(cursor.worldX_M - this.lastAimX, cursor.worldY_M - this.lastAimY) > 0.02
     ) {
       this.lastAimX = cursor.worldX_M;
       this.lastAimY = cursor.worldY_M;
-      this.world.enqueueCommand({
-        type: 'set_aim',
-        worldX_M: cursor.worldX_M,
-        worldY_M: cursor.worldY_M,
-      });
+      this.world.enqueueCommand({ type: 'set_aim', worldX_M: cursor.worldX_M, worldY_M: cursor.worldY_M });
     }
   }
 

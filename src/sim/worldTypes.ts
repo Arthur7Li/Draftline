@@ -1,3 +1,4 @@
+import type { CampaignConfig, DifficultyMode, GameMode, PortFactionId } from '../schemas/campaign';
 import type { ReadonlyDebrisView } from './debris';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 import type { FactionId, ReadonlyShipView } from './shipTypes';
@@ -5,8 +6,34 @@ import type { FactionId, ReadonlyShipView } from './shipTypes';
 export interface WorldOptions {
   readonly seed?: number;
   readonly sandbox?: boolean;
-  /** Default false (same-faction pass-through). Set true for M4+ Hardcore/Realistic Mode. */
+  readonly mode?: GameMode;
+  readonly difficulty?: DifficultyMode;
+  /** Default false (same-faction pass-through). Set true for Hardcore/Realistic Mode. */
   readonly friendlyFire?: boolean;
+  readonly campaign?: CampaignConfig;
+}
+
+export interface ReadonlyPortView {
+  readonly id: string;
+  readonly name: string;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly radius_M: number;
+  readonly faction: PortFactionId;
+  readonly tier: 1 | 2 | 3;
+  readonly isHomePort: boolean;
+}
+
+export interface ReadonlyFleetBlipView {
+  readonly id: string;
+  readonly name: string;
+  readonly faction: 'player' | 'enemy';
+  readonly isElite: boolean;
+  readonly tier: 1 | 2 | 3;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly active: boolean;
+  readonly shipCount: number;
 }
 
 export interface ReadonlyObstacleView {
@@ -32,14 +59,21 @@ export interface ReadonlyWorldState {
   readonly tick: number;
   readonly simTimeS: number;
   readonly seed: number;
+  readonly mode: GameMode;
+  readonly difficulty: DifficultyMode;
+  readonly friendlyFire: boolean;
+  readonly terrainRevision: number;
   readonly paused: boolean;
   readonly bodyCount: number;
   readonly colliderCount: number;
   readonly arenaBounds: ReadonlyArenaBounds | null;
   readonly flagship: ReadonlyShipView | null;
+  readonly dockedPortName: string | null;
   readonly ships: readonly ReadonlyShipView[];
   readonly debris: readonly ReadonlyDebrisView[];
   readonly obstacles: readonly ReadonlyObstacleView[];
+  readonly ports: readonly ReadonlyPortView[];
+  readonly fleetBlips: readonly ReadonlyFleetBlipView[];
   readonly projectiles: readonly ReadonlyProjectileView[];
   readonly impactBursts: readonly ReadonlyImpactBurstView[];
 }
@@ -48,14 +82,21 @@ export interface MutableWorldState {
   tick: number;
   simTimeS: number;
   seed: number;
+  mode: GameMode;
+  difficulty: DifficultyMode;
+  friendlyFire: boolean;
+  terrainRevision: number;
   paused: boolean;
   bodyCount: number;
   colliderCount: number;
   arenaBounds: ReadonlyArenaBounds | null;
   flagship: ReadonlyShipView | null;
+  dockedPortName: string | null;
   ships: ReadonlyShipView[];
   debris: ReadonlyDebrisView[];
   obstacles: ReadonlyObstacleView[];
+  ports: ReadonlyPortView[];
+  fleetBlips: ReadonlyFleetBlipView[];
   projectiles: ReadonlyProjectileView[];
   impactBursts: ReadonlyImpactBurstView[];
 }

@@ -34,13 +34,20 @@ export function isSegmentBlockedByObstacle(
   const aby = by - ay;
   const abLenSq = abx * abx + aby * aby;
   if (abLenSq < 1e-6) return false;
+  const minX = Math.min(ax, bx);
+  const maxX = Math.max(ax, bx);
+  const minY = Math.min(ay, by);
+  const maxY = Math.max(ay, by);
   for (let i = 0; i < obstacles.length; i += 1) {
     const obs = obstacles[i];
     if (obs === undefined) continue;
+    const r = obs.radius_M + marginM;
+    if (obs.x_M + r < minX || obs.x_M - r > maxX || obs.y_M + r < minY || obs.y_M - r > maxY) {
+      continue;
+    }
     const t = clamp01(((obs.x_M - ax) * abx + (obs.y_M - ay) * aby) / abLenSq);
     const cx = ax + abx * t - obs.x_M;
     const cy = ay + aby * t - obs.y_M;
-    const r = obs.radius_M + marginM;
     if (cx * cx + cy * cy <= r * r) return true;
   }
   return false;

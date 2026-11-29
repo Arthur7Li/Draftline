@@ -4,6 +4,7 @@ import type { ReadonlyWorldState } from '../sim/worldTypes';
 
 const AI_STATE_COLORS: Readonly<Record<AiState, number>> = {
   manual: 0x38bdf8,
+  patrol: 0x94a3b8,
   approach: 0x38bdf8,
   orbit: 0x10b981,
   kite: 0xf59e0b,

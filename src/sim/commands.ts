@@ -18,4 +18,7 @@ export type SimCommand =
   | { readonly type: 'spawn_skirmish_wave'; readonly perSideCount?: number }
   | { readonly type: 'set_flagship_ai'; readonly enabled: boolean }
   | { readonly type: 'replace_flagship'; readonly blueprint: ShipBlueprint }
-  | { readonly type: 'spawn_blueprint_ship'; readonly blueprint: ShipBlueprint; readonly faction: FactionId };
+  | { readonly type: 'spawn_blueprint_ship'; readonly blueprint: ShipBlueprint; readonly faction: FactionId }
+  | { readonly type: 'take_command_allied' }
+  | { readonly type: 'respawn_flagship'; readonly blueprint?: ShipBlueprint }
+  | { readonly type: 'instant_dock_repair' };

@@ -7,7 +7,7 @@ import type { HydroSlot } from './hydrodynamics';
 
 export type FactionId = 'player' | 'enemy';
 
-export type AiState = 'manual' | 'approach' | 'orbit' | 'kite' | 'regroup';
+export type AiState = 'manual' | 'patrol' | 'approach' | 'orbit' | 'kite' | 'regroup';
 
 export interface ReadonlyShipSlotView {
   readonly index: number;
@@ -49,6 +49,7 @@ export interface ReadonlyShipView {
   readonly aimWorldY_M: number;
   readonly fireGroupsMask: number;
   readonly aiControlled: boolean;
+  readonly isElite: boolean;
   readonly aiState: AiState;
   readonly aiTargetId: number | null;
   readonly aliveCount: number;
@@ -81,6 +82,7 @@ export interface MutableShipView {
   aimWorldY_M: number;
   fireGroupsMask: number;
   aiControlled: boolean;
+  isElite: boolean;
   aiState: AiState;
   aiTargetId: number | null;
   aliveCount: number;
