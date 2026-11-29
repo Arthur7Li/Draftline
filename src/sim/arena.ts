@@ -1,10 +1,11 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
-import type { DifficultyMode, GameMode } from '../schemas/campaign';
+import type { DifficultyMode, GameMode, PortCaptureState, PortFactionId } from '../schemas/campaign';
 import { ARENA_WALL_THICKNESS_M } from './constants';
 import type { DebrisChunk } from './debris';
 import type { ProjectileManager } from './projectiles';
 import type { Ship } from './ship';
 import type { ReadonlyShipView } from './shipTypes';
+import { SpatialCircleGrid } from './spatialObstacles';
 import type {
   MutableWorldState,
   ReadonlyArenaBounds,
@@ -17,32 +18,57 @@ interface InternalObstacle {
   readonly body: RAPIER.RigidBody;
 }
 
+export interface MutablePortRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly radius_M: number;
+  faction: PortFactionId;
+  readonly tier: 1 | 2 | 3;
+  readonly isHomePort: boolean;
+  captureProgress: number;
+  captureState: PortCaptureState;
+}
+
 /**
- * Manages static rock obstacles, Naval Ports, Arena/Theater perimeter walls,
- * and zero-allocation World state view synchronization.
+ * Manages static rock obstacles (with spatial hash radius queries), Naval Ports,
+ * Arena/Theater perimeter walls, and zero-allocation World state view synchronization.
  */
 export class ArenaTerrain {
   private readonly obstacles: InternalObstacle[] = [];
+  private readonly obstacleGrid = new SpatialCircleGrid<ReadonlyObstacleView>();
   private readonly obstacleColliderHandles = new Set<number>();
-  private readonly ports: ReadonlyPortView[] = [];
+  private readonly ports: MutablePortRecord[] = [];
   private arenaBounds: ReadonlyArenaBounds | null = null;
   private perimeterBody: RAPIER.RigidBody | null = null;
   private terrainRevision = 1;
+  private portRevision = 1;
 
-  getBounds(): ReadonlyArenaBounds | null {
-    return this.arenaBounds;
-  }
-
-  getTerrainRevision(): number {
-    return this.terrainRevision;
-  }
+  getBounds(): ReadonlyArenaBounds | null { return this.arenaBounds; }
+  getTerrainRevision(): number { return this.terrainRevision; }
+  getPortRevision(): number { return this.portRevision; }
+  bumpPortRevision(): void { this.portRevision += 1; }
+  getMutablePorts(): MutablePortRecord[] { return this.ports; }
 
   readonly isObstacleCollider = (colliderHandle: number): boolean =>
     this.obstacleColliderHandles.has(colliderHandle);
 
-  addPort(port: ReadonlyPortView): void {
-    this.ports.push(port);
-    this.terrainRevision += 1;
+  addPort(port: ReadonlyPortView | Omit<ReadonlyPortView, 'captureProgress' | 'captureState'>): void {
+    const baseProgress = port.faction === 'player' ? 1 : 0;
+    this.ports.push({
+      id: port.id,
+      name: port.name,
+      x_M: port.x_M,
+      y_M: port.y_M,
+      radius_M: port.radius_M,
+      faction: port.faction,
+      tier: port.tier,
+      isHomePort: port.isHomePort,
+      captureProgress: 'captureProgress' in port ? port.captureProgress : baseProgress,
+      captureState: 'captureState' in port ? port.captureState : 'secure',
+    });
+    this.portRevision += 1;
   }
 
   spawnObstacle(
@@ -63,8 +89,13 @@ export class ArenaTerrain {
     this.obstacleColliderHandles.add(collider.handle);
     const view: ReadonlyObstacleView = { id, x_M, y_M, radius_M };
     this.obstacles.push({ view, body });
+    this.obstacleGrid.insert(view);
     this.terrainRevision += 1;
     return view;
+  }
+
+  fillNearbyObstacles(cx_M: number, cy_M: number, radiusM: number, out: ReadonlyObstacleView[]): void {
+    this.obstacleGrid.fillInRadius(cx_M, cy_M, radiusM, out);
   }
 
   setBounds(
@@ -95,10 +126,7 @@ export class ArenaTerrain {
       const w = wallSpecs[i];
       if (w === undefined) continue;
       rapierWorld.createCollider(
-        rapier.ColliderDesc.cuboid(w.hx, w.hy)
-          .setTranslation(w.x, w.y)
-          .setFriction(0.05)
-          .setRestitution(0.3),
+        rapier.ColliderDesc.cuboid(w.hx, w.hy).setTranslation(w.x, w.y).setFriction(0.05).setRestitution(0.3),
         body,
       );
     }
@@ -127,11 +155,13 @@ export class ArenaTerrain {
 
   clear(): void {
     this.obstacles.length = 0;
+    this.obstacleGrid.clear();
     this.obstacleColliderHandles.clear();
     this.ports.length = 0;
     this.arenaBounds = null;
     this.perimeterBody = null;
     this.terrainRevision += 1;
+    this.portRevision += 1;
   }
 }
 
@@ -142,26 +172,11 @@ export function createInitialWorldState(
   friendlyFire: boolean,
 ): MutableWorldState {
   return {
-    tick: 0,
-    simTimeS: 0,
-    seed,
-    mode,
-    difficulty,
-    friendlyFire,
-    terrainRevision: 1,
-    paused: false,
-    bodyCount: 0,
-    colliderCount: 0,
-    arenaBounds: null,
-    flagship: null,
-    dockedPortName: null,
-    ships: [],
-    debris: [],
-    obstacles: [],
-    ports: [],
-    fleetBlips: [],
-    projectiles: [],
-    impactBursts: [],
+    tick: 0, simTimeS: 0, seed, mode, difficulty, friendlyFire,
+    terrainRevision: 1, portRevision: 1, paused: false, bodyCount: 0, colliderCount: 0,
+    arenaBounds: null, flagship: null, dockedPortName: null, activeCapturePort: null,
+    progression: null, ships: [], debris: [], obstacles: [], ports: [],
+    shoals: [], salvageOrbs: [], fleetBlips: [], projectiles: [], impactBursts: [],
   };
 }
 
@@ -183,6 +198,7 @@ export function syncWorldStateView(
   stateView.simTimeS = simTimeS;
   stateView.seed = seed;
   stateView.terrainRevision = arena.getTerrainRevision();
+  stateView.portRevision = arena.getPortRevision();
   stateView.paused = paused;
   stateView.bodyCount = rapierWorld.bodies.len();
   stateView.colliderCount = rapierWorld.colliders.len();

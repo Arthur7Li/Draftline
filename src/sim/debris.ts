@@ -62,6 +62,8 @@ const SEPARATION_SPEED_MS = 1.5;
  */
 export class DebrisChunk {
   readonly id: number;
+  readonly faction: 'player' | 'enemy' | undefined;
+  readonly isElite: boolean;
   private readonly body: RAPIER.RigidBody;
   private readonly slots: DebrisSlot[];
   private readonly registry: DebrisColliderCallbacks | undefined;
@@ -91,8 +93,12 @@ export class DebrisChunk {
     blocks: readonly DebrisBlockInput[],
     registry?: DebrisColliderCallbacks,
     initialAgeS = 0,
+    faction?: 'player' | 'enemy',
+    isElite = false,
   ) {
     this.id = id;
+    this.faction = faction;
+    this.isElite = isElite;
     this.registry = registry;
     this.ageS = initialAgeS;
     this.slots = blocks.map((b, index) => {

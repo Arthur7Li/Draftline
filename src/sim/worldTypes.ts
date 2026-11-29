@@ -1,5 +1,13 @@
-import type { CampaignConfig, DifficultyMode, GameMode, PortFactionId } from '../schemas/campaign';
-import type { ReadonlyDebrisView } from './debris';
+import type {
+  AdmiraltyUpgradeId,
+  CampaignConfig,
+  DifficultyMode,
+  GameMode,
+  PortCaptureState,
+  PortFactionId,
+  SalvageOrbKind,
+} from '../schemas/campaign';
+import type { DebrisChunk, ReadonlyDebrisView } from './debris';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 import type { FactionId, ReadonlyShipView } from './shipTypes';
 
@@ -22,6 +30,28 @@ export interface ReadonlyPortView {
   readonly faction: PortFactionId;
   readonly tier: 1 | 2 | 3;
   readonly isHomePort: boolean;
+  readonly captureProgress: number;
+  readonly captureState: PortCaptureState;
+}
+
+export interface ReadonlyShoalView {
+  readonly id: string;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly tier: 1 | 2 | 3;
+  readonly richness: number;
+  readonly activeOrbs: number;
+}
+
+export interface ReadonlySalvageOrbView {
+  readonly id: number;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly vx_MS: number;
+  readonly vy_MS: number;
+  readonly valueR: number;
+  readonly kind: SalvageOrbKind;
+  readonly attractedToShipId: number | null;
 }
 
 export interface ReadonlyFleetBlipView {
@@ -55,6 +85,59 @@ export interface ColliderSlotRef {
   readonly slotIndex: number;
 }
 
+export interface ReadonlyAdmiraltyUpgradeView {
+  readonly id: AdmiraltyUpgradeId;
+  readonly label: string;
+  readonly level: number;
+  readonly maxLevel: number;
+  readonly summary: string;
+  readonly nextCostC: number | null;
+}
+
+export interface ReadonlyCampaignToast {
+  readonly id: number;
+  readonly text: string;
+  readonly tone: 'info' | 'good' | 'warn' | 'gold';
+  readonly simTimeS: number;
+}
+
+export interface ReadonlyBankingBeamView {
+  readonly fromX_M: number;
+  readonly fromY_M: number;
+  readonly toX_M: number;
+  readonly toY_M: number;
+}
+
+export interface ReadonlyActiveCaptureView {
+  readonly portId: string;
+  readonly name: string;
+  readonly tier: 1 | 2 | 3;
+  readonly progress: number;
+  readonly state: PortCaptureState;
+}
+
+export interface ReadonlyCampaignProgressionView {
+  readonly bankedC: number;
+  readonly unbankedR: number;
+  readonly cargoCapR: number;
+  readonly pCap: number;
+  readonly rankTitle: string;
+  readonly magnetRadius_M: number;
+  readonly salvageYieldMult: number;
+  readonly repairRateMult: number;
+  readonly portLogisticsBonus: number;
+  readonly maxEscorts: number;
+  readonly activeEscorts: number;
+  readonly portsControlled: number;
+  readonly totalPorts: number;
+  readonly unlockedBlockIds: ReadonlySet<string>;
+  readonly reverseEngProgress: ReadonlyMap<string, number>;
+  readonly upgrades: readonly ReadonlyAdmiraltyUpgradeView[];
+  readonly wreckBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null;
+  readonly bankingBeam: ReadonlyBankingBeamView | null;
+  readonly toasts: readonly ReadonlyCampaignToast[];
+}
+
 export interface ReadonlyWorldState {
   readonly tick: number;
   readonly simTimeS: number;
@@ -63,16 +146,21 @@ export interface ReadonlyWorldState {
   readonly difficulty: DifficultyMode;
   readonly friendlyFire: boolean;
   readonly terrainRevision: number;
+  readonly portRevision: number;
   readonly paused: boolean;
   readonly bodyCount: number;
   readonly colliderCount: number;
   readonly arenaBounds: ReadonlyArenaBounds | null;
   readonly flagship: ReadonlyShipView | null;
   readonly dockedPortName: string | null;
+  readonly activeCapturePort: ReadonlyActiveCaptureView | null;
+  readonly progression: ReadonlyCampaignProgressionView | null;
   readonly ships: readonly ReadonlyShipView[];
   readonly debris: readonly ReadonlyDebrisView[];
   readonly obstacles: readonly ReadonlyObstacleView[];
   readonly ports: readonly ReadonlyPortView[];
+  readonly shoals: readonly ReadonlyShoalView[];
+  readonly salvageOrbs: readonly ReadonlySalvageOrbView[];
   readonly fleetBlips: readonly ReadonlyFleetBlipView[];
   readonly projectiles: readonly ReadonlyProjectileView[];
   readonly impactBursts: readonly ReadonlyImpactBurstView[];
@@ -86,17 +174,24 @@ export interface MutableWorldState {
   difficulty: DifficultyMode;
   friendlyFire: boolean;
   terrainRevision: number;
+  portRevision: number;
   paused: boolean;
   bodyCount: number;
   colliderCount: number;
   arenaBounds: ReadonlyArenaBounds | null;
   flagship: ReadonlyShipView | null;
   dockedPortName: string | null;
+  activeCapturePort: ReadonlyActiveCaptureView | null;
+  progression: ReadonlyCampaignProgressionView | null;
   ships: ReadonlyShipView[];
   debris: ReadonlyDebrisView[];
   obstacles: ReadonlyObstacleView[];
   ports: ReadonlyPortView[];
+  shoals: ReadonlyShoalView[];
+  salvageOrbs: ReadonlySalvageOrbView[];
   fleetBlips: ReadonlyFleetBlipView[];
   projectiles: ReadonlyProjectileView[];
   impactBursts: ReadonlyImpactBurstView[];
 }
+
+export type DebrisSlice = DebrisChunk;

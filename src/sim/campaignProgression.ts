@@ -1,0 +1,275 @@
+import { ALL_BLOCKS, getBlockDef } from '../data/blocks';
+import type { ShipBlueprint } from '../schemas/blueprint';
+import type { AdmiraltyUpgradeId, DifficultyMode } from '../schemas/campaign';
+import { computeBlueprintPoints, findLockedBlockIds } from './blueprintStats';
+import type {
+  ReadonlyAdmiraltyUpgradeView,
+  ReadonlyBankingBeamView,
+  ReadonlyCampaignProgressionView,
+  ReadonlyCampaignToast,
+} from './worldTypes';
+
+const P_CAP_RANKS: readonly number[] = [260, 420, 650, 950, 1350, 1900, 2700, 3800, 5000];
+const P_CAP_TITLES: readonly string[] = [
+  'Patrol Craft', 'Gunboat Cmdr', 'Corvette Capt', 'Frigate Cmdr',
+  'Destroyer Capt', 'Cruiser Cmdr', 'Battlecruiser', 'Battleship', 'Super-Dreadnought',
+];
+const P_CAP_COSTS: readonly number[] = [140, 260, 440, 700, 1100, 1650, 2400, 3400];
+const REPAIR_COSTS: readonly number[] = [150, 300, 520, 850];
+const SALVAGE_COSTS: readonly number[] = [120, 250, 450, 750];
+const ESCORT_COSTS: readonly number[] = [220, 450, 800, 1300];
+const BANK_RATE_R_PER_S = 190;
+const TOAST_TTL_S = 5.5;
+
+export interface RefitValidation {
+  readonly ok: boolean;
+  readonly reason: string | null;
+}
+
+/**
+ * Pure headless Campaign progression & economy store:
+ * Requisition (C), Salvage Hold (R), Flagship P-Cap, 2-path Block Unlocks & Reverse-Engineering,
+ * Admiralty upgrades, Casual/Hardcore refit & death rules, and UI notifications.
+ */
+export class CampaignProgression {
+  private bankedC = 0;
+  private unbankedR = 0;
+  private pendingBankToastC = 0;
+  private nextToastId = 1;
+  private portsControlled = 1;
+  private totalPorts = 1;
+  private readonly levels: Record<AdmiraltyUpgradeId, number> = {
+    pCap: 1, repair: 1, salvage: 1, escorts: 1,
+  };
+  private readonly unlockedBlockIds = new Set<string>();
+  private readonly reverseEngProgress = new Map<string, number>();
+  private readonly toasts: ReadonlyCampaignToast[] = [];
+  wreckBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null = null;
+  bankingBeam: ReadonlyBankingBeamView | null = null;
+
+  constructor() {
+    for (let i = 0; i < ALL_BLOCKS.length; i += 1) {
+      const def = ALL_BLOCKS[i];
+      if (def !== undefined && def.unlockCost === 0) {
+        this.unlockedBlockIds.add(def.id);
+      }
+    }
+  }
+
+  getBankedC(): number { return this.bankedC; }
+  getUnbankedR(): number { return this.unbankedR; }
+  getPCap(): number { return P_CAP_RANKS[this.levels.pCap - 1] ?? 5000; }
+  getRankTitle(): string { return P_CAP_TITLES[this.levels.pCap - 1] ?? 'Super-Dreadnought'; }
+  getMagnetRadiusM(): number { return 28 + (this.levels.salvage - 1) * 7.5; }
+  getSalvageYieldMult(): number { return 1 + (this.levels.salvage - 1) * 0.12; }
+  getRepairRateMult(): number { return 1 + (this.levels.repair - 1) * 0.16; }
+  getCargoCapR(): number { return 240 + (this.levels.salvage - 1) * 140 + (this.levels.pCap - 1) * 90; }
+  getMaxEscorts(): number { return this.levels.escorts; }
+  getPortLogisticsBonus(): number { return Math.min(1.0, Math.max(0, this.portsControlled - 1) * 0.1); }
+  getUnlockedIds(): ReadonlySet<string> { return this.unlockedBlockIds; }
+  isBlockUnlocked(blockId: string): boolean { return this.unlockedBlockIds.has(blockId); }
+  getIntelPct(blockId: string): number { return this.reverseEngProgress.get(blockId) ?? 0; }
+  setPortCounts(controlled: number, total: number): void {
+    this.portsControlled = controlled;
+    this.totalPorts = total;
+  }
+
+  pushToast(text: string, tone: ReadonlyCampaignToast['tone'], simTimeS: number): void {
+    this.toasts.push({ id: this.nextToastId, text, tone, simTimeS });
+    this.nextToastId += 1;
+    if (this.toasts.length > 4) this.toasts.shift();
+  }
+
+  stepToasts(simTimeS: number): void {
+    for (let i = this.toasts.length - 1; i >= 0; i -= 1) {
+      const t = this.toasts[i];
+      if (t !== undefined && simTimeS - t.simTimeS > TOAST_TTL_S) {
+        this.toasts.splice(i, 1);
+      }
+    }
+  }
+
+  addSalvageR(rawR: number, applyYield = true): number {
+    if (rawR <= 0) return 0;
+    const cap = this.getCargoCapR();
+    const room = Math.max(0, cap - this.unbankedR);
+    if (room <= 0) return 0;
+    const gained = Math.min(room, Math.round(rawR * (applyYield ? this.getSalvageYieldMult() : 1)));
+    this.unbankedR += gained;
+    return gained;
+  }
+
+  bankSalvageStep(dt: number, simTimeS: number, instant = false): number {
+    if (this.unbankedR <= 0) {
+      if (this.pendingBankToastC > 0) {
+        const bonusPct = Math.round(this.getPortLogisticsBonus() * 100);
+        const bonusTag = bonusPct > 0 ? ` (+${bonusPct}% Port)` : '';
+        this.pushToast(`BANKED +${this.pendingBankToastC} C${bonusTag}`, 'good', simTimeS);
+        this.pendingBankToastC = 0;
+      }
+      return 0;
+    }
+    const rawTransfer = instant ? this.unbankedR : Math.min(this.unbankedR, BANK_RATE_R_PER_S * dt);
+    const takeR = Math.min(this.unbankedR, Math.max(1, Math.round(rawTransfer)));
+    this.unbankedR = Math.max(0, this.unbankedR - takeR);
+    const earnedC = Math.max(1, Math.round(takeR * (1 + this.getPortLogisticsBonus())));
+    this.bankedC += earnedC;
+    this.pendingBankToastC += earnedC;
+    if (this.unbankedR === 0 && this.pendingBankToastC > 0) {
+      const bonusPct = Math.round(this.getPortLogisticsBonus() * 100);
+      const bonusTag = bonusPct > 0 ? ` (+${bonusPct}% Port)` : '';
+      this.pushToast(`BANKED +${this.pendingBankToastC} C${bonusTag}`, 'good', simTimeS);
+      this.pendingBankToastC = 0;
+    }
+    return earnedC;
+  }
+
+  awardCredits(amountC: number, label: string | null, simTimeS: number): void {
+    if (amountC <= 0) return;
+    this.bankedC += Math.round(amountC);
+    if (label !== null) this.pushToast(`${label} (+${Math.round(amountC)} C)`, 'gold', simTimeS);
+  }
+
+  spendCredits(costC: number): boolean {
+    if (costC < 0 || this.bankedC < costC) return false;
+    this.bankedC -= costC;
+    return true;
+  }
+
+  recordEnemyBlockDestroyed(blockId: string, isElite: boolean, simTimeS: number): boolean {
+    if (this.unlockedBlockIds.has(blockId)) return false;
+    const def = getBlockDef(blockId);
+    if (def.unlockCost === 0) {
+      this.unlockedBlockIds.add(blockId);
+      return false;
+    }
+    const prev = this.reverseEngProgress.get(blockId) ?? 0;
+    const next = Math.min(100, prev + (isElite ? 100 : 25));
+    this.reverseEngProgress.set(blockId, next);
+    if (next >= 100) {
+      this.unlockedBlockIds.add(blockId);
+      this.pushToast(`INTEL UNLOCKED: ${def.name}!`, 'gold', simTimeS);
+      return true;
+    }
+    if (prev === 0 || Math.floor(next / 50) > Math.floor(prev / 50)) {
+      this.pushToast(`INTEL ${next}%: ${def.name}`, 'info', simTimeS);
+    }
+    return false;
+  }
+
+  getEffectiveUnlockCost(blockId: string): number {
+    if (this.unlockedBlockIds.has(blockId)) return 0;
+    const def = getBlockDef(blockId);
+    const intel = this.reverseEngProgress.get(blockId) ?? 0;
+    return Math.max(0, Math.ceil(def.unlockCost * (1 - intel / 100)));
+  }
+
+  unlockBlock(blockId: string, simTimeS: number): boolean {
+    if (this.unlockedBlockIds.has(blockId)) return false;
+    const def = getBlockDef(blockId);
+    const cost = this.getEffectiveUnlockCost(blockId);
+    if (!this.spendCredits(cost)) return false;
+    this.unlockedBlockIds.add(blockId);
+    this.reverseEngProgress.set(blockId, 100);
+    this.pushToast(`R&D UNLOCKED: ${def.name}`, 'good', simTimeS);
+    return true;
+  }
+
+  getNextUpgradeCost(id: AdmiraltyUpgradeId): number | null {
+    const lv = this.levels[id];
+    const table = id === 'pCap' ? P_CAP_COSTS : id === 'repair' ? REPAIR_COSTS : id === 'salvage' ? SALVAGE_COSTS : ESCORT_COSTS;
+    return table[lv - 1] ?? null;
+  }
+
+  buyUpgrade(id: AdmiraltyUpgradeId, simTimeS: number): boolean {
+    const cost = this.getNextUpgradeCost(id);
+    if (cost === null || !this.spendCredits(cost)) return false;
+    this.levels[id] += 1;
+    const label = id === 'pCap' ? `Tonnage Rank: ${this.getRankTitle()} (${this.getPCap()} P)`
+      : id === 'repair' ? `Slipway Lv ${this.levels.repair}`
+      : id === 'salvage' ? `Salvage Array Lv ${this.levels.salvage}`
+      : `Escort Cap: ${this.levels.escorts} Ships`;
+    this.pushToast(`UPGRADED: ${label}`, 'gold', simTimeS);
+    return true;
+  }
+
+  onFlagshipLost(difficulty: DifficultyMode, x_M: number, y_M: number, simTimeS: number): number {
+    this.bankingBeam = null;
+    if (difficulty === 'casual') {
+      this.unbankedR = Math.round(this.unbankedR * 0.75);
+      this.pushToast(`Ship Lost — Retained ${this.unbankedR} R`, 'warn', simTimeS);
+      return 0;
+    }
+    const dropped = this.unbankedR;
+    this.unbankedR = 0;
+    if (dropped > 0) {
+      this.wreckBuoy = { x_M: Math.round(x_M), y_M: Math.round(y_M), valueR: dropped };
+      this.pushToast(`HARDCORE: ${dropped} R dropped at Wreck Buoy!`, 'warn', simTimeS);
+    }
+    return dropped;
+  }
+
+  validateRefit(
+    bp: ShipBlueprint, difficulty: DifficultyMode, docked: boolean, enemyWithin140M: boolean,
+  ): RefitValidation {
+    const locked = findLockedBlockIds(bp, this.unlockedBlockIds);
+    if (locked.length > 0 && locked[0] !== undefined) {
+      return { ok: false, reason: `Locked: ${getBlockDef(locked[0]).name}` };
+    }
+    const pts = computeBlueprintPoints(bp);
+    const cap = this.getPCap();
+    if (pts > cap) {
+      return { ok: false, reason: `Over Budget: ${pts} / ${cap} P` };
+    }
+    if (difficulty === 'hardcore' && !docked) {
+      return { ok: false, reason: 'Hardcore: Dock at Allied Port to refit' };
+    }
+    if (difficulty === 'casual' && !docked && enemyWithin140M) {
+      return { ok: false, reason: 'Enemies within 140m — clear or dock' };
+    }
+    return { ok: true, reason: null };
+  }
+
+  getView(activeEscorts: number): ReadonlyCampaignProgressionView {
+    const upgrades: ReadonlyAdmiraltyUpgradeView[] = [
+      {
+        id: 'pCap', label: 'Flagship P-Cap', level: this.levels.pCap, maxLevel: P_CAP_RANKS.length,
+        summary: `${this.getRankTitle()} (${this.getPCap()} P)`, nextCostC: this.getNextUpgradeCost('pCap'),
+      },
+      {
+        id: 'repair', label: 'Slipway Repair', level: this.levels.repair, maxLevel: REPAIR_COSTS.length + 1,
+        summary: `${Math.round(this.getRepairRateMult() * 100)}% Regrow Speed`, nextCostC: this.getNextUpgradeCost('repair'),
+      },
+      {
+        id: 'salvage', label: 'Salvage Array', level: this.levels.salvage, maxLevel: SALVAGE_COSTS.length + 1,
+        summary: `${this.getMagnetRadiusM().toFixed(0)}m Tractor • +${Math.round((this.getSalvageYieldMult() - 1) * 100)}% Yield`,
+        nextCostC: this.getNextUpgradeCost('salvage'),
+      },
+      {
+        id: 'escorts', label: 'Escort Fleet', level: this.levels.escorts, maxLevel: ESCORT_COSTS.length + 1,
+        summary: `${activeEscorts}/${this.getMaxEscorts()} Active Wingmen`, nextCostC: this.getNextUpgradeCost('escorts'),
+      },
+    ];
+    return {
+      bankedC: this.bankedC,
+      unbankedR: this.unbankedR,
+      cargoCapR: this.getCargoCapR(),
+      pCap: this.getPCap(),
+      rankTitle: this.getRankTitle(),
+      magnetRadius_M: this.getMagnetRadiusM(),
+      salvageYieldMult: this.getSalvageYieldMult(),
+      repairRateMult: this.getRepairRateMult(),
+      portLogisticsBonus: this.getPortLogisticsBonus(),
+      maxEscorts: this.getMaxEscorts(),
+      activeEscorts,
+      portsControlled: this.portsControlled,
+      totalPorts: this.totalPorts,
+      unlockedBlockIds: new Set(this.unlockedBlockIds),
+      reverseEngProgress: new Map(this.reverseEngProgress),
+      upgrades,
+      wreckBuoy: this.wreckBuoy,
+      bankingBeam: this.bankingBeam,
+      toasts: this.toasts.slice(),
+    };
+  }
+}

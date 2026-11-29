@@ -118,7 +118,7 @@ export function destroyShipSlotAndFracture(
       }
       const group = collectConnectedComponent(ship, i);
       if (group.length > 0) {
-        spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group, debrisRegistry));
+        spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group, debrisRegistry, 0, ship.faction, ship.isElite));
       }
     }
     return { coreDestroyed: true, spawnedDebris };
@@ -169,7 +169,7 @@ export function destroyShipSlotAndFracture(
     }
     const group = collectConnectedComponent(ship, i, toDetach);
     if (group.length > 0) {
-      spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group, debrisRegistry));
+      spawnedDebris.push(new DebrisChunk(nextDebrisId(), rapier, rapierWorld, ship.body, group, debrisRegistry, 0, ship.faction, ship.isElite));
     }
   }
 

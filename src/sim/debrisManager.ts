@@ -4,6 +4,8 @@ import {
   type DebrisBlockInput,
   type DebrisColliderCallbacks,
 } from './debris';
+import type { BlockDef } from '../schemas/block';
+import type { FactionId } from './shipTypes';
 import { areSlotsStructurallyConnected } from './shipTypes';
 
 export interface DebrisSlotRef {
@@ -61,12 +63,22 @@ export class DebrisManager {
     rapier: typeof RAPIER,
     rapierWorld: RAPIER.World,
     allocId: () => number,
+    onDestroyed?: (def: BlockDef, wx_M: number, wy_M: number, faction: FactionId | undefined, isElite: boolean) => void,
   ): boolean {
     const chunkIdx = this.findChunkIndex(debrisId);
     if (chunkIdx < 0) return false;
     const chunk = this.chunks[chunkIdx];
     if (chunk === undefined || chunk.isDisposed()) return false;
     if (!chunk.applySlotDamage(slotIndex, damage)) return false;
+    const slot = chunk.getSlots()[slotIndex];
+    if (slot !== undefined && onDestroyed !== undefined) {
+      const body = chunk.getBody();
+      const pos = body.translation();
+      const rot = body.rotation();
+      const wx = pos.x + slot.localX_M * Math.cos(rot) - slot.localY_M * Math.sin(rot);
+      const wy = pos.y + slot.localX_M * Math.sin(rot) + slot.localY_M * Math.cos(rot);
+      onDestroyed(slot.def, wx, wy, chunk.faction, chunk.isElite);
+    }
     return this.destroySlotAndFracture(chunkIdx, slotIndex, rapier, rapierWorld, allocId);
   }
 
@@ -180,6 +192,8 @@ export class DebrisManager {
               inputs,
               this.registry,
               inheritedAgeS,
+              chunk.faction,
+              chunk.isElite,
             ),
           );
         }

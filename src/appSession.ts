@@ -167,6 +167,8 @@ export class AppSession {
   enterDrydock = (): void => {
     if (this.screen !== 'playing' || this.world === null) return;
     this.chartOpen = false;
+    this.world.enqueueCommand({ type: 'bank_salvage_now' });
+    this.world.drainCommands();
     const cam = this.viewport.getCameraView();
     this.savedSkirmishCam = { x: cam.centerX_M, y: cam.centerY_M, ppm: cam.pixelsPerMeter, follow: cam.followEnabled };
     this.wasPausedBeforeDrydock = this.world.getState().paused;
@@ -187,6 +189,17 @@ export class AppSession {
 
   leaveDrydock = (launchBp: ShipBlueprint | null): void => {
     if (this.screen !== 'drydock' || this.world === null) return;
+    const liveFlagship = this.world.getFlagship();
+    const sameAsLive =
+      launchBp !== null &&
+      liveFlagship !== null &&
+      liveFlagship.blueprint.name === launchBp.name &&
+      blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
+
+    if (launchBp !== null && !sameAsLive && !this.world.canApplyFlagshipRefit(launchBp)) {
+      return;
+    }
+
     const cam = this.viewport.getCameraView();
     this.savedDrydockCam = { x: cam.centerX_M, y: cam.centerY_M, ppm: cam.pixelsPerMeter };
     this.editorController.setEnabled(false);
@@ -195,13 +208,6 @@ export class AppSession {
     this.viewport.setGridVisible(true);
     this.shipRenderer.setVisible(true);
     this.combatRenderer.setVisible(true);
-
-    const liveFlagship = this.world.getFlagship();
-    const sameAsLive =
-      launchBp !== null &&
-      liveFlagship !== null &&
-      liveFlagship.blueprint.name === launchBp.name &&
-      blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
 
     if (launchBp !== null && !sameAsLive) {
       if (liveFlagship !== null) {

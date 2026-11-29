@@ -2,15 +2,28 @@ import { useState } from 'react';
 import { FACTION_METAS, getBlockDef } from '../data/blocks';
 import { getDefaultWeaponGroup, getWeaponGroupMeta } from '../data/weaponGroups';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
+import type { ReadonlyCampaignProgressionView } from '../sim/worldTypes';
 
 interface DrydockBlockInspectorProps {
   readonly editor: BlueprintEditor;
+  readonly inspectedBlockId: string | null;
+  readonly progression: ReadonlyCampaignProgressionView | null;
+  readonly onUnlockBlock?: (blockId: string) => void;
 }
 
-export function DrydockBlockInspector({ editor }: DrydockBlockInspectorProps) {
+export function DrydockBlockInspector({
+  editor,
+  inspectedBlockId,
+  progression,
+  onUnlockBlock,
+}: DrydockBlockInspectorProps) {
   const [previewFactionId, setPreviewFactionId] = useState(editor.activeFaction);
-  const inspectedId = editor.hoveredPaletteBlockId ?? editor.activeBlockId;
+  const inspectedId = inspectedBlockId ?? editor.hoveredPaletteBlockId ?? editor.activeBlockId;
   const def = getBlockDef(inspectedId);
+  const isLocked = progression !== null && !progression.unlockedBlockIds.has(def.id);
+  const intelPct = progression?.reverseEngProgress.get(def.id) ?? 0;
+  const effectiveUnlockC = Math.max(0, Math.ceil(def.unlockCost * (1 - intelPct / 100)));
+  const canAffordUnlock = progression !== null && progression.bankedC >= effectiveUnlockC;
   const previewFaction = FACTION_METAS.find((f) => f.id === previewFactionId) ?? FACTION_METAS[0];
   const w = def.weapon;
 
@@ -88,9 +101,9 @@ export function DrydockBlockInspector({ editor }: DrydockBlockInspectorProps) {
           </div>
         )}
         <dl className="mt-2 grid grid-cols-2 gap-y-0.5 text-[11px] text-slate-300">
-          <dt className="text-slate-400">Mass / Integrity</dt>
+          <dt className="text-slate-400">Mass / Cost</dt>
           <dd className="text-right tabular-nums text-slate-100">
-            {def.massT.toFixed(1)} t • {def.maxHp} HP
+            {def.massT.toFixed(1)} t • {def.maxHp} HP • <span className="text-amber-300">{def.pointCost} P</span>
           </dd>
           {def.thrustKN > 0 && (
             <>
@@ -128,6 +141,25 @@ export function DrydockBlockInspector({ editor }: DrydockBlockInspectorProps) {
             </>
           )}
         </dl>
+        {progression !== null && isLocked && (
+          <div className="mt-2.5 rounded border border-amber-600/50 bg-amber-950/35 p-2 text-[10px]">
+            <div className="flex items-center justify-between font-semibold text-amber-200">
+              <span>TIER {def.techTier} LOCKED</span>
+              <span>{intelPct}% Combat Intel</span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-800">
+              <div className="h-full bg-emerald-400" style={{ width: `${intelPct}%` }} />
+            </div>
+            <button
+              type="button"
+              disabled={!canAffordUnlock}
+              onClick={() => onUnlockBlock?.(def.id)}
+              className="mt-2 w-full cursor-pointer rounded bg-amber-600 py-1 font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Unlock via R&D ({effectiveUnlockC} C)
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );

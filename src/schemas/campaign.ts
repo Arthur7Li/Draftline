@@ -6,21 +6,21 @@ export type GameMode = z.infer<typeof GameModeSchema>;
 export const DifficultyModeSchema = z.enum(['casual', 'hardcore']);
 export type DifficultyMode = z.infer<typeof DifficultyModeSchema>;
 
-export const WorldSizeIdSchema = z.enum(['compact', 'standard', 'vast']);
-export type WorldSizeId = z.infer<typeof WorldSizeIdSchema>;
-
-export const DensityLevelSchema = z.enum(['low', 'medium', 'high']);
-export type DensityLevel = z.infer<typeof DensityLevelSchema>;
+export const WorldSizePresetIdSchema = z.enum(['regional', 'theater', 'oceanic', 'massive', 'custom']);
+export type WorldSizePresetId = z.infer<typeof WorldSizePresetIdSchema>;
 
 export const StarterShipIdSchema = z.enum(['core:gunboat_striker', 'core:starter_keel']);
 export type StarterShipId = z.infer<typeof StarterShipIdSchema>;
 
 export const CampaignConfigSchema = z.object({
   seed: z.number().int().default(424242),
-  worldSize: WorldSizeIdSchema.default('standard'),
-  islandDensity: DensityLevelSchema.default('medium'),
-  portDensity: DensityLevelSchema.default('medium'),
-  eliteFleetDensity: DensityLevelSchema.default('medium'),
+  worldSizePreset: WorldSizePresetIdSchema.default('theater'),
+  worldSizeKm: z.number().min(3).max(24).default(8),
+  islandScale: z.number().min(0).max(2.5).default(1.0),
+  islandSizeScale: z.number().min(0.6).max(2.0).default(1.0),
+  portScale: z.number().min(0.3).max(2.5).default(1.0),
+  eliteFleetScale: z.number().min(0).max(2.5).default(1.0),
+  resourceScale: z.number().min(0.4).max(2.0).default(1.0),
   difficulty: DifficultyModeSchema.default('casual'),
   starterShipId: StarterShipIdSchema.default('core:gunboat_striker'),
 });
@@ -28,49 +28,23 @@ export type CampaignConfig = z.infer<typeof CampaignConfigSchema>;
 
 export const DEFAULT_CAMPAIGN_CONFIG: CampaignConfig = CampaignConfigSchema.parse({});
 
-export interface WorldSizeSpec {
-  readonly id: WorldSizeId;
+export interface WorldSizePresetSpec {
+  readonly id: Exclude<WorldSizePresetId, 'custom'>;
   readonly label: string;
-  readonly halfExtent_M: number;
-  readonly basePorts: number;
-  readonly baseIslandChains: number;
-  readonly baseEliteFleets: number;
+  readonly worldSizeKm: number;
 }
 
-export const WORLD_SIZE_SPECS: Readonly<Record<WorldSizeId, WorldSizeSpec>> = {
-  compact: {
-    id: 'compact',
-    label: 'Compact (1.6 km)',
-    halfExtent_M: 800,
-    basePorts: 5,
-    baseIslandChains: 14,
-    baseEliteFleets: 3,
-  },
-  standard: {
-    id: 'standard',
-    label: 'Standard (2.8 km)',
-    halfExtent_M: 1400,
-    basePorts: 9,
-    baseIslandChains: 26,
-    baseEliteFleets: 5,
-  },
-  vast: {
-    id: 'vast',
-    label: 'Vast (4.2 km)',
-    halfExtent_M: 2100,
-    basePorts: 14,
-    baseIslandChains: 42,
-    baseEliteFleets: 8,
-  },
-};
-
-export const DENSITY_MULTIPLIER: Readonly<Record<DensityLevel, number>> = {
-  low: 0.55,
-  medium: 1.0,
-  high: 1.55,
-};
+export const WORLD_SIZE_PRESETS: readonly WorldSizePresetSpec[] = [
+  { id: 'regional', label: 'Regional (4 km)', worldSizeKm: 4 },
+  { id: 'theater', label: 'Theater (8 km)', worldSizeKm: 8 },
+  { id: 'oceanic', label: 'Oceanic (14 km)', worldSizeKm: 14 },
+  { id: 'massive', label: 'Massive (20 km)', worldSizeKm: 20 },
+];
 
 export type PortFactionId = 'player' | 'neutral' | 'enemy';
+export type PortCaptureState = 'secure' | 'capturing' | 'contested';
+export type SalvageOrbKind = 'scrap' | 'shoal' | 'elite' | 'wreck';
+export type AdmiraltyUpgradeId = 'pCap' | 'repair' | 'salvage' | 'escorts';
 
 export interface CampaignIslandPlan {
   readonly x_M: number;
@@ -87,6 +61,14 @@ export interface CampaignPortPlan {
   readonly faction: PortFactionId;
   readonly tier: 1 | 2 | 3;
   readonly isHomePort: boolean;
+}
+
+export interface CampaignShoalPlan {
+  readonly id: string;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly tier: 1 | 2 | 3;
+  readonly richness: number;
 }
 
 export interface CampaignWaypoint {
@@ -113,6 +95,7 @@ export interface CampaignWorldPlan {
   readonly halfHeight_M: number;
   readonly islands: readonly CampaignIslandPlan[];
   readonly ports: readonly CampaignPortPlan[];
+  readonly shoals: readonly CampaignShoalPlan[];
   readonly fleets: readonly CampaignFleetPlan[];
   readonly spawnX_M: number;
   readonly spawnY_M: number;

@@ -12,7 +12,7 @@ export interface ReadonlyCameraView {
 }
 
 const DEFAULT_PPM = 10;
-const MIN_PPM = 1.5;
+const MIN_PPM = 1.0;
 const MAX_PPM = 80;
 const ZOOM_STEP_FACTOR = 1.12;
 const PAN_THRESHOLD_PX = 3;

@@ -55,8 +55,16 @@ export function Hud({
     world.enqueueCommand({ type: 'set_flagship_ai', enabled: !(snap.ship?.aiControlled ?? false) });
     world.drainCommands(); refresh();
   };
+  const handleFastTransit = (portId: string) => {
+    world.enqueueCommand({ type: 'fast_transit_port', portId });
+    world.drainCommands();
+    viewport.setFollowEnabled(true);
+    if (chartOpen) onToggleChart();
+    refresh();
+  };
   const pilotAi = snap.ship?.aiControlled ?? false;
   const isCampaign = snap.mode === 'campaign';
+  const prog = snap.progression;
 
   return (
     <div className="p-4 flex flex-col items-start gap-2">
@@ -90,12 +98,33 @@ export function Hud({
           <dd className="text-right tabular-nums text-slate-100">{snap.projectileCount} / {snap.debrisCount} • {snap.pixelsPerMeter.toFixed(1)} px/m</dd>
         </dl>
 
+        {isCampaign && prog !== null && (
+          <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-0.5 rounded border border-slate-800 bg-slate-900/75 px-2 py-1.5 font-mono text-[11px]">
+            <div><span className="text-slate-400">Banked </span><span className="font-bold text-amber-300">{prog.bankedC} C</span></div>
+            <div className="text-right"><span className="text-slate-400">Hold </span><span className="font-bold text-cyan-300">{prog.unbankedR}/{prog.cargoCapR} R</span></div>
+            <div><span className="text-slate-400">Budget </span><span className="font-semibold text-sky-200">{prog.pCap} P</span></div>
+            <div className="text-right"><span className="text-slate-400">Ports </span><span className="text-emerald-300">{prog.portsControlled}/{prog.totalPorts}</span> <span className="text-slate-500">• Esc {prog.activeEscorts}/{prog.maxEscorts}</span></div>
+          </div>
+        )}
+
         {isCampaign && snap.dockedPortName !== null && (
           <div className="mt-2 flex items-center justify-between rounded border border-cyan-500/60 bg-cyan-950/60 px-2 py-1 font-mono text-[11px] text-cyan-200">
             <span>DOCKED: {snap.dockedPortName} (2×)</span>
             <button type="button" onClick={handleRepair} className="cursor-pointer rounded bg-cyan-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-cyan-500">
               Repair
             </button>
+          </div>
+        )}
+
+        {isCampaign && snap.activeCapturePort !== null && (
+          <div className={`mt-2 rounded border px-2 py-1 font-mono text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/70 bg-amber-950/60 text-amber-200' : 'border-sky-500/70 bg-sky-950/60 text-sky-200'}`}>
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">{snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name}</span>
+              <span>{Math.round(snap.activeCapturePort.progress * 100)}%</span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-900">
+              <div className={`h-full ${snap.activeCapturePort.state === 'contested' ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${snap.activeCapturePort.progress * 100}%` }} />
+            </div>
           </div>
         )}
 
@@ -176,17 +205,35 @@ export function Hud({
         </footer>
       </section>
 
+      {isCampaign && prog !== null && prog.toasts.length > 0 && (
+        <div className="pointer-events-none fixed top-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-1 font-mono text-xs">
+          {prog.toasts.map((t) => (
+            <div key={t.id} className={`rounded border px-3 py-1 font-semibold shadow-lg backdrop-blur-sm ${
+              t.tone === 'gold' ? 'border-amber-400/70 bg-amber-950/85 text-amber-200'
+                : t.tone === 'good' ? 'border-emerald-400/70 bg-emerald-950/85 text-emerald-200'
+                  : t.tone === 'warn' ? 'border-red-400/70 bg-red-950/85 text-red-200'
+                    : 'border-sky-400/70 bg-slate-950/85 text-sky-200'
+            }`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
+      )}
+
       {isCampaign && (
         <CampaignMinimap
           bounds={snap.state.arenaBounds}
           obstacles={snap.state.obstacles}
           ports={snap.state.ports}
+          shoals={snap.state.shoals}
           ships={snap.state.ships}
           fleetBlips={snap.state.fleetBlips}
           flagship={snap.state.flagship}
+          wreckBuoy={prog?.wreckBuoy ?? null}
           camera={snap.camera}
           expanded={chartOpen}
           onToggleExpanded={onToggleChart}
+          onFastTransitPort={handleFastTransit}
         />
       )}
     </div>

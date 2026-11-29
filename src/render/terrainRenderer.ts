@@ -8,18 +8,39 @@ const PORT_COLORS: Readonly<Record<ReadonlyPortView['faction'], number>> = {
   enemy: 0xef4444,
 };
 
-/** Draws bounded Arena/Theater walls, rock islands, and Naval Port harbor basins. */
-export function drawTerrainAndPorts(
+/** Draws static rock islands and theater perimeter walls (redrawn only on terrainRevision change). */
+export function drawStaticTerrain(
   g: Graphics,
   obstacles: readonly ReadonlyObstacleView[],
   arenaBounds: ReadonlyArenaBounds | null,
-  ports: readonly ReadonlyPortView[],
 ): void {
   g.clear();
   if (arenaBounds !== null) {
     drawArenaPerimeter(g, arenaBounds);
   }
+  for (let i = 0; i < obstacles.length; i += 1) {
+    const obs = obstacles[i];
+    if (obs === undefined) continue;
+    const pts: number[] = [];
+    const sides = 8;
+    for (let s = 0; s < sides; s += 1) {
+      const a = (s / sides) * Math.PI * 2;
+      const wobble = s % 2 === 0 ? 1.0 : 0.88;
+      pts.push(obs.x_M + Math.cos(a) * obs.radius_M * wobble, obs.y_M + Math.sin(a) * obs.radius_M * wobble);
+    }
+    g.poly(pts);
+    g.fill({ color: 0x1e293b, alpha: 0.95 });
+    g.stroke({ width: 0.25, color: 0x475569, alpha: 0.95 });
+  }
+}
 
+/** Draws Naval Port harbor basins, piers, capture radial rings, and contested warning pulses. */
+export function drawDynamicPorts(
+  g: Graphics,
+  ports: readonly ReadonlyPortView[],
+  simTimeS: number,
+): void {
+  g.clear();
   for (let i = 0; i < ports.length; i += 1) {
     const port = ports[i];
     if (port === undefined) continue;
@@ -50,20 +71,18 @@ export function drawTerrainAndPorts(
       g.circle(port.x_M, port.y_M, 2.4);
       g.fill({ color: 0x67e8f9, alpha: 0.95 });
     }
-  }
 
-  for (let i = 0; i < obstacles.length; i += 1) {
-    const obs = obstacles[i];
-    if (obs === undefined) continue;
-    const pts: number[] = [];
-    const sides = 8;
-    for (let s = 0; s < sides; s += 1) {
-      const a = (s / sides) * Math.PI * 2;
-      const wobble = s % 2 === 0 ? 1.0 : 0.88;
-      pts.push(obs.x_M + Math.cos(a) * obs.radius_M * wobble, obs.y_M + Math.sin(a) * obs.radius_M * wobble);
+    // Active radial capture progress or contested warning arc
+    if (port.faction !== 'player' && port.captureProgress > 0.01) {
+      const startA = -Math.PI * 0.5;
+      const endA = startA + port.captureProgress * Math.PI * 2;
+      g.arc(port.x_M, port.y_M, port.radius_M + 2.8, startA, endA);
+      g.stroke({ width: 1.4, color: port.captureState === 'contested' ? 0xf59e0b : 0x38bdf8, alpha: 0.92 });
     }
-    g.poly(pts);
-    g.fill({ color: 0x1e293b, alpha: 0.95 });
-    g.stroke({ width: 0.25, color: 0x475569, alpha: 0.95 });
+    if (port.captureState === 'contested') {
+      const pulseAlpha = 0.45 + 0.45 * Math.sin(simTimeS * 8);
+      g.circle(port.x_M, port.y_M, port.radius_M + 5);
+      g.stroke({ width: 0.85, color: 0xf59e0b, alpha: pulseAlpha });
+    }
   }
 }

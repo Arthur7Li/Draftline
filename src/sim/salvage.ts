@@ -1,0 +1,252 @@
+import type { CampaignShoalPlan, SalvageOrbKind } from '../schemas/campaign';
+import type { CampaignProgression } from './campaignProgression';
+import type { SeededPrng } from './prng';
+import type { Ship } from './ship';
+import type { ReadonlySalvageOrbView, ReadonlyShoalView } from './worldTypes';
+
+interface InternalOrb {
+  readonly id: number;
+  x_M: number;
+  y_M: number;
+  vx_MS: number;
+  vy_MS: number;
+  readonly valueR: number;
+  readonly kind: SalvageOrbKind;
+  ageS: number;
+  readonly maxAgeS: number;
+  attractedToShipId: number | null;
+  readonly shoalIdx: number;
+}
+
+interface InternalShoal {
+  readonly id: string;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly tier: 1 | 2 | 3;
+  readonly richness: number;
+  activeOrbs: number;
+  respawnTimerS: number;
+}
+
+const MAX_ORBS = 220;
+const ORB_LIFETIME_S = 45;
+const SHOAL_RESPAWN_S = 18;
+const SHOAL_MAX_ORBS = 4;
+const SHOAL_STREAM_RADIUS_M = 520;
+const ORB_PICKUP_RADIUS_M = 6.5;
+
+function swapPop<T>(arr: T[], idx: number): void {
+  const last = arr.pop();
+  if (last !== undefined && idx < arr.length) arr[idx] = last;
+}
+
+/**
+ * Pooled headless Salvage Orb & Resource Shoal manager:
+ * spawns block/core/shoal/wreck salvage, pulls orbs magnetically into allied hulls,
+ * and deposits Salvage (R) into CampaignProgression with zero Rapier overhead.
+ */
+export class SalvageManager {
+  private readonly orbs: InternalOrb[] = [];
+  private readonly shoals: InternalShoal[] = [];
+  private nextOrbId = 1;
+
+  initShoals(plans: readonly CampaignShoalPlan[]): void {
+    this.shoals.length = 0;
+    for (let i = 0; i < plans.length; i += 1) {
+      const p = plans[i];
+      if (p === undefined) continue;
+      this.shoals.push({
+        id: p.id, x_M: p.x_M, y_M: p.y_M, tier: p.tier, richness: p.richness,
+        activeOrbs: 0, respawnTimerS: 0,
+      });
+    }
+  }
+
+  private pushOrb(
+    x_M: number, y_M: number, vx_MS: number, vy_MS: number,
+    valueR: number, kind: SalvageOrbKind, maxAgeS: number, shoalIdx = -1,
+  ): void {
+    if (valueR <= 0) return;
+    if (this.orbs.length >= MAX_ORBS) {
+      const oldest = this.orbs.findIndex((o) => o.kind !== 'wreck');
+      if (oldest >= 0) {
+        const rem = this.orbs[oldest];
+        if (rem !== undefined && rem.shoalIdx >= 0 && this.shoals[rem.shoalIdx] !== undefined) {
+          this.shoals[rem.shoalIdx]!.activeOrbs = Math.max(0, this.shoals[rem.shoalIdx]!.activeOrbs - 1);
+        }
+        swapPop(this.orbs, oldest);
+      } else {
+        return;
+      }
+    }
+    this.orbs.push({
+      id: this.nextOrbId, x_M, y_M, vx_MS, vy_MS,
+      valueR, kind, ageS: 0, maxAgeS, attractedToShipId: null, shoalIdx,
+    });
+    this.nextOrbId += 1;
+    if (shoalIdx >= 0 && this.shoals[shoalIdx] !== undefined) {
+      this.shoals[shoalIdx]!.activeOrbs += 1;
+    }
+  }
+
+  spawnCombatSalvage(
+    x_M: number, y_M: number, totalValueR: number, kind: 'scrap' | 'elite',
+    prng: SeededPrng, count = 1,
+  ): void {
+    const orbsToSpawn = Math.max(1, count);
+    const perOrb = Math.max(1, Math.round(totalValueR / orbsToSpawn));
+    for (let i = 0; i < orbsToSpawn; i += 1) {
+      const a = prng.nextRange(0, Math.PI * 2);
+      const spd = prng.nextRange(3, 8.5);
+      this.pushOrb(x_M, y_M, Math.cos(a) * spd, Math.sin(a) * spd, perOrb, kind, ORB_LIFETIME_S);
+    }
+  }
+
+  spawnWreckBuoy(x_M: number, y_M: number, valueR: number): void {
+    for (let i = this.orbs.length - 1; i >= 0; i -= 1) {
+      if (this.orbs[i]?.kind === 'wreck') swapPop(this.orbs, i);
+    }
+    this.pushOrb(x_M, y_M, 0, 0, valueR, 'wreck', Number.POSITIVE_INFINITY);
+  }
+
+  step(
+    dt: number,
+    prng: SeededPrng,
+    focusX_M: number,
+    focusY_M: number,
+    ships: readonly Ship[],
+    progression: CampaignProgression,
+  ): void {
+    // 1. Stream & replenish local Resource Shoals around active play bubble
+    for (let i = 0; i < this.shoals.length; i += 1) {
+      const shoal = this.shoals[i];
+      if (shoal === undefined || shoal.activeOrbs >= SHOAL_MAX_ORBS) continue;
+      if (Math.hypot(shoal.x_M - focusX_M, shoal.y_M - focusY_M) > SHOAL_STREAM_RADIUS_M) continue;
+
+      if (shoal.activeOrbs === 0 && shoal.respawnTimerS <= 0) {
+        for (let k = 0; k < 2; k += 1) {
+          const a = prng.nextRange(0, Math.PI * 2);
+          const dist = prng.nextRange(4, 14);
+          this.pushOrb(
+            shoal.x_M + Math.cos(a) * dist, shoal.y_M + Math.sin(a) * dist,
+            Math.cos(a) * 1.5, Math.sin(a) * 1.5,
+            Math.round(9 * shoal.richness), 'shoal', ORB_LIFETIME_S * 1.6, i,
+          );
+        }
+        shoal.respawnTimerS = SHOAL_RESPAWN_S;
+      } else {
+        shoal.respawnTimerS -= dt;
+        if (shoal.respawnTimerS <= 0) {
+          shoal.respawnTimerS = SHOAL_RESPAWN_S;
+          const a = prng.nextRange(0, Math.PI * 2);
+          const dist = prng.nextRange(4, 15);
+          this.pushOrb(
+            shoal.x_M + Math.cos(a) * dist, shoal.y_M + Math.sin(a) * dist,
+            0, 0, Math.round(9 * shoal.richness), 'shoal', ORB_LIFETIME_S * 1.6, i,
+          );
+        }
+      }
+    }
+
+    // 2. Step salvage orbs: hydrodynamic damping, magnetic attraction & pickup
+    const magnetR = progression.getMagnetRadiusM();
+    const holdOpen = progression.getUnbankedR() < progression.getCargoCapR();
+    const damp = Math.exp(-2.4 * dt);
+
+    for (let i = this.orbs.length - 1; i >= 0; i -= 1) {
+      const orb = this.orbs[i];
+      if (orb === undefined) continue;
+      if (Number.isFinite(orb.maxAgeS)) {
+        orb.ageS += dt;
+        if (orb.ageS >= orb.maxAgeS) {
+          if (orb.shoalIdx >= 0 && this.shoals[orb.shoalIdx] !== undefined) {
+            this.shoals[orb.shoalIdx]!.activeOrbs = Math.max(0, this.shoals[orb.shoalIdx]!.activeOrbs - 1);
+          }
+          swapPop(this.orbs, i);
+          continue;
+        }
+      }
+
+      orb.vx_MS *= damp;
+      orb.vy_MS *= damp;
+      orb.attractedToShipId = null;
+
+      let nearestShip: Ship | null = null;
+      let nearestDist = Infinity;
+      const effMagnet = orb.kind === 'wreck' ? Math.max(magnetR, 44) : magnetR;
+      const canAttract = orb.kind === 'wreck' || holdOpen;
+
+      if (canAttract) {
+        for (let s = 0; s < ships.length; s += 1) {
+          const ship = ships[s];
+          if (ship === undefined || ship.faction !== 'player') continue;
+          const pos = ship.body.translation();
+          const d = Math.hypot(pos.x - orb.x_M, pos.y - orb.y_M);
+          if (d <= effMagnet && d < nearestDist) {
+            nearestDist = d;
+            nearestShip = ship;
+          }
+        }
+      }
+
+      if (nearestShip !== null) {
+        const pos = nearestShip.body.translation();
+        const dx = pos.x - orb.x_M;
+        const dy = pos.y - orb.y_M;
+        const dist = Math.max(nearestDist, 1e-4);
+        if (dist <= ORB_PICKUP_RADIUS_M) {
+          if (orb.kind === 'wreck') {
+            progression.addSalvageR(orb.valueR, false);
+            progression.wreckBuoy = null;
+          } else {
+            progression.addSalvageR(orb.valueR, true);
+          }
+          if (orb.shoalIdx >= 0 && this.shoals[orb.shoalIdx] !== undefined) {
+            this.shoals[orb.shoalIdx]!.activeOrbs = Math.max(0, this.shoals[orb.shoalIdx]!.activeOrbs - 1);
+          }
+          swapPop(this.orbs, i);
+          continue;
+        }
+        orb.attractedToShipId = nearestShip.id;
+        const pull = 125 * dt;
+        orb.vx_MS += (dx / dist) * pull;
+        orb.vy_MS += (dy / dist) * pull;
+        const spd = Math.hypot(orb.vx_MS, orb.vy_MS);
+        if (spd > 48) {
+          orb.vx_MS = (orb.vx_MS / spd) * 48;
+          orb.vy_MS = (orb.vy_MS / spd) * 48;
+        }
+      }
+
+      orb.x_M += orb.vx_MS * dt;
+      orb.y_M += orb.vy_MS * dt;
+    }
+  }
+
+  fillViews(outOrbs: ReadonlySalvageOrbView[], outShoals: ReadonlyShoalView[]): void {
+    outOrbs.length = 0;
+    for (let i = 0; i < this.orbs.length; i += 1) {
+      const o = this.orbs[i];
+      if (o !== undefined) {
+        outOrbs.push({
+          id: o.id, x_M: o.x_M, y_M: o.y_M, vx_MS: o.vx_MS, vy_MS: o.vy_MS,
+          valueR: o.valueR, kind: o.kind, attractedToShipId: o.attractedToShipId,
+        });
+      }
+    }
+    outShoals.length = 0;
+    for (let i = 0; i < this.shoals.length; i += 1) {
+      const s = this.shoals[i];
+      if (s !== undefined) {
+        outShoals.push({
+          id: s.id, x_M: s.x_M, y_M: s.y_M, tier: s.tier, richness: s.richness, activeOrbs: s.activeOrbs,
+        });
+      }
+    }
+  }
+
+  clear(): void {
+    this.orbs.length = 0;
+    this.shoals.length = 0;
+  }
+}

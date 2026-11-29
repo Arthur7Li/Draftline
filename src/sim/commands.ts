@@ -1,4 +1,5 @@
 import type { ShipBlueprint } from '../schemas/blueprint';
+import type { AdmiraltyUpgradeId } from '../schemas/campaign';
 import type { FactionId } from './shipTypes';
 
 export type SimCommand =
@@ -21,4 +22,9 @@ export type SimCommand =
   | { readonly type: 'spawn_blueprint_ship'; readonly blueprint: ShipBlueprint; readonly faction: FactionId }
   | { readonly type: 'take_command_allied' }
   | { readonly type: 'respawn_flagship'; readonly blueprint?: ShipBlueprint }
-  | { readonly type: 'instant_dock_repair' };
+  | { readonly type: 'instant_dock_repair' }
+  | { readonly type: 'unlock_block'; readonly blockId: string }
+  | { readonly type: 'buy_admiralty_upgrade'; readonly upgradeId: AdmiraltyUpgradeId }
+  | { readonly type: 'commission_escort'; readonly blueprint: ShipBlueprint }
+  | { readonly type: 'fast_transit_port'; readonly portId: string }
+  | { readonly type: 'bank_salvage_now' };

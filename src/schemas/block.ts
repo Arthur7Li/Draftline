@@ -94,6 +94,9 @@ export const BlockDefSchema = z.object({
   paletteGroup: PaletteGroupSchema.optional(),
   emblem: BlockEmblemSchema.default('default'),
   summary: z.string().default(''),
+  pointCost: z.number().int().nonnegative().default(10),
+  unlockCost: z.number().int().nonnegative().default(0),
+  techTier: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
   weapon: WeaponSpecSchema.optional(),
 });
 export type BlockDef = z.infer<typeof BlockDefSchema>;

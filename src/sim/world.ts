@@ -3,7 +3,7 @@ import { CORVETTE_MK1_BLUEPRINT } from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignConfig, DifficultyMode, GameMode } from '../schemas/campaign';
 import { stepFleetAi } from './ai';
-import { ArenaTerrain, createInitialWorldState, syncWorldStateView } from './arena';
+import { ArenaTerrain, createInitialWorldState, syncWorldStateView, type MutablePortRecord } from './arena';
 import { CampaignDirector, type CampaignWorldHost } from './campaignDirector';
 import { generateCampaignWorld } from './campaignGenerator';
 import type { SimCommand } from './commands';
@@ -20,52 +20,39 @@ import { Ship } from './ship';
 import type { ColliderRegistryCallbacks, FactionId } from './shipTypes';
 import { stepShipTurrets, type ProjectileSpawnParams } from './turrets';
 import { executeWorldCommand, type WorldCommandHost } from './worldCommands';
-import type {
-  ColliderSlotRef, MutableWorldState, ReadonlyArenaBounds, ReadonlyObstacleView,
-  ReadonlyPortView, ReadonlyWorldState, WorldOptions,
-} from './worldTypes';
+import type { ColliderSlotRef, MutableWorldState, ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState, WorldOptions } from './worldTypes';
 
 export type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 export type {
-  ColliderSlotRef, ReadonlyArenaBounds, ReadonlyFleetBlipView,
-  ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState, WorldOptions,
+  ColliderSlotRef, ReadonlyActiveCaptureView, ReadonlyArenaBounds, ReadonlyCampaignProgressionView,
+  ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlyWorldState, WorldOptions,
 } from './worldTypes';
 
 const CAMPAIGN_SENSOR_RANGE_M = 280;
+const LOCAL_OBSTACLE_RADIUS_M = 950;
 
 /** Headless deterministic simulation root for both Arena sandbox and open-world Campaign Mode. */
 export class World implements WorldCommandHost, CampaignWorldHost {
-  private readonly rapier: typeof RAPIER;
-  private readonly sandbox: boolean;
-  private readonly mode: GameMode;
-  private readonly difficulty: DifficultyMode;
-  private readonly friendlyFire: boolean;
-  private readonly campaignConfig: CampaignConfig | null;
-  private rapierWorld: RAPIER.World;
-  private prng: SeededPrng;
-  private tick = 0;
-  private simTimeS = 0;
-  private paused = false;
-  private pendingStepOnce = false;
-  private disposed = false;
-  private nextEntityId = 1;
-  private flagshipId: number | null = null;
-  private lastPlayerBlueprint: ShipBlueprint | null = null;
-  private campaignDirector: CampaignDirector | null = null;
-  private readonly commandQueue: SimCommand[] = [];
-  private readonly ships: Ship[] = [];
-  private readonly debrisManager = new DebrisManager();
-  private readonly colliderToSlot = new Map<number, ColliderSlotRef>();
-  private readonly arena = new ArenaTerrain();
-  private readonly projectileManager = new ProjectileManager();
-  private readonly stateView: MutableWorldState;
+  private readonly rapier: typeof RAPIER; private readonly sandbox: boolean;
+  private readonly mode: GameMode; private readonly difficulty: DifficultyMode;
+  private readonly friendlyFire: boolean; private readonly campaignConfig: CampaignConfig | null;
+  private rapierWorld: RAPIER.World; private prng: SeededPrng;
+  private tick = 0; private simTimeS = 0; private paused = false; private pendingStepOnce = false;
+  private disposed = false; private nextEntityId = 1; private flagshipId: number | null = null;
+  private lastPlayerBlueprint: ShipBlueprint | null = null; private campaignDirector: CampaignDirector | null = null;
+  private readonly commandQueue: SimCommand[] = []; private readonly ships: Ship[] = [];
+  private readonly nearbyObstacles: ReadonlyObstacleView[] = []; private readonly debrisManager = new DebrisManager();
+  private readonly colliderToSlot = new Map<number, ColliderSlotRef>(); private readonly arena = new ArenaTerrain();
+  private readonly projectileManager = new ProjectileManager(); private readonly stateView: MutableWorldState;
 
   private readonly handleSpawnProjectile = (params: ProjectileSpawnParams): void => { this.projectileManager.spawn(this.allocId(), params); };
   private readonly debrisDamageHost: DebrisDamageHost = {
     getChunks: () => this.debrisManager.getChunks(),
     lookupByCollider: (handle) => this.debrisManager.lookupByCollider(handle),
     damageSlot: (debrisId, slotIndex, damage) => {
-      this.debrisManager.damageSlot(debrisId, slotIndex, damage, this.rapier, this.rapierWorld, this.allocId);
+      this.debrisManager.damageSlot(debrisId, slotIndex, damage, this.rapier, this.rapierWorld, this.allocId, (def, wx, wy, faction, isElite) => {
+        if (faction === 'enemy') this.campaignDirector?.onEnemyDebrisDestroyed(def, wx, wy, isElite, this.prng);
+      });
     },
   };
 
@@ -88,13 +75,12 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   private initPopulation(): void {
     if (this.campaignConfig !== null) {
       this.campaignDirector = new CampaignDirector(generateCampaignWorld(this.campaignConfig), this);
-      this.lastPlayerBlueprint = this.campaignDirector.getSpawnCoords().blueprint;
+      this.lastPlayerBlueprint = this.campaignDirector.getSpawnCoords(this).blueprint;
     } else if (this.sandbox) {
       this.flagshipId = populateSandboxArena(this);
       this.lastPlayerBlueprint = this.getFlagship()?.blueprint ?? CORVETTE_MK1_BLUEPRINT;
     }
   }
-
   private createRapierWorld(): RAPIER.World { const w = new this.rapier.World({ x: 0, y: 0 }); w.timestep = FIXED_DT; return w; }
   private allocId = (): number => { const id = this.nextEntityId; this.nextEntityId += 1; return id; };
   private assertNotDisposed(): void { if (this.disposed) throw new Error('Cannot operate on a disposed World.'); }
@@ -103,8 +89,15 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       this.stateView, this.tick, this.simTimeS, this.prng.getSeed(), this.paused, this.rapierWorld, this.flagshipId,
       this.campaignDirector?.getDockedPortName() ?? null, this.ships, this.debrisManager.getChunks(), this.arena, this.projectileManager,
     );
-    if (this.campaignDirector !== null) this.campaignDirector.fillBlipViews(this.stateView.fleetBlips);
-    else this.stateView.fleetBlips.length = 0;
+    if (this.campaignDirector !== null) {
+      this.campaignDirector.fillBlipViews(this.stateView.fleetBlips);
+      this.campaignDirector.salvage.fillViews(this.stateView.salvageOrbs, this.stateView.shoals);
+      this.stateView.activeCapturePort = this.campaignDirector.getActiveCapturePort();
+      this.stateView.progression = this.campaignDirector.progression.getView(this.campaignDirector.getActiveEscortCount());
+    } else {
+      this.stateView.fleetBlips.length = 0; this.stateView.salvageOrbs.length = 0; this.stateView.shoals.length = 0;
+      this.stateView.activeCapturePort = null; this.stateView.progression = null;
+    }
   }
   private findShipById(shipId: number): { readonly index: number; readonly ship: Ship } | null {
     for (let i = 0; i < this.ships.length; i += 1) {
@@ -118,9 +111,14 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   getShips(): readonly Ship[] { return this.ships; }
   getObstacles(): readonly ReadonlyObstacleView[] { return this.stateView.obstacles; }
   getPorts(): readonly ReadonlyPortView[] { return this.stateView.ports; }
+  getMutablePorts(): MutablePortRecord[] { return this.arena.getMutablePorts(); }
+  bumpPortRevision(): void { this.arena.bumpPortRevision(); }
+  getSimTimeS(): number { return this.simTimeS; }
+  getCampaignDirector(): CampaignDirector | null { return this.campaignDirector; }
   setPaused(paused: boolean): void { this.paused = paused; if (!paused) this.pendingStepOnce = false; }
   requestStepOnce(): void { if (this.paused) this.pendingStepOnce = true; }
   onPlayerBlueprintChanged(bp: ShipBlueprint): void { this.lastPlayerBlueprint = bp; this.campaignDirector?.setPlayerBlueprint(bp); }
+  canApplyFlagshipRefit(bp: ShipBlueprint): boolean { return this.campaignDirector === null || this.campaignDirector.validateRefit(this, bp).ok; }
 
   takeCommandOfAlliedShip(): boolean {
     const chosen = this.ships.find((s) => s.faction === 'player' && s.id !== this.flagshipId);
@@ -132,47 +130,38 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.syncStateView();
     return true;
   }
-
   respawnFlagship(blueprint?: ShipBlueprint): Ship | null {
     const bp = blueprint ?? this.lastPlayerBlueprint ?? CORVETTE_MK1_BLUEPRINT;
+    if (this.campaignDirector !== null && !this.campaignDirector.validateRefit(this, bp, true).ok) return null;
     this.onPlayerBlueprintChanged(bp);
     const prev = this.getFlagship();
     if (prev !== null) this.removeShip(prev.id);
-    const s = this.campaignDirector?.getSpawnCoords();
+    const s = this.campaignDirector?.getSpawnCoords(this);
     const next = this.spawnShip(bp, s?.x_M ?? -42, s?.y_M ?? 0, s?.rotRad ?? 0, 'player', false, 1);
     this.flagshipId = next.id;
     this.campaignDirector?.updateDockedPort(this);
     this.syncStateView();
     return next;
   }
-
   instantDockRepair(): boolean {
     const flagship = this.getFlagship();
-    if (flagship === null) return false;
-    if (this.mode === 'campaign' && this.campaignDirector?.getDockedPortName() === null) return false;
+    if (flagship === null || (this.mode === 'campaign' && this.campaignDirector?.getDockedPortName() === null)) return false;
     flagship.repairAll();
     this.syncStateView();
     return true;
   }
-
   resetWorld(seed?: number): void {
     const nextSeed = seed ?? this.prng.getSeed();
-    this.ships.length = 0; this.debrisManager.clear(); this.arena.clear();
-    this.colliderToSlot.clear(); this.projectileManager.clear();
+    this.ships.length = 0; this.debrisManager.clear(); this.arena.clear(); this.colliderToSlot.clear(); this.projectileManager.clear();
     this.flagshipId = null; this.nextEntityId = 1;
     this.rapierWorld.free(); this.rapierWorld = this.createRapierWorld();
-    this.prng = new SeededPrng(nextSeed); this.tick = 0; this.simTimeS = 0;
-    this.paused = false; this.pendingStepOnce = false;
+    this.prng = new SeededPrng(nextSeed); this.tick = 0; this.simTimeS = 0; this.paused = false; this.pendingStepOnce = false;
     this.initPopulation();
   }
-
   enqueueCommand(command: SimCommand): void { this.assertNotDisposed(); this.commandQueue.push(command); }
   drainCommands(): void {
     this.assertNotDisposed();
-    for (let i = 0; i < this.commandQueue.length; i += 1) {
-      const cmd = this.commandQueue[i];
-      if (cmd !== undefined) executeWorldCommand(this, cmd);
-    }
+    for (let i = 0; i < this.commandQueue.length; i += 1) { const cmd = this.commandQueue[i]; if (cmd !== undefined) executeWorldCommand(this, cmd); }
     this.commandQueue.length = 0;
     this.syncStateView();
   }
@@ -182,9 +171,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       const slotIndex = ship !== undefined ? ship.findAliveSlotAtWorldPoint(worldX_M, worldY_M) : -1;
       if (ship !== undefined && slotIndex >= 0) return this.destroyShipSlot(ship.id, slotIndex);
     }
-    if (this.debrisManager.destroyBlockAtPoint(worldX_M, worldY_M, this.rapier, this.rapierWorld, this.allocId)) {
-      this.syncStateView(); return true;
-    }
+    if (this.debrisManager.destroyBlockAtPoint(worldX_M, worldY_M, this.rapier, this.rapierWorld, this.allocId)) { this.syncStateView(); return true; }
     return false;
   }
   spawnShip(
@@ -219,7 +206,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     }
     this.syncStateView();
   }
-  addPort(port: ReadonlyPortView): void { this.assertNotDisposed(); this.arena.addPort(port); }
+  addPort(port: ReadonlyPortView | Omit<ReadonlyPortView, 'captureProgress' | 'captureState'>): void { this.assertNotDisposed(); this.arena.addPort(port); }
   spawnObstacle(x_M: number, y_M: number, radius_M: number): ReadonlyObstacleView {
     this.assertNotDisposed();
     const view = this.arena.spawnObstacle(this.allocId(), this.rapier, this.rapierWorld, x_M, y_M, radius_M);
@@ -234,19 +221,23 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   }
   damageShipSlot = (shipId: number, slotIndex: number, damage: number): boolean => {
     const found = this.findShipById(shipId);
-    if (found === null) return false;
-    return found.ship.applySlotDamage(slotIndex, damage) ? this.destroyShipSlot(shipId, slotIndex) : false;
+    return found === null ? false : found.ship.applySlotDamage(slotIndex, damage) ? this.destroyShipSlot(shipId, slotIndex) : false;
   };
   destroyShipSlot(shipId: number, slotIndex: number): boolean {
     this.assertNotDisposed();
     const found = this.findShipById(shipId);
     if (found === null) return false;
-    const result = destroyShipSlotAndFracture(found.ship, slotIndex, this.rapier, this.rapierWorld, this.allocId, this.debrisManager.registry);
+    const ship = found.ship; const slot = ship.slots[slotIndex];
+    const shipPos = ship.body.translation(); const shipRot = ship.body.rotation();
+    const hitWx = slot !== undefined ? shipPos.x + slot.localX_M * Math.cos(shipRot) - slot.localY_M * Math.sin(shipRot) : shipPos.x;
+    const hitWy = slot !== undefined ? shipPos.y + slot.localX_M * Math.sin(shipRot) + slot.localY_M * Math.cos(shipRot) : shipPos.y;
+    const result = destroyShipSlotAndFracture(ship, slotIndex, this.rapier, this.rapierWorld, this.allocId, this.debrisManager.registry);
     this.debrisManager.addChunks(result.spawnedDebris);
-    if (result.coreDestroyed) {
-      found.ship.dispose(); this.ships.splice(found.index, 1);
-      if (this.flagshipId === shipId) this.flagshipId = null;
+    if (this.campaignDirector !== null) {
+      if (ship.faction === 'enemy' && slot !== undefined) this.campaignDirector.onEnemyBlockDestroyed(slot.def, hitWx, hitWy, ship.isElite, result.coreDestroyed, ship, this.prng, this.simTimeS);
+      else if (result.coreDestroyed && this.flagshipId === shipId) this.campaignDirector.onFlagshipDestroyed(shipPos.x, shipPos.y, this.simTimeS);
     }
+    if (result.coreDestroyed) { ship.dispose(); this.ships.splice(found.index, 1); if (this.flagshipId === shipId) this.flagshipId = null; }
     this.syncStateView();
     return true;
   }
@@ -256,9 +247,13 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.drainCommands();
     if (this.paused && !this.pendingStepOnce) return false;
     this.pendingStepOnce = false;
-
-    const sensorRange = this.mode === 'campaign' ? CAMPAIGN_SENSOR_RANGE_M : Infinity;
-    stepFleetAi(this.ships, this.stateView.obstacles, this.arena.getBounds(), sensorRange);
+    let obsForTick = this.stateView.obstacles;
+    if (this.mode === 'campaign') {
+      const fPos = this.getFlagship()?.body.translation();
+      this.arena.fillNearbyObstacles(fPos?.x ?? 0, fPos?.y ?? 0, LOCAL_OBSTACLE_RADIUS_M, this.nearbyObstacles);
+      obsForTick = this.nearbyObstacles;
+    }
+    stepFleetAi(this.ships, obsForTick, this.arena.getBounds(), this.mode === 'campaign' ? CAMPAIGN_SENSOR_RANGE_M : Infinity);
     const activeProj = this.projectileManager.getActiveProjectiles();
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
@@ -266,7 +261,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       ship.body.resetForces(true); ship.body.resetTorques(true);
       applyShipHelm(ship.body, ship.slots, ship.throttleInput, ship.turnInput);
       applyHydrodynamicDrag(ship.body, ship.slots);
-      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships, this.stateView.obstacles);
+      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships, obsForTick);
     }
     this.debrisManager.applyDragAll();
     this.rapierWorld.step();
@@ -275,8 +270,12 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       FIXED_DT, this.rapier, this.rapierWorld, this.ships,
       this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider,
     );
-    for (let i = 0; i < this.ships.length; i += 1) this.ships[i]?.stepRegrowth(FIXED_DT);
-    this.campaignDirector?.step(this, FIXED_DT);
+    const repairMult = this.campaignDirector?.progression.getRepairRateMult() ?? 1;
+    for (let i = 0; i < this.ships.length; i += 1) {
+      const ship = this.ships[i];
+      if (ship !== undefined) ship.stepRegrowth(FIXED_DT * (ship.faction === 'player' ? repairMult : 1));
+    }
+    this.campaignDirector?.step(this, FIXED_DT, this.simTimeS);
     this.debrisManager.stepExpiry(this.rapierWorld, FIXED_DT);
     this.syncStateView();
     return true;

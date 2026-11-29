@@ -34,7 +34,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
       <DrydockPanel
         editor={session.editor}
         controller={session.editorController}
-        isArenaMode={snap.world.getState().mode === 'arena'}
+        world={snap.world}
         onLaunchFlagship={(bp) => session.leaveDrydock(bp)}
         onSpawnShip={session.spawnInArena}
         onCancelDrydock={() => session.leaveDrydock(null)}

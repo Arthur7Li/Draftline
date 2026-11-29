@@ -15,6 +15,7 @@ export interface BlueprintAnalysis {
   readonly length_M: number;
   readonly beam_M: number;
   readonly massT: number;
+  readonly totalPoints: number;
   readonly comX_M: number;
   readonly comY_M: number;
   readonly forwardThrustKN: number;
@@ -71,6 +72,7 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
   let minGy = 0;
   let maxGy = 0;
   let massT = 0;
+  let totalPoints = 0;
   let weightedX = 0;
   let weightedY = 0;
   let wettedSum = 0;
@@ -112,6 +114,7 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     }
 
     massT += def.massT;
+    totalPoints += def.pointCost;
     weightedX += cx * def.massT;
     weightedY += cy * def.massT;
     wettedSum += def.shape === 'wedge' ? 0.5 : 1.0;
@@ -192,6 +195,7 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     length_M: (maxGx - minGx + 1) * CELL_SIZE_M,
     beam_M: (maxGy - minGy + 1) * CELL_SIZE_M,
     massT,
+    totalPoints,
     comX_M,
     comY_M,
     forwardThrustKN,
@@ -215,6 +219,27 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
 export function sanitizeSlugId(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36);
   return `custom:${slug.length > 0 ? slug : 'vessel'}`;
+}
+
+export function computeBlueprintPoints(bp: ShipBlueprint): number {
+  let pts = 0;
+  for (let i = 0; i < bp.blocks.length; i += 1) {
+    const b = bp.blocks[i];
+    if (b !== undefined) pts += getBlockDef(b.blockId).pointCost;
+  }
+  return pts;
+}
+
+export function findLockedBlockIds(bp: ShipBlueprint, unlockedIds: ReadonlySet<string>): string[] {
+  const locked: string[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < bp.blocks.length; i += 1) {
+    const b = bp.blocks[i];
+    if (b === undefined || unlockedIds.has(b.blockId) || seen.has(b.blockId)) continue;
+    seen.add(b.blockId);
+    locked.push(b.blockId);
+  }
+  return locked;
 }
 
 export function buildValidatedBlueprint(

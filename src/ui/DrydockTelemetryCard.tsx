@@ -3,12 +3,14 @@ import type { BlueprintAnalysis } from '../sim/blueprintStats';
 interface DrydockTelemetryCardProps {
   readonly analysis: BlueprintAnalysis;
   readonly spawnToast: string | null;
+  readonly pCap: number | null;
   readonly onPruneDisconnected: () => void;
 }
 
 export function DrydockTelemetryCard({
   analysis,
   spawnToast,
+  pCap,
   onPruneDisconnected,
 }: DrydockTelemetryCardProps) {
   const absYaw = Math.abs(analysis.netYawTorqueKNM);
@@ -36,6 +38,10 @@ export function DrydockTelemetryCard({
         <dt className="text-slate-400">Blocks (Conn.)</dt>
         <dd className="text-right tabular-nums text-slate-100">
           {analysis.connectedCount} / {analysis.totalCount}
+        </dd>
+        <dt className="text-slate-400">Hull Budget (P)</dt>
+        <dd className={`text-right tabular-nums font-semibold ${pCap !== null && analysis.totalPoints > pCap ? 'text-red-400' : 'text-amber-300'}`}>
+          {pCap !== null ? `${analysis.totalPoints} / ${pCap} P` : `${analysis.totalPoints} P`}
         </dd>
         <dt className="text-slate-400">Hull Size (L × B)</dt>
         <dd className="text-right tabular-nums text-slate-100">

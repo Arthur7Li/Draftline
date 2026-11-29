@@ -1,23 +1,21 @@
 import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
 import { ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
+import type { CampaignDirector, CampaignWorldHost } from './campaignDirector';
 import type { SimCommand } from './commands';
-import type { SeededPrng } from './prng';
 import { respawnSandboxTargets, spawnSkirmishWave, type SandboxHost } from './sandbox';
-import type { Ship } from './ship';
 
-export interface WorldCommandHost extends SandboxHost {
+export interface WorldCommandHost extends Omit<SandboxHost, 'spawnShip'>, CampaignWorldHost {
   setPaused(paused: boolean): void;
   requestStepOnce(): void;
   resetWorld(seed?: number): void;
-  getFlagship(): Ship | null;
-  setFlagshipId(shipId: number | null): void;
-  removeShip(shipId: number): boolean;
-  getPrng(): SeededPrng;
+  getSimTimeS(): number;
+  getCampaignDirector(): CampaignDirector | null;
   destroyBlockAtPoint(worldX_M: number, worldY_M: number): boolean;
   onPlayerBlueprintChanged(bp: ShipBlueprint): void;
   takeCommandOfAlliedShip(): boolean;
-  respawnFlagship(blueprint?: ShipBlueprint): Ship | null;
+  respawnFlagship(blueprint?: ShipBlueprint): import('./ship').Ship | null;
   instantDockRepair(): boolean;
+  canApplyFlagshipRefit(bp: ShipBlueprint): boolean;
 }
 
 export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): void {
@@ -80,6 +78,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'replace_flagship': {
       const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      if (!host.canApplyFlagshipRefit(bp)) break;
       host.onPlayerBlueprintChanged(bp);
       const prev = host.getFlagship();
       const x = prev !== null ? prev.body.translation().x : -95;
@@ -111,6 +110,29 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'instant_dock_repair': {
       host.instantDockRepair();
+      break;
+    }
+    case 'unlock_block': {
+      host.getCampaignDirector()?.unlockBlock(cmd.blockId, host.getSimTimeS());
+      break;
+    }
+    case 'buy_admiralty_upgrade': {
+      host.getCampaignDirector()?.buyUpgrade(cmd.upgradeId, host.getSimTimeS());
+      break;
+    }
+    case 'commission_escort': {
+      host.getCampaignDirector()?.commissionEscort(host, ShipBlueprintSchema.parse(cmd.blueprint), host.getSimTimeS());
+      break;
+    }
+    case 'fast_transit_port': {
+      host.getCampaignDirector()?.fastTransitToPort(host, cmd.portId, host.getSimTimeS());
+      break;
+    }
+    case 'bank_salvage_now': {
+      const dir = host.getCampaignDirector();
+      if (dir !== null && dir.getDockedPortName() !== null) {
+        dir.progression.bankSalvageStep(0, host.getSimTimeS(), true);
+      }
       break;
     }
   }

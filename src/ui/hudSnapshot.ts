@@ -2,7 +2,12 @@ import type { ReadonlyCameraView, Viewport } from '../render/viewport';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { DifficultyMode, GameMode } from '../schemas/campaign';
 import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
-import type { ReadonlyWorldState, World } from '../sim/world';
+import type {
+  ReadonlyActiveCaptureView,
+  ReadonlyCampaignProgressionView,
+  ReadonlyWorldState,
+  World,
+} from '../sim/world';
 import { summarizeShipWeaponGroups, type HudWeaponGroupSummary } from './HudWeaponGroups';
 
 export interface HudShipSummary {
@@ -35,6 +40,8 @@ export interface HudSnapshot {
   readonly enemyCount: number;
   readonly hasSpareAlly: boolean;
   readonly dockedPortName: string | null;
+  readonly activeCapturePort: ReadonlyActiveCaptureView | null;
+  readonly progression: ReadonlyCampaignProgressionView | null;
   readonly projectileCount: number;
   readonly pixelsPerMeter: number;
   readonly followEnabled: boolean;
@@ -76,7 +83,8 @@ export function captureHudSnapshot(
     state: w, camera: c, mode: w.mode, difficulty: w.difficulty, friendlyFire: w.friendlyFire,
     tick: w.tick, simTimeS: w.simTimeS, paused: w.paused,
     debrisCount: w.debris.length, allyCount, enemyCount, hasSpareAlly,
-    dockedPortName: w.dockedPortName, projectileCount: w.projectiles.length,
+    dockedPortName: w.dockedPortName, activeCapturePort: w.activeCapturePort,
+    progression: w.progression, projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter, followEnabled: c.followEnabled,
     debugEnabled: shipRenderer.isDebugEnabled(), ship: summarizeShip(w.flagship),
   };

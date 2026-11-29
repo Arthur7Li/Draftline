@@ -1,25 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_CAMPAIGN_CONFIG,
-  WORLD_SIZE_SPECS,
+  WORLD_SIZE_PRESETS,
   type CampaignConfig,
-  type DensityLevel,
   type DifficultyMode,
   type StarterShipId,
-  type WorldSizeId,
+  type WorldSizePresetId,
 } from '../schemas/campaign';
 import { generateCampaignWorld } from '../sim/campaignGenerator';
+import { drawCampaignPreview } from './CampaignPreviewCanvas';
 
 interface CampaignSetupScreenProps {
   readonly onBack: () => void;
   readonly onLaunch: (config: CampaignConfig) => void;
 }
-
-const DENSITY_OPTIONS: readonly { readonly id: DensityLevel; readonly label: string }[] = [
-  { id: 'low', label: 'Sparse' },
-  { id: 'medium', label: 'Standard' },
-  { id: 'high', label: 'Rich' },
-];
 
 export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenProps) {
   const [config, setConfig] = useState<CampaignConfig>(DEFAULT_CAMPAIGN_CONFIG);
@@ -27,120 +21,51 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
   const plan = useMemo(() => generateCampaignWorld(config), [config]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas === null) return;
-    const ctx = canvas.getContext('2d');
-    if (ctx === null) return;
-    const size = canvas.width;
-    const pad = 16;
-    const half = plan.halfWidth_M;
-    const scale = (size - pad * 2) / (half * 2);
-    const toPx = (x: number, y: number): [number, number] => [size * 0.5 + x * scale, size * 0.5 + y * scale];
-
-    ctx.fillStyle = '#07111a';
-    ctx.fillRect(0, 0, size, size);
-
-    // Threat ring guides
-    for (const frac of [0.42, 0.72, 1.0]) {
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, half * frac * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = frac > 0.9 ? '#1e3a5f' : 'rgba(56, 189, 248, 0.16)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    // Outer theater border
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
-
-    // Archipelago islands
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 0.8;
-    for (const isl of plan.islands) {
-      const [ix, iy] = toPx(isl.x_M, isl.y_M);
-      ctx.beginPath();
-      ctx.arc(ix, iy, Math.max(1.8, isl.radius_M * scale), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Roaming Elite Agent patrol routes + diamonds
-    for (const f of plan.fleets) {
-      if (!f.isElite) continue;
-      ctx.beginPath();
-      f.patrolWaypoints.forEach((wp, idx) => { const [wx, wy] = toPx(wp.x_M, wp.y_M); if (idx === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy); });
-      ctx.closePath();
-      ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
-      const [fx, fy] = toPx(f.x_M, f.y_M);
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.moveTo(fx, fy - 4.5); ctx.lineTo(fx + 4.5, fy); ctx.lineTo(fx, fy + 4.5); ctx.lineTo(fx - 4.5, fy);
-      ctx.closePath(); ctx.fill();
-    }
-
-    // Naval Ports
-    for (const port of plan.ports) {
-      const [px, py] = toPx(port.x_M, port.y_M);
-      const color = port.faction === 'player' ? '#38bdf8' : port.faction === 'neutral' ? '#f59e0b' : '#ef4444';
-      ctx.beginPath();
-      ctx.arc(px, py, Math.max(5, port.radius_M * scale), 0, Math.PI * 2);
-      ctx.fillStyle = `${color}22`;
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = port.isHomePort ? 2 : 1.2;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(px, py, port.isHomePort ? 3.5 : 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
+    if (canvasRef.current !== null) drawCampaignPreview(canvasRef.current, plan);
   }, [plan]);
 
-  const randomizeSeed = () => {
-    setConfig((c) => ({ ...c, seed: Math.floor(100000 + Math.random() * 899999) }));
+  const selectPreset = (presetId: Exclude<WorldSizePresetId, 'custom'>, worldSizeKm: number) => {
+    setConfig((c) => ({ ...c, worldSizePreset: presetId, worldSizeKm }));
   };
 
-  const renderDensityRow = (
+  const renderSlider = (
     label: string,
-    value: DensityLevel,
-    onChange: (next: DensityLevel) => void,
-    labels: readonly [string, string, string] = ['Sparse', 'Standard', 'Rich'],
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    displayValue: string,
+    onChange: (next: number) => void,
   ) => (
     <div>
-      <div className="mb-1 text-[11px] font-semibold text-slate-300">{label}</div>
-      <div className="grid grid-cols-3 gap-1.5">
-        {DENSITY_OPTIONS.map((opt, idx) => (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => onChange(opt.id)}
-            className={`cursor-pointer rounded border px-2 py-1 text-xs font-medium ${
-              value === opt.id
-                ? 'border-sky-400 bg-sky-900/60 text-sky-200'
-                : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {labels[idx] ?? opt.label}
-          </button>
-        ))}
+      <div className="mb-0.5 flex items-center justify-between text-[11px]">
+        <span className="font-semibold text-slate-300">{label}</span>
+        <span className="tabular-nums font-bold text-sky-300">{displayValue}</span>
       </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-1.5 w-full cursor-pointer accent-sky-400"
+      />
     </div>
   );
 
   const eliteCount = plan.fleets.filter((f) => f.isElite).length;
+  const areaKm2 = Math.round(config.worldSizeKm * config.worldSizeKm);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-slate-950/92 p-4 font-mono text-slate-100">
-      <div className="grid w-full max-w-5xl gap-6 rounded-xl border border-slate-700/80 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="flex flex-col justify-between gap-4">
+    <div className="pointer-events-auto fixed inset-0 flex items-center justify-center overflow-y-auto bg-slate-950/92 p-4 font-mono text-slate-100">
+      <div className="grid w-full max-w-5xl gap-5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-5 shadow-2xl backdrop-blur-md lg:grid-cols-[1.08fr_0.92fr]">
+        <div className="flex flex-col justify-between gap-3.5">
           <div>
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
               <div>
-                <h1 className="text-xl font-bold tracking-wider text-sky-300">CAMPAIGN WORLD GENERATOR</h1>
-                <p className="text-[11px] text-slate-400">Configure procedural sea theater, environment & ruleset</p>
+                <h1 className="text-lg font-bold tracking-wider text-sky-300">CAMPAIGN WORLD GENERATOR</h1>
+                <p className="text-[11px] text-slate-400">Continuous sea-theater scale, environment & ruleset</p>
               </div>
               <button
                 type="button"
@@ -151,7 +76,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </button>
             </div>
 
-            <div className="mt-4 space-y-3.5">
+            <div className="mt-3 space-y-2.5">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-300">WORLD SEED</label>
                 <div className="flex gap-2">
@@ -159,12 +84,12 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
                     type="number"
                     value={config.seed}
                     onChange={(e) => setConfig((c) => ({ ...c, seed: Math.trunc(Number(e.target.value) || 0) }))}
-                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-sky-200 focus:border-sky-400 focus:outline-none"
+                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-1 text-sm text-sky-200 focus:border-sky-400 focus:outline-none"
                   />
                   <button
                     type="button"
-                    onClick={randomizeSeed}
-                    className="cursor-pointer rounded border border-cyan-700/70 bg-cyan-950/60 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-900/70"
+                    onClick={() => setConfig((c) => ({ ...c, seed: Math.floor(100000 + Math.random() * 899999) }))}
+                    className="cursor-pointer rounded border border-cyan-700/70 bg-cyan-950/60 px-3 py-1 text-xs font-semibold text-cyan-200 hover:bg-cyan-900/70"
                   >
                     Randomize
                   </button>
@@ -172,38 +97,72 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </div>
 
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-300">WORLD SIZE</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['compact', 'standard', 'vast'] as const satisfies readonly WorldSizeId[]).map((sid) => {
-                    const spec = WORLD_SIZE_SPECS[sid];
-                    return (
-                      <button
-                        key={sid}
-                        type="button"
-                        onClick={() => setConfig((c) => ({ ...c, worldSize: sid }))}
-                        className={`cursor-pointer rounded border px-2 py-1.5 text-xs font-semibold ${
-                          config.worldSize === sid
-                            ? 'border-sky-400 bg-sky-900/60 text-white'
-                            : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {spec.label}
-                      </button>
-                    );
-                  })}
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-300">THEATER SCALE PRESETS</span>
+                  {config.worldSizePreset === 'custom' && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">CUSTOM</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {WORLD_SIZE_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => selectPreset(p.id, p.worldSizeKm)}
+                      className={`cursor-pointer rounded border px-1.5 py-1.5 text-[11px] font-semibold ${
+                        config.worldSizePreset === p.id
+                          ? 'border-sky-400 bg-sky-900/60 text-white'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {renderDensityRow('ISLANDS & ARCHIPELAGOS', config.islandDensity, (v) => setConfig((c) => ({ ...c, islandDensity: v })), ['Open Sea', 'Archipelago', 'Dense'])}
-              {renderDensityRow('NAVAL PORTS', config.portDensity, (v) => setConfig((c) => ({ ...c, portDensity: v })))}
-              {renderDensityRow('ELITE ROAMING FLEETS ("AGENTS")', config.eliteFleetDensity, (v) => setConfig((c) => ({ ...c, eliteFleetDensity: v })), ['Low', 'Standard', 'High'])}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded border border-slate-800/90 bg-slate-950/55 p-2.5">
+                {renderSlider(
+                  'World Size (Continuous)', config.worldSizeKm, 3, 24, 0.5,
+                  `${config.worldSizeKm.toFixed(1)} km (${areaKm2} km²)`,
+                  (v) => {
+                    const match = WORLD_SIZE_PRESETS.find((p) => p.worldSizeKm === v);
+                    setConfig((c) => ({ ...c, worldSizeKm: v, worldSizePreset: match?.id ?? 'custom' }));
+                  },
+                )}
+                {renderSlider(
+                  'Archipelago Density', config.islandScale, 0, 2.5, 0.1,
+                  `${Math.round(config.islandScale * 100)}%`,
+                  (v) => setConfig((c) => ({ ...c, islandScale: v })),
+                )}
+                {renderSlider(
+                  'Island Mass / Size', config.islandSizeScale, 0.6, 2.0, 0.1,
+                  `${Math.round(config.islandSizeScale * 100)}%`,
+                  (v) => setConfig((c) => ({ ...c, islandSizeScale: v })),
+                )}
+                {renderSlider(
+                  'Naval Ports', config.portScale, 0.3, 2.5, 0.1,
+                  `${Math.round(config.portScale * 100)}%`,
+                  (v) => setConfig((c) => ({ ...c, portScale: v })),
+                )}
+                {renderSlider(
+                  'Elite Agents', config.eliteFleetScale, 0, 2.5, 0.1,
+                  `${Math.round(config.eliteFleetScale * 100)}%`,
+                  (v) => setConfig((c) => ({ ...c, eliteFleetScale: v })),
+                )}
+                {renderSlider(
+                  'Resource Shoals', config.resourceScale, 0.4, 2.0, 0.1,
+                  `${Math.round(config.resourceScale * 100)}%`,
+                  (v) => setConfig((c) => ({ ...c, resourceScale: v })),
+                )}
+              </div>
 
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-300">DIFFICULTY & COMBAT RULES</div>
+                <div className="mb-1 text-[11px] font-semibold text-slate-300">DIFFICULTY & PROGRESSION RULES</div>
                 <div className="grid grid-cols-2 gap-2">
                   {([
-                    ['casual', 'Casual (Normal)', 'Standard repairs • No Friendly Fire'],
-                    ['hardcore', 'Hardcore (Realistic)', 'Friendly Fire ON • Harsh realistic base'],
+                    ['casual', 'Casual (Normal)', 'Keep 75% R • Sea refits • No FF'],
+                    ['hardcore', 'Hardcore (Realistic)', 'FF ON • Port refits • Wreck R drop'],
                   ] as readonly [DifficultyMode, string, string][]).map(([did, title, desc]) => (
                     <button
                       key={did}
@@ -225,7 +184,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </div>
 
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-300">STARTER GUNBOAT</div>
+                <div className="mb-1 text-[11px] font-semibold text-slate-300">STARTER GUNBOAT (260 P BUDGET)</div>
                 <div className="grid grid-cols-2 gap-2">
                   {([
                     ['core:gunboat_striker', 'Gunboat Striker (25 blk)'],
@@ -263,7 +222,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
             <div className="mb-2 flex items-center justify-between text-xs">
               <span className="font-semibold text-sky-300">LIVE TACTICAL CHART PREVIEW</span>
               <span className="text-[11px] text-slate-400">
-                {plan.halfWidth_M * 2}m × {plan.halfHeight_M * 2}m
+                {(plan.halfWidth_M * 2 / 1000).toFixed(1)} km × {(plan.halfHeight_M * 2 / 1000).toFixed(1)} km
               </span>
             </div>
             <canvas
@@ -275,16 +234,18 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
           </div>
 
           <div className="mt-3 space-y-2 text-[11px]">
-            <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-900/70 p-2 text-center">
+            <div className="grid grid-cols-4 gap-1.5 rounded border border-slate-800 bg-slate-900/70 p-2 text-center">
               <div><div className="text-slate-400">Islands</div><div className="font-bold text-slate-100">{plan.islands.length}</div></div>
-              <div><div className="text-slate-400">Naval Ports</div><div className="font-bold text-sky-300">{plan.ports.length}</div></div>
-              <div><div className="text-slate-400">Elite Agents</div><div className="font-bold text-yellow-300">{eliteCount}</div></div>
+              <div><div className="text-slate-400">Ports</div><div className="font-bold text-sky-300">{plan.ports.length}</div></div>
+              <div><div className="text-slate-400">Elites</div><div className="font-bold text-yellow-300">{eliteCount}</div></div>
+              <div><div className="text-slate-400">Shoals</div><div className="font-bold text-emerald-300">{plan.shoals.length}</div></div>
             </div>
             <div className="flex flex-wrap justify-between gap-2 text-[10px] text-slate-400">
-              <span><span className="text-sky-400">●</span> Allied Harbor</span>
-              <span><span className="text-amber-400">●</span> Neutral Port</span>
-              <span><span className="text-red-400">●</span> Enemy Port</span>
-              <span><span className="text-yellow-400">◆</span> Elite Agent Route</span>
+              <span><span className="text-sky-400">●</span> Allied</span>
+              <span><span className="text-amber-400">●</span> Neutral</span>
+              <span><span className="text-red-400">●</span> Enemy</span>
+              <span><span className="text-emerald-400">●</span> Shoals</span>
+              <span><span className="text-yellow-400">◆</span> Elite Agents</span>
             </div>
           </div>
         </div>

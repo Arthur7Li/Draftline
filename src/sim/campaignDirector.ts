@@ -1,87 +1,67 @@
-import { BUILTIN_BLUEPRINTS, GUNBOAT_STRIKER_BLUEPRINT } from '../data/blueprints';
+import type { BlockDef } from '../schemas/block';
 import type { ShipBlueprint } from '../schemas/blueprint';
-import type { CampaignWaypoint, CampaignWorldPlan } from '../schemas/campaign';
+import type { AdmiraltyUpgradeId, CampaignWaypoint, CampaignWorldPlan } from '../schemas/campaign';
+import type { MutablePortRecord } from './arena';
+import { computeBlueprintPoints } from './blueprintStats';
+import {
+  fillFleetBlipViews,
+  lookupBlueprintById,
+  reconcileActiveBubble,
+  stepFleetRecords,
+  type BubbleHost,
+  type FleetRecord,
+} from './campaignBubble';
+import { findNearestAlliedPort, isEnemyWithinRadius, stepPortCaptureAndDocking } from './campaignPorts';
+import { CampaignProgression, type RefitValidation } from './campaignProgression';
 import type { SeededPrng } from './prng';
+import { SalvageManager } from './salvage';
 import type { Ship } from './ship';
-import type { FactionId } from './shipTypes';
-import type { ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortView } from './worldTypes';
+import type { ReadonlyActiveCaptureView, ReadonlyFleetBlipView, ReadonlyPortView } from './worldTypes';
 
-export interface CampaignWorldHost {
-  getPrng(): SeededPrng;
+export interface CampaignWorldHost extends BubbleHost {
   getFlagship(): Ship | null;
-  getShips(): readonly Ship[];
-  getObstacles(): readonly ReadonlyObstacleView[];
   getPorts(): readonly ReadonlyPortView[];
-  spawnShip(
-    blueprint: ShipBlueprint, x_M?: number, y_M?: number, rotationRad?: number,
-    faction?: FactionId, aiControlled?: boolean, orbitSign?: 1 | -1,
-  ): Ship;
-  removeShip(shipId: number): boolean;
+  getMutablePorts(): MutablePortRecord[];
+  bumpPortRevision(): void;
   spawnObstacle(x_M: number, y_M: number, radius_M: number): unknown;
   setArenaBounds(halfWidth_M: number, halfHeight_M: number, wallThickness_M?: number): unknown;
-  addPort(port: ReadonlyPortView): void;
+  addPort(port: ReadonlyPortView | Omit<ReadonlyPortView, 'captureProgress' | 'captureState'>): void;
   setFlagshipId(shipId: number | null): void;
 }
 
-interface FleetRecord {
-  readonly id: string;
-  readonly name: string;
-  readonly faction: 'player' | 'enemy';
-  readonly isElite: boolean;
-  readonly tier: 1 | 2 | 3;
-  readonly waypoints: readonly CampaignWaypoint[];
-  blueprints: ShipBlueprint[];
-  activeShipIds: number[];
-  x_M: number;
-  y_M: number;
-  headingRad: number;
-  wpIndex: number;
-  state: 'dormant' | 'active' | 'cleared';
-  respawnTimerS: number;
-}
-
-const SPAWN_RADIUS_M = 420;
-const DESPAWN_RADIUS_M = 620;
-const HARD_DESPAWN_RADIUS_M = 760;
-const MAX_ACTIVE_AI_SHIPS = 18;
 const STREAM_INTERVAL_S = 0.25;
-const CLEAR_RESPAWN_DELAY_S = 120;
-
-export function lookupBlueprintById(id: string): ShipBlueprint {
-  return BUILTIN_BLUEPRINTS.find((b) => b.id === id) ?? GUNBOAT_STRIKER_BLUEPRINT;
-}
-
-function isClearSpot(x: number, y: number, obstacles: readonly ReadonlyObstacleView[], halfW: number, halfH: number): boolean {
-  if (Math.abs(x) > halfW - 28 || Math.abs(y) > halfH - 28) return false;
-  for (let i = 0; i < obstacles.length; i += 1) {
-    const o = obstacles[i];
-    if (o !== undefined && Math.hypot(x - o.x_M, y - o.y_M) < o.radius_M + 20) return false;
-  }
-  return true;
-}
 
 /**
- * Streams generated Campaign fleets inside an Active Simulation Bubble while advancing
- * dormant Elite Agent fleets smoothly along their patrol waypoints at zero Rapier cost.
+ * Coordinates Campaign progression, Salvage/Shoals, Naval Port Capture & Fast-Transit,
+ * commissioned Allied Escorts, and the Active Simulation Bubble.
  */
 export class CampaignDirector {
   private readonly plan: CampaignWorldPlan;
   private readonly fleets: FleetRecord[];
+  readonly progression = new CampaignProgression();
+  readonly salvage = new SalvageManager();
+  private readonly escortShipIds: number[] = [];
   private playerBlueprint: ShipBlueprint;
   private dockedPortName: string | null = null;
+  private activeCapturePort: ReadonlyActiveCaptureView | null = null;
   private focusX_M: number;
   private focusY_M: number;
+  private lastDeathX_M: number;
+  private lastDeathY_M: number;
   private streamTimerS = 0;
 
   constructor(plan: CampaignWorldPlan, host: CampaignWorldHost) {
     this.plan = plan;
     this.focusX_M = plan.spawnX_M;
     this.focusY_M = plan.spawnY_M;
+    this.lastDeathX_M = plan.spawnX_M;
+    this.lastDeathY_M = plan.spawnY_M;
     this.playerBlueprint = lookupBlueprintById(plan.config.starterShipId);
 
     host.setArenaBounds(plan.halfWidth_M, plan.halfHeight_M);
     for (const port of plan.ports) host.addPort(port);
     for (const isl of plan.islands) host.spawnObstacle(isl.x_M, isl.y_M, isl.radius_M);
+    this.salvage.initShoals(plan.shoals);
 
     const flagship = host.spawnShip(
       this.playerBlueprint, plan.spawnX_M, plan.spawnY_M, plan.spawnRotRad, 'player', false, 1,
@@ -89,29 +69,34 @@ export class CampaignDirector {
     host.setFlagshipId(flagship.id);
 
     this.fleets = plan.fleets.map((f) => ({
-      id: f.id,
-      name: f.name,
-      faction: f.faction,
-      isElite: f.isElite,
-      tier: f.tier,
-      waypoints: f.patrolWaypoints,
-      blueprints: f.blueprintIds.map(lookupBlueprintById),
-      activeShipIds: [],
-      x_M: f.x_M,
-      y_M: f.y_M,
-      headingRad: f.headingRad,
+      id: f.id, name: f.name, faction: f.faction, isElite: f.isElite, tier: f.tier,
+      waypoints: f.patrolWaypoints, blueprints: f.blueprintIds.map(lookupBlueprintById),
+      activeShipIds: [], x_M: f.x_M, y_M: f.y_M, headingRad: f.headingRad,
       wpIndex: Math.min(1, Math.max(0, f.patrolWaypoints.length - 1)),
-      state: 'dormant',
-      respawnTimerS: 0,
+      state: 'dormant', respawnTimerS: 0,
     }));
-    this.reconcileActiveBubble(host);
+    const playerPorts = plan.ports.filter((p) => p.faction === 'player').length;
+    this.progression.setPortCounts(playerPorts, plan.ports.length);
+    this.reconcile(host);
     this.updateDockedPort(host);
   }
 
   setPlayerBlueprint(bp: ShipBlueprint): void { this.playerBlueprint = bp; }
   getDockedPortName(): string | null { return this.dockedPortName; }
-  getSpawnCoords(): { readonly x_M: number; readonly y_M: number; readonly rotRad: number; readonly blueprint: ShipBlueprint } {
-    return { x_M: this.plan.spawnX_M, y_M: this.plan.spawnY_M, rotRad: this.plan.spawnRotRad, blueprint: this.playerBlueprint };
+  getActiveCapturePort(): ReadonlyActiveCaptureView | null { return this.activeCapturePort; }
+  getActiveEscortCount(): number { return this.escortShipIds.length; }
+
+  getSpawnCoords(host: CampaignWorldHost): { readonly x_M: number; readonly y_M: number; readonly rotRad: number; readonly blueprint: ShipBlueprint } {
+    const portPos = findNearestAlliedPort(host.getPorts(), this.lastDeathX_M, this.lastDeathY_M);
+    return { x_M: portPos.x_M, y_M: portPos.y_M, rotRad: this.plan.spawnRotRad, blueprint: this.playerBlueprint };
+  }
+
+  validateRefit(host: CampaignWorldHost, bp: ShipBlueprint, assumeDocked = false): RefitValidation {
+    const flagship = host.getFlagship();
+    const pos = flagship?.body.translation() ?? { x: this.focusX_M, y: this.focusY_M };
+    const docked = assumeDocked || this.dockedPortName !== null;
+    const enemyNear = !assumeDocked && isEnemyWithinRadius(host.getShips(), pos.x, pos.y, 140);
+    return this.progression.validateRefit(bp, this.plan.config.difficulty, docked, enemyNear);
   }
 
   updateDockedPort(host: CampaignWorldHost): Ship | null {
@@ -124,8 +109,7 @@ export class CampaignDirector {
     const ports = host.getPorts();
     for (let i = 0; i < ports.length; i += 1) {
       const port = ports[i];
-      if (port === undefined || port.faction !== 'player') continue;
-      if (Math.hypot(pos.x - port.x_M, pos.y - port.y_M) <= port.radius_M) {
+      if (port !== undefined && port.faction === 'player' && Math.hypot(pos.x - port.x_M, pos.y - port.y_M) <= port.radius_M) {
         this.dockedPortName = port.name;
         break;
       }
@@ -133,155 +117,152 @@ export class CampaignDirector {
     return flagship;
   }
 
-  step(host: CampaignWorldHost, dt: number): void {
-    const flagship = this.updateDockedPort(host);
-    if (flagship !== null && this.dockedPortName !== null) {
-      flagship.stepRegrowth(dt);
-    }
-
-    // Advance dormant fleets along patrol routes & tick cleared respawn cooldowns
-    const liveShips = host.getShips();
-    for (let i = 0; i < this.fleets.length; i += 1) {
-      const f = this.fleets[i];
-      if (f === undefined) continue;
-      if (f.state === 'dormant') {
-        const wp = f.waypoints[f.wpIndex];
-        if (wp !== undefined) {
-          const dx = wp.x_M - f.x_M;
-          const dy = wp.y_M - f.y_M;
-          const dist = Math.hypot(dx, dy);
-          const speed = f.isElite ? 14 : 8;
-          if (dist < 18) {
-            f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
-          } else {
-            f.headingRad = Math.atan2(dy, dx);
-            f.x_M += (dx / dist) * speed * dt;
-            f.y_M += (dy / dist) * speed * dt;
-          }
+  onEnemyBlockDestroyed(
+    def: BlockDef, wx_M: number, wy_M: number, isElite: boolean, coreDestroyed: boolean,
+    ship: Ship, prng: SeededPrng, simTimeS: number,
+  ): void {
+    const blockR = Math.max(4, Math.round(def.pointCost * 0.45 + (isElite ? 4 : 1)));
+    this.salvage.spawnCombatSalvage(wx_M, wy_M, blockR, isElite ? 'elite' : 'scrap', prng, 1);
+    this.progression.recordEnemyBlockDestroyed(def.id, isElite, simTimeS);
+    if (coreDestroyed) {
+      const corePos = ship.body.translation();
+      const coreR = Math.max(16, Math.round(ship.slots.length * (isElite ? 2.4 : 1.15)));
+      this.salvage.spawnCombatSalvage(corePos.x, corePos.y, coreR, isElite ? 'elite' : 'scrap', prng, isElite ? 4 : 2);
+      if (isElite) {
+        for (let i = 0; i < ship.slots.length; i += 1) {
+          const sl = ship.slots[i];
+          if (sl !== undefined && sl.alive) this.progression.recordEnemyBlockDestroyed(sl.def.id, true, simTimeS);
         }
-      } else if (f.state === 'cleared') {
-        f.respawnTimerS += dt;
-        if (f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && Math.hypot(f.x_M - this.focusX_M, f.y_M - this.focusY_M) > DESPAWN_RADIUS_M) {
-          f.state = 'dormant';
-          f.respawnTimerS = 0;
-        }
-      } else {
-        this.syncActiveFleetShips(f, liveShips);
       }
     }
+  }
+
+  onEnemyDebrisDestroyed(def: BlockDef, wx_M: number, wy_M: number, isElite: boolean, prng: SeededPrng): void {
+    const r = Math.max(2, Math.round(def.pointCost * 0.25 + 1));
+    this.salvage.spawnCombatSalvage(wx_M, wy_M, r, isElite ? 'elite' : 'scrap', prng, 1);
+  }
+
+  onFlagshipDestroyed(x_M: number, y_M: number, simTimeS: number): void {
+    this.lastDeathX_M = x_M;
+    this.lastDeathY_M = y_M;
+    const dropped = this.progression.onFlagshipLost(this.plan.config.difficulty, x_M, y_M, simTimeS);
+    if (dropped > 0) this.salvage.spawnWreckBuoy(x_M, y_M, dropped);
+  }
+
+  commissionEscort(host: CampaignWorldHost, bp: ShipBlueprint, simTimeS: number): boolean {
+    this.pruneEscorts(host.getShips());
+    if (this.dockedPortName === null || this.escortShipIds.length >= this.progression.getMaxEscorts()) return false;
+    if (!this.validateRefit(host, bp).ok) return false;
+    const costC = Math.max(40, Math.round(computeBlueprintPoints(bp) * 0.65));
+    if (!this.progression.spendCredits(costC)) return false;
+
+    const flagship = host.getFlagship();
+    const fPos = flagship?.body.translation() ?? { x: this.focusX_M, y: this.focusY_M };
+    const rot = flagship?.body.rotation() ?? 0;
+    const side = this.escortShipIds.length % 2 === 0 ? 1 : -1;
+    const escort = host.spawnShip(bp, fPos.x - Math.sin(rot) * 24 * side, fPos.y + Math.cos(rot) * 24 * side, rot, 'player', true, side);
+    this.escortShipIds.push(escort.id);
+    this.progression.pushToast(`ESCORT COMMISSIONED: ${bp.name}`, 'good', simTimeS);
+    return true;
+  }
+
+  fastTransitToPort(host: CampaignWorldHost, portId: string, simTimeS: number): boolean {
+    const flagship = host.getFlagship();
+    const port = host.getPorts().find((p) => p.id === portId && p.faction === 'player');
+    if (flagship === null || port === undefined) return false;
+    const pos = flagship.body.translation();
+    if (isEnemyWithinRadius(host.getShips(), pos.x, pos.y, 220)) {
+      this.progression.pushToast('Cannot Fast-Transit while enemy is within 220 m!', 'warn', simTimeS);
+      return false;
+    }
+    flagship.body.setTranslation({ x: port.x_M, y: port.y_M }, true);
+    flagship.body.setLinvel({ x: 0, y: 0 }, true);
+    flagship.body.setAngvel(0, true);
+    const ships = host.getShips();
+    let eIdx = 0;
+    for (let i = 0; i < ships.length; i += 1) {
+      const s = ships[i];
+      if (s !== undefined && this.escortShipIds.includes(s.id)) {
+        const a = (eIdx / Math.max(1, this.escortShipIds.length)) * Math.PI * 2;
+        s.body.setTranslation({ x: port.x_M + Math.cos(a) * 26, y: port.y_M + Math.sin(a) * 26 }, true);
+        s.body.setLinvel({ x: 0, y: 0 }, true);
+        s.body.setAngvel(0, true);
+        eIdx += 1;
+      }
+    }
+    this.focusX_M = port.x_M;
+    this.focusY_M = port.y_M;
+    this.updateDockedPort(host);
+    this.reconcile(host);
+    this.progression.pushToast(`FAST-TRANSIT: ${port.name}`, 'info', simTimeS);
+    return true;
+  }
+
+  buyUpgrade(id: AdmiraltyUpgradeId, simTimeS: number): boolean { return this.progression.buyUpgrade(id, simTimeS); }
+  unlockBlock(blockId: string, simTimeS: number): boolean { return this.progression.unlockBlock(blockId, simTimeS); }
+
+  private pruneEscorts(liveShips: readonly Ship[]): void {
+    for (let i = this.escortShipIds.length - 1; i >= 0; i -= 1) {
+      const id = this.escortShipIds[i];
+      if (!liveShips.some((s) => s.id === id && s.faction === 'player')) this.escortShipIds.splice(i, 1);
+    }
+  }
+
+  private reconcile(host: CampaignWorldHost): void {
+    reconcileActiveBubble(host, this.fleets, this.focusX_M, this.focusY_M, this.plan.halfWidth_M, this.plan.halfHeight_M);
+  }
+
+  step(host: CampaignWorldHost, dt: number, simTimeS: number): void {
+    this.progression.stepToasts(simTimeS);
+    const flagship = this.updateDockedPort(host);
+    const liveShips = host.getShips();
+    this.pruneEscorts(liveShips);
+
+    const portRes = stepPortCaptureAndDocking(
+      host.getMutablePorts(), liveShips, flagship, this.progression, dt, simTimeS,
+      () => host.bumpPortRevision(),
+      (captured) => {
+        const wp: CampaignWaypoint[] = [0, 1, 2, 3].map((k) => {
+          const a = k * Math.PI * 0.5;
+          const r = captured.radius_M + 54;
+          return { x_M: Math.round(captured.x_M + Math.cos(a) * r), y_M: Math.round(captured.y_M + Math.sin(a) * r) };
+        });
+        const s0 = wp[0] ?? { x_M: captured.x_M + 80, y_M: captured.y_M };
+        this.fleets.push({
+          id: `allied_garrison_${captured.id}`, name: `${captured.name} Guard`, faction: 'player',
+          isElite: false, tier: captured.tier, waypoints: wp, blueprints: [lookupBlueprintById('core:gunboat_striker')],
+          activeShipIds: [], x_M: s0.x_M, y_M: s0.y_M, headingRad: 0, wpIndex: 1, state: 'dormant', respawnTimerS: 0,
+        });
+      },
+    );
+    this.dockedPortName = portRes.dockedPortName;
+    this.activeCapturePort = portRes.activeCapturePort;
+
+    if (flagship !== null) {
+      const fPos = flagship.body.translation();
+      const fRot = flagship.body.rotation();
+      let eIdx = 0;
+      for (let i = 0; i < liveShips.length; i += 1) {
+        const s = liveShips[i];
+        if (s !== undefined && s.aiControlled && this.escortShipIds.includes(s.id)) {
+          const side = eIdx % 2 === 0 ? 1 : -1;
+          const rank = Math.floor(eIdx / 2) + 1;
+          s.patrolX_M = fPos.x + Math.cos(fRot) * (-28 * rank) - Math.sin(fRot) * (26 * side * rank);
+          s.patrolY_M = fPos.y + Math.sin(fRot) * (-28 * rank) + Math.cos(fRot) * (26 * side * rank);
+          eIdx += 1;
+        }
+      }
+    }
+
+    this.salvage.step(dt, host.getPrng(), this.focusX_M, this.focusY_M, liveShips, this.progression);
+    stepFleetRecords(this.fleets, liveShips, this.focusX_M, this.focusY_M, dt);
 
     this.streamTimerS -= dt;
     if (this.streamTimerS <= 0) {
       this.streamTimerS = STREAM_INTERVAL_S;
-      this.reconcileActiveBubble(host);
+      this.reconcile(host);
     }
   }
 
-  private syncActiveFleetShips(f: FleetRecord, liveShips: readonly Ship[]): void {
-    let sx = 0;
-    let sy = 0;
-    let alive = 0;
-    const wp = f.waypoints[f.wpIndex];
-    for (let k = f.activeShipIds.length - 1; k >= 0; k -= 1) {
-      const id = f.activeShipIds[k];
-      const ship = liveShips.find((s) => s.id === id);
-      if (ship === undefined) {
-        f.activeShipIds.splice(k, 1);
-        continue;
-      }
-      const p = ship.body.translation();
-      sx += p.x;
-      sy += p.y;
-      alive += 1;
-      if (wp !== undefined && ship.aiControlled) {
-        ship.patrolX_M = wp.x_M;
-        ship.patrolY_M = wp.y_M;
-      }
-    }
-    if (alive === 0) {
-      f.state = 'cleared';
-      f.respawnTimerS = 0;
-      return;
-    }
-    f.x_M = sx / alive;
-    f.y_M = sy / alive;
-    if (wp !== undefined && Math.hypot(wp.x_M - f.x_M, wp.y_M - f.y_M) < 48) {
-      f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
-    }
-  }
-
-  private reconcileActiveBubble(host: CampaignWorldHost): void {
-    const liveShips = host.getShips();
-    for (let i = 0; i < this.fleets.length; i += 1) {
-      const f = this.fleets[i];
-      if (f === undefined || f.state !== 'active') continue;
-      const dist = Math.hypot(f.x_M - this.focusX_M, f.y_M - this.focusY_M);
-      if (dist <= DESPAWN_RADIUS_M) continue;
-
-      let fighting = false;
-      for (const id of f.activeShipIds) {
-        const s = liveShips.find((ls) => ls.id === id);
-        if (s !== undefined && s.aiTargetId !== null) {
-          fighting = true;
-          break;
-        }
-      }
-      if (!fighting || dist > HARD_DESPAWN_RADIUS_M) {
-        for (const id of f.activeShipIds) host.removeShip(id);
-        f.activeShipIds = [];
-        f.state = 'dormant';
-      }
-    }
-
-    let activeAiCount = 0;
-    for (const s of host.getShips()) if (s.aiControlled) activeAiCount += 1;
-    if (activeAiCount >= MAX_ACTIVE_AI_SHIPS) return;
-
-    const obstacles = host.getObstacles();
-    for (let i = 0; i < this.fleets.length; i += 1) {
-      const f = this.fleets[i];
-      if (f === undefined || f.state !== 'dormant') continue;
-      if (Math.hypot(f.x_M - this.focusX_M, f.y_M - this.focusY_M) > SPAWN_RADIUS_M) continue;
-      if (activeAiCount + f.blueprints.length > MAX_ACTIVE_AI_SHIPS && activeAiCount > 0) continue;
-
-      f.state = 'active';
-      f.activeShipIds = [];
-      const wp = f.waypoints[f.wpIndex];
-      for (let bIdx = 0; bIdx < f.blueprints.length; bIdx += 1) {
-        const bp = f.blueprints[bIdx];
-        if (bp === undefined) continue;
-        const offset = (bIdx - (f.blueprints.length - 1) * 0.5) * 26;
-        let sx = f.x_M - Math.sin(f.headingRad) * offset;
-        let sy = f.y_M + Math.cos(f.headingRad) * offset;
-        if (!isClearSpot(sx, sy, obstacles, this.plan.halfWidth_M, this.plan.halfHeight_M)) {
-          sx = f.x_M;
-          sy = f.y_M;
-        }
-        const ship = host.spawnShip(bp, sx, sy, f.headingRad, f.faction, true, bIdx % 2 === 0 ? 1 : -1);
-        ship.isElite = f.isElite && bIdx === 0;
-        if (wp !== undefined) { ship.patrolX_M = wp.x_M; ship.patrolY_M = wp.y_M; }
-        f.activeShipIds.push(ship.id);
-        activeAiCount += 1;
-      }
-    }
-  }
-
-  fillBlipViews(out: ReadonlyFleetBlipView[]): void {
-    out.length = 0;
-    for (let i = 0; i < this.fleets.length; i += 1) {
-      const f = this.fleets[i];
-      if (f === undefined || f.state === 'cleared') continue;
-      out.push({
-        id: f.id,
-        name: f.name,
-        faction: f.faction,
-        isElite: f.isElite,
-        tier: f.tier,
-        x_M: f.x_M,
-        y_M: f.y_M,
-        active: f.state === 'active',
-        shipCount: f.state === 'active' ? f.activeShipIds.length : f.blueprints.length,
-      });
-    }
-  }
+  fillBlipViews(out: ReadonlyFleetBlipView[]): void { fillFleetBlipViews(this.fleets, out); }
 }

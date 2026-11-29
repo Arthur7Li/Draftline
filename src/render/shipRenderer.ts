@@ -3,7 +3,8 @@ import { CELL_SIZE_M } from '../sim/constants';
 import type { ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState } from '../sim/worldTypes';
-import { drawTerrainAndPorts } from './terrainRenderer';
+import { drawSalvageAndBeams } from './salvageRenderer';
+import { drawDynamicPorts, drawStaticTerrain } from './terrainRenderer';
 import {
   drawArrow,
   drawBlockGeometry,
@@ -31,7 +32,9 @@ interface DebrisVisualEntry {
  */
 export class ShipRenderer {
   private readonly rootLayer: Container;
-  private readonly terrainGraphics = new Graphics();
+  private readonly islandGraphics = new Graphics();
+  private readonly portGraphics = new Graphics();
+  private readonly salvageGraphics = new Graphics();
   private readonly debrisLayer = new Container();
   private readonly shipLayer = new Container();
   private readonly debugGraphics = new Graphics();
@@ -39,11 +42,15 @@ export class ShipRenderer {
   private readonly shipVisuals = new Map<number, ShipVisualEntry>();
   private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
   private drawnTerrainRevision = -1;
+  private drawnPortRevision = -1;
   private debugEnabled = true;
 
   constructor(worldLayer: Container) {
     this.rootLayer = new Container();
-    this.rootLayer.addChild(this.terrainGraphics, this.debrisLayer, this.shipLayer, this.debugGraphics);
+    this.rootLayer.addChild(
+      this.islandGraphics, this.portGraphics, this.salvageGraphics,
+      this.debrisLayer, this.shipLayer, this.debugGraphics,
+    );
     worldLayer.addChild(this.rootLayer);
   }
 
@@ -67,40 +74,41 @@ export class ShipRenderer {
 
   resetCaches(): void {
     this.drawnTerrainRevision = -1;
-    this.terrainGraphics.clear();
+    this.drawnPortRevision = -1;
+    this.islandGraphics.clear();
+    this.portGraphics.clear();
+    this.salvageGraphics.clear();
     for (const entry of this.shipVisuals.values()) {
       this.shipLayer.removeChild(entry.container);
       entry.container.destroy({ children: true });
     }
     this.shipVisuals.clear();
     for (const entry of this.debrisVisuals.values()) {
-      this.debrisLayer.removeChild(entry.graphics);
-      entry.graphics.destroy();
+      this.debrisLayer.removeChild(entry.graphics); entry.graphics.destroy();
     }
-    this.debrisVisuals.clear();
-    this.debugGraphics.clear();
+    this.debrisVisuals.clear(); this.debugGraphics.clear();
   }
 
   render(state: ReadonlyWorldState): void {
-    this.syncTerrain(state.terrainRevision, state.obstacles, state.arenaBounds, state.ports);
+    this.syncTerrain(state.terrainRevision, state.obstacles, state.arenaBounds);
+    this.syncPorts(state.portRevision, state.ports, state.simTimeS);
+    drawSalvageAndBeams(this.salvageGraphics, state);
     this.syncDebris(state.debris);
     this.syncShips(state.ships);
-    if (this.debugEnabled) {
-      this.drawDebugOverlay(state.ships);
-    } else {
-      this.debugGraphics.clear();
-    }
+    if (this.debugEnabled) this.drawDebugOverlay(state.ships);
+    else this.debugGraphics.clear();
   }
 
-  private syncTerrain(
-    terrainRevision: number,
-    obstacles: readonly ReadonlyObstacleView[],
-    arenaBounds: ReadonlyArenaBounds | null,
-    ports: readonly ReadonlyPortView[],
-  ): void {
+  private syncTerrain(terrainRevision: number, obstacles: readonly ReadonlyObstacleView[], arenaBounds: ReadonlyArenaBounds | null): void {
     if (this.drawnTerrainRevision === terrainRevision) return;
     this.drawnTerrainRevision = terrainRevision;
-    drawTerrainAndPorts(this.terrainGraphics, obstacles, arenaBounds, ports);
+    drawStaticTerrain(this.islandGraphics, obstacles, arenaBounds);
+  }
+
+  private syncPorts(portRevision: number, ports: readonly ReadonlyPortView[], simTimeS: number): void {
+    if (this.drawnPortRevision === portRevision && !ports.some((p) => p.captureState !== 'secure')) return;
+    this.drawnPortRevision = portRevision;
+    drawDynamicPorts(this.portGraphics, ports, simTimeS);
   }
 
   private syncDebris(debris: readonly ReadonlyDebrisView[]): void {
