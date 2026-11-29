@@ -1,0 +1,124 @@
+import type { DebrisChunk } from './debris';
+import type { Ship } from './ship';
+import type { ReadonlyObstacleView } from './worldTypes';
+
+export interface SplashHit {
+  readonly shipId: number;
+  readonly slotIndex: number;
+  readonly damage: number;
+}
+
+export interface DebrisSplashHit {
+  readonly debrisId: number;
+  readonly slotIndex: number;
+  readonly damage: number;
+}
+
+const SPLASH_BROAD_MARGIN_M = 24;
+const SPLASH_DAMAGE_FACTOR = 0.75;
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** Checks whether segment (a -> b) intersects any circular rock island expanded by marginM. */
+export function isSegmentBlockedByObstacle(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  obstacles: readonly ReadonlyObstacleView[],
+  marginM: number,
+): boolean {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const abLenSq = abx * abx + aby * aby;
+  if (abLenSq < 1e-6) return false;
+  for (let i = 0; i < obstacles.length; i += 1) {
+    const obs = obstacles[i];
+    if (obs === undefined) continue;
+    const t = clamp01(((obs.x_M - ax) * abx + (obs.y_M - ay) * aby) / abLenSq);
+    const cx = ax + abx * t - obs.x_M;
+    const cy = ay + aby * t - obs.y_M;
+    const r = obs.radius_M + marginM;
+    if (cx * cx + cy * cy <= r * r) return true;
+  }
+  return false;
+}
+
+/** Populates reusable splash hit buffers across opposing ships and sinking debris chunks. */
+export function collectExplosionSplashHits(
+  projOwnerShipId: number,
+  projFaction: 'player' | 'enemy',
+  projDamage: number,
+  splashRadius_M: number,
+  hx: number,
+  hy: number,
+  directShipId: number,
+  directSlotIdx: number,
+  directDebrisId: number,
+  directDebrisSlotIdx: number,
+  ships: readonly Ship[],
+  friendlyFire: boolean,
+  chunks: readonly DebrisChunk[] | undefined,
+  outShipHits: SplashHit[],
+  outDebrisHits: DebrisSplashHit[],
+): void {
+  outShipHits.length = 0;
+  outDebrisHits.length = 0;
+  const broadLimit = splashRadius_M + SPLASH_BROAD_MARGIN_M;
+
+  for (let s = 0; s < ships.length; s += 1) {
+    const ship = ships[s];
+    if (ship === undefined || ship.id === projOwnerShipId) continue;
+    if (!friendlyFire && ship.faction === projFaction) continue;
+    const pos = ship.body.translation();
+    if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) continue;
+    const rot = ship.body.rotation();
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    for (let i = 0; i < ship.slots.length; i += 1) {
+      if (ship.id === directShipId && i === directSlotIdx) continue;
+      const slot = ship.slots[i];
+      if (slot === undefined || !slot.alive) continue;
+      const sx = pos.x + slot.localX_M * cos - slot.localY_M * sin;
+      const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
+      const dist = Math.hypot(sx - hx, sy - hy);
+      if (dist < splashRadius_M) {
+        outShipHits.push({
+          shipId: ship.id,
+          slotIndex: i,
+          damage: projDamage * (1 - dist / splashRadius_M) * SPLASH_DAMAGE_FACTOR,
+        });
+      }
+    }
+  }
+
+  if (chunks === undefined) return;
+  for (let c = 0; c < chunks.length; c += 1) {
+    const chunk = chunks[c];
+    if (chunk === undefined || chunk.isDisposed()) continue;
+    const body = chunk.getBody();
+    const pos = body.translation();
+    if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) continue;
+    const rot = body.rotation();
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const slots = chunk.getSlots();
+    for (let i = 0; i < slots.length; i += 1) {
+      if (chunk.id === directDebrisId && i === directDebrisSlotIdx) continue;
+      const slot = slots[i];
+      if (slot === undefined || !slot.alive) continue;
+      const sx = pos.x + slot.localX_M * cos - slot.localY_M * sin;
+      const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
+      const dist = Math.hypot(sx - hx, sy - hy);
+      if (dist < splashRadius_M) {
+        outDebrisHits.push({
+          debrisId: chunk.id,
+          slotIndex: i,
+          damage: projDamage * (1 - dist / splashRadius_M) * SPLASH_DAMAGE_FACTOR,
+        });
+      }
+    }
+  }
+}

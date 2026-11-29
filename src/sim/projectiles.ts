@@ -3,15 +3,14 @@ import type { ProjectileStyle } from '../schemas/block';
 import type { DebrisChunk } from './debris';
 import type { DebrisSlotRef } from './debrisManager';
 import {
-  collectExplosionSplashHits,
   steerHomingProjectile,
   tryInterceptOrdnance,
-  type DebrisSplashHit,
+  updateTorpedoSurfacing,
   type InternalProjectile,
-  type SplashHit,
 } from './ordnance';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
+import { collectExplosionSplashHits, type DebrisSplashHit, type SplashHit } from './splash';
 import type { ProjectileSpawnParams } from './turrets';
 import type { ColliderSlotRef } from './worldTypes';
 
@@ -34,6 +33,7 @@ export interface ReadonlyProjectileView {
   readonly splashRadius_M: number;
   readonly color: number;
   readonly style: ProjectileStyle;
+  readonly surfaced: boolean;
 }
 
 export interface ReadonlyImpactBurstView {
@@ -74,9 +74,12 @@ export class ProjectileManager {
   private filterOwnerShipId = -1;
   private filterFaction: FactionId = 'player';
   private filterFriendlyFire = false;
+  private filterFliesOverLand = false;
   private filterLookup: ((handle: number) => ColliderSlotRef | undefined) | null = null;
+  private filterIsObstacle: ((handle: number) => boolean) | undefined;
 
   private readonly rayPredicate = (collider: RAPIER.Collider): boolean => {
+    if (this.filterFliesOverLand && this.filterIsObstacle?.(collider.handle) === true) return false;
     const ref = this.filterLookup?.(collider.handle);
     if (ref === undefined) return true;
     if (ref.shipId === this.filterOwnerShipId) return false;
@@ -105,9 +108,13 @@ export class ProjectileManager {
       color: params.color,
       style: params.style,
       homingTurnRateRadS: params.homingTurnRateRadS,
+      homingRange_M: params.homingRange_M,
+      homingFovRad: params.homingFovRad,
+      fliesOverLand: params.fliesOverLand,
       pointDefense: params.pointDefense,
       interceptable: params.interceptable,
       projectileHp: params.projectileHp,
+      surfaced: params.style !== 'torpedo',
     });
   }
 
@@ -121,6 +128,7 @@ export class ProjectileManager {
     nextEntityId: () => number,
     friendlyFire = false,
     debrisHost?: DebrisDamageHost,
+    isObstacleCollider?: (colliderHandle: number) => boolean,
   ): void {
     for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
       const burst = this.bursts[i];
@@ -129,9 +137,15 @@ export class ProjectileManager {
       if (burst.ageS >= burst.durationS) swapPop(this.bursts, i);
     }
 
+    for (let i = 0; i < this.projectiles.length; i += 1) {
+      const p = this.projectiles[i];
+      if (p !== undefined && !p.surfaced) updateTorpedoSurfacing(p, ships, friendlyFire);
+    }
+
     if (this.cachedRay === null) this.cachedRay = new rapier.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
     this.filterLookup = lookupSlot;
     this.filterFriendlyFire = friendlyFire;
+    this.filterIsObstacle = isObstacleCollider;
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const proj = this.projectiles[i];
@@ -148,12 +162,19 @@ export class ProjectileManager {
       const stepY = proj.vy_MS * dt;
       const stepDist = Math.hypot(stepX, stepY);
 
-      if (proj.pointDefense && stepDist > 1e-6) {
-        const pdHit = tryInterceptOrdnance(proj, stepX, stepY, this.projectiles, friendlyFire);
+      if (proj.style !== 'missile' && stepDist > 1e-6) {
+        const pdHit = tryInterceptOrdnance(proj, dt, this.projectiles, friendlyFire);
         if (pdHit !== null) {
-          this.pushBurst(nextEntityId(), pdHit.hx, pdHit.hy, 0.85, 0.14, 0xfef08a);
-          swapPop(this.projectiles, i);
-          continue;
+          this.pushBurst(
+            nextEntityId(), pdHit.hx, pdHit.hy,
+            proj.style === 'torpedo' ? 1.8 : 0.85,
+            proj.style === 'torpedo' ? 0.24 : 0.14,
+            proj.style === 'torpedo' ? 0x2dd4bf : 0xfef08a,
+          );
+          if (pdHit.destroySelf) {
+            swapPop(this.projectiles, i);
+            continue;
+          }
         }
       }
 
@@ -166,6 +187,7 @@ export class ProjectileManager {
         this.cachedRay.dir.y = uy;
         this.filterOwnerShipId = proj.ownerShipId;
         this.filterFaction = proj.faction;
+        this.filterFliesOverLand = proj.fliesOverLand;
 
         const hit = rapierWorld.castRay(
           this.cachedRay, stepDist, true, undefined, undefined, undefined, undefined, this.rayPredicate,
@@ -181,6 +203,7 @@ export class ProjectileManager {
 
       proj.x_M += stepX;
       proj.y_M += stepY;
+      if (!proj.surfaced) updateTorpedoSurfacing(proj, ships, friendlyFire);
       proj.ageS += dt;
       if (proj.ageS >= proj.lifetimeS) swapPop(this.projectiles, i);
     }
@@ -213,7 +236,8 @@ export class ProjectileManager {
     const directDebris = directRef === undefined ? debrisHost?.lookupByCollider(collider.handle) : undefined;
     if (proj.splashRadius_M > 0) {
       collectExplosionSplashHits(
-        proj, hx, hy, directRef?.shipId ?? -1, directRef?.slotIndex ?? -1,
+        proj.ownerShipId, proj.faction, proj.damage, proj.splashRadius_M, hx, hy,
+        directRef?.shipId ?? -1, directRef?.slotIndex ?? -1,
         directDebris?.debrisId ?? -1, directDebris?.slotIndex ?? -1, ships, friendlyFire,
         debrisHost?.getChunks(), this.splashBuffer, this.debrisSplashBuffer,
       );

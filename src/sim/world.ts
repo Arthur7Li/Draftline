@@ -255,7 +255,7 @@ export class World implements WorldCommandHost {
       ship.body.resetTorques(true);
       applyShipHelm(ship.body, ship.slots, ship.throttleInput, ship.turnInput);
       applyHydrodynamicDrag(ship.body, ship.slots);
-      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships);
+      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships, this.stateView.obstacles);
     }
     this.debrisManager.applyDragAll();
 
@@ -265,7 +265,7 @@ export class World implements WorldCommandHost {
 
     this.projectileManager.step(
       FIXED_DT, this.rapier, this.rapierWorld, this.ships,
-      this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost,
+      this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider,
     );
     for (let i = 0; i < this.ships.length; i += 1) this.ships[i]?.stepRegrowth(FIXED_DT);
     this.debrisManager.stepExpiry(this.rapierWorld, FIXED_DT);

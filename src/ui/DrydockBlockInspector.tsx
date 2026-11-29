@@ -20,6 +20,8 @@ export function DrydockBlockInspector({ editor }: DrydockBlockInspectorProps) {
   if (w !== undefined) {
     if (w.pointDefense) tags.push('CIWS INTERCEPT');
     if (w.omniFire) tags.push('360° VLS');
+    if (w.fliesOverLand) tags.push('OVER-ISLAND');
+    if (w.projectileStyle === 'torpedo') tags.push('SUBMERGED RUN');
     if (w.homingTurnRateRadS > 0) tags.push('HOMING');
     if (w.projectileStyle === 'rail_slug') tags.push('RAILGUN');
     if (w.salvoCount > 1) tags.push(`SALVO x${w.salvoCount}`);

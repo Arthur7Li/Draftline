@@ -1,6 +1,7 @@
-import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
+import { ALL_MANUAL_GROUPS_MASK, weaponGroupToBit } from '../data/weaponGroups';
 import type { Ship } from './ship';
 import type { AiState } from './shipTypes';
+import { isSegmentBlockedByObstacle } from './splash';
 import { wrapAngleSigned } from './turrets';
 import type { ReadonlyArenaBounds, ReadonlyObstacleView } from './worldTypes';
 
@@ -9,34 +10,6 @@ const WALL_REVERSE_GUARD_MARGIN_M = 20;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
-}
-
-function isSegmentBlockedByObstacle(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  obstacles: readonly ReadonlyObstacleView[],
-  marginM: number,
-): boolean {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const abLenSq = abx * abx + aby * aby;
-  if (abLenSq < 1e-6) {
-    return false;
-  }
-  for (let i = 0; i < obstacles.length; i += 1) {
-    const obs = obstacles[i];
-    if (obs === undefined) continue;
-    const t = clamp(((obs.x_M - ax) * abx + (obs.y_M - ay) * aby) / abLenSq, 0, 1);
-    const cx = ax + abx * t - obs.x_M;
-    const cy = ay + aby * t - obs.y_M;
-    const r = obs.radius_M + marginM;
-    if (cx * cx + cy * cy <= r * r) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -62,11 +35,12 @@ export function stepFleetAi(
     let maxWeaponRange = 0;
 
     let hasOffensiveWeapon = false;
+    let overLandGroupsMask = 0;
     for (let s = 0; s < ship.slots.length; s += 1) {
       const slot = ship.slots[s];
-      if (slot !== undefined && slot.alive && slot.def.weapon !== undefined && !slot.def.weapon.pointDefense) {
-        hasOffensiveWeapon = true;
-        break;
+      if (slot !== undefined && slot.alive && slot.def.weapon !== undefined) {
+        if (!slot.def.weapon.pointDefense) hasOffensiveWeapon = true;
+        if (slot.def.weapon.fliesOverLand) overLandGroupsMask |= weaponGroupToBit(slot.fireGroup);
       }
     }
 
@@ -274,8 +248,10 @@ export function stepFleetAi(
       0.4,
     );
     ship.fireGroupsMask =
-      liveWeapons > 0 && !sightBlocked && rawDist <= maxWeaponRange * 1.02
-        ? ALL_MANUAL_GROUPS_MASK
-        : 0;
+      liveWeapons <= 0 || rawDist > maxWeaponRange * 1.02
+        ? 0
+        : !sightBlocked
+          ? ALL_MANUAL_GROUPS_MASK
+          : overLandGroupsMask;
   }
 }

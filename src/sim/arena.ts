@@ -21,12 +21,16 @@ interface InternalObstacle {
  */
 export class ArenaTerrain {
   private readonly obstacles: InternalObstacle[] = [];
+  private readonly obstacleColliderHandles = new Set<number>();
   private arenaBounds: ReadonlyArenaBounds | null = null;
   private perimeterBody: RAPIER.RigidBody | null = null;
 
   getBounds(): ReadonlyArenaBounds | null {
     return this.arenaBounds;
   }
+
+  readonly isObstacleCollider = (colliderHandle: number): boolean =>
+    this.obstacleColliderHandles.has(colliderHandle);
 
   spawnObstacle(
     id: number,
@@ -39,10 +43,11 @@ export class ArenaTerrain {
     const body = rapierWorld.createRigidBody(
       rapier.RigidBodyDesc.fixed().setTranslation(x_M, y_M),
     );
-    rapierWorld.createCollider(
+    const collider = rapierWorld.createCollider(
       rapier.ColliderDesc.ball(radius_M).setFriction(0.1).setRestitution(0.25),
       body,
     );
+    this.obstacleColliderHandles.add(collider.handle);
     const view: ReadonlyObstacleView = { id, x_M, y_M, radius_M };
     this.obstacles.push({ view, body });
     return view;
@@ -99,6 +104,7 @@ export class ArenaTerrain {
 
   clear(): void {
     this.obstacles.length = 0;
+    this.obstacleColliderHandles.clear();
     this.arenaBounds = null;
     this.perimeterBody = null;
   }

@@ -8,6 +8,8 @@ import {
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
+import { isSegmentBlockedByObstacle } from './splash';
+import type { ReadonlyObstacleView } from './worldTypes';
 
 export { wrapAngleSigned };
 
@@ -25,6 +27,9 @@ export interface ProjectileSpawnParams {
   readonly color: number;
   readonly style: ProjectileStyle;
   readonly homingTurnRateRadS: number;
+  readonly homingRange_M: number | undefined;
+  readonly homingFovRad: number | undefined;
+  readonly fliesOverLand: boolean;
   readonly pointDefense: boolean;
   readonly interceptable: boolean;
   readonly projectileHp: number;
@@ -42,6 +47,8 @@ function findNearestEnemyHullAim(
   maxRangeM: number,
   muzzleSpeedMS: number,
   ships: readonly Ship[],
+  obstacles?: readonly ReadonlyObstacleView[],
+  ignoreObstacles = false,
 ): { readonly aimX: number; readonly aimY: number } | null {
   let bestDistSq = maxRangeM * maxRangeM;
   let target: Ship | null = null;
@@ -53,10 +60,12 @@ function findNearestEnemyHullAim(
     const dx = com.x - wx;
     const dy = com.y - wy;
     const dSq = dx * dx + dy * dy;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      target = other;
+    if (dSq >= bestDistSq) continue;
+    if (!ignoreObstacles && obstacles !== undefined && isSegmentBlockedByObstacle(wx, wy, com.x, com.y, obstacles, 0.3)) {
+      continue;
     }
+    bestDistSq = dSq;
+    target = other;
   }
   if (target === null) return null;
   const dist = Math.sqrt(bestDistSq);
@@ -69,7 +78,7 @@ function findNearestEnemyHullAim(
 }
 
 /**
- * Rotates live turrets, handles autonomous CIWS threat tracking & AUTO group engagement,
+ * Rotates live turrets, handles universal battery PD priority & AUTO hull engagement,
  * supports omni-directional VLS hatches & salvos, and imparts physical recoil impulses.
  */
 export function stepShipTurrets(
@@ -79,6 +88,7 @@ export function stepShipTurrets(
   onSpawnProjectile: (params: ProjectileSpawnParams) => void,
   activeProjectiles?: readonly InternalProjectile[],
   ships?: readonly Ship[],
+  obstacles?: readonly ReadonlyObstacleView[],
 ): void {
   const shipPos = ship.body.translation();
   const shipVel = ship.body.linvel();
@@ -104,11 +114,12 @@ export function stepShipTurrets(
     let aimY = ship.aimWorldY_M;
     let wantsFire = slot.fireGroup === 'auto' ? false : (ship.fireGroupsMask & groupBit) !== 0;
     let intercepted = false;
+    const isBattery = weapon.projectileStyle !== 'missile' && weapon.projectileStyle !== 'torpedo';
+    const autoMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
 
-    if (weapon.pointDefense && activeProjectiles !== undefined) {
-      const pdMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
+    if (isBattery && (slot.fireGroup === 'auto' || weapon.pointDefense) && activeProjectiles !== undefined) {
       const threat = findNearestThreatOrdnance(
-        wx, wy, ship.faction, pdMaxRange, weapon.muzzleSpeed_MS, activeProjectiles,
+        wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, activeProjectiles, obstacles,
       );
       if (threat !== null) {
         aimX = threat.aimX;
@@ -119,9 +130,8 @@ export function stepShipTurrets(
     }
 
     if (!intercepted && slot.fireGroup === 'auto' && ships !== undefined) {
-      const autoMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
       const hullTarget = findNearestEnemyHullAim(
-        wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, ships,
+        wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, ships, obstacles, weapon.fliesOverLand,
       );
       if (hullTarget !== null) {
         aimX = hullTarget.aimX;
@@ -179,6 +189,9 @@ export function stepShipTurrets(
         color: weapon.color,
         style: weapon.projectileStyle,
         homingTurnRateRadS: weapon.homingTurnRateRadS,
+        homingRange_M: weapon.homingRange_M,
+        homingFovRad: weapon.homingFovRad,
+        fliesOverLand: weapon.fliesOverLand,
         pointDefense: weapon.pointDefense,
         interceptable: weapon.interceptable,
         projectileHp: weapon.projectileHp,

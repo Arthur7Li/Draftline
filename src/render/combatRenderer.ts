@@ -61,12 +61,22 @@ export class CombatRenderer {
       }
 
       if (p.style === 'torpedo') {
-        g.circle(p.x_M - ux * 1.6, p.y_M - uy * 1.6, 0.22);
-        g.circle(p.x_M - ux * 2.8, p.y_M - uy * 2.8, 0.15);
-        g.fill({ color: 0x99f6e4, alpha: 0.35 });
-        g.moveTo(p.x_M - ux * 1.1, p.y_M - uy * 1.1);
-        g.lineTo(p.x_M, p.y_M);
-        g.stroke({ width: 0.26, color: p.color, alpha: 0.95 });
+        if (p.surfaced) {
+          g.moveTo(p.x_M - ux * 2.8 - uy * 0.65, p.y_M - uy * 2.8 + ux * 0.65);
+          g.lineTo(p.x_M - ux * 0.6, p.y_M - uy * 0.6);
+          g.lineTo(p.x_M - ux * 2.8 + uy * 0.65, p.y_M - uy * 2.8 - ux * 0.65);
+          g.stroke({ width: 0.14, color: 0xe0f2fe, alpha: 0.72 });
+          g.moveTo(p.x_M - ux * 1.2, p.y_M - uy * 1.2);
+          g.lineTo(p.x_M, p.y_M);
+          g.stroke({ width: 0.3, color: p.color, alpha: 0.98 });
+        } else {
+          g.circle(p.x_M - ux * 1.6, p.y_M - uy * 1.6, 0.2);
+          g.circle(p.x_M - ux * 2.7, p.y_M - uy * 2.7, 0.14);
+          g.fill({ color: 0x5eead4, alpha: 0.22 });
+          g.moveTo(p.x_M - ux * 1.05, p.y_M - uy * 1.05);
+          g.lineTo(p.x_M, p.y_M);
+          g.stroke({ width: 0.22, color: 0x0d9488, alpha: 0.38 });
+        }
         continue;
       }
 
