@@ -3,17 +3,9 @@ import type { CampaignProgression } from './campaignProgression';
 import type { Ship } from './ship';
 import type { ReadonlyActiveCaptureView, ReadonlyPortView } from './worldTypes';
 
-const PORT_CAPTURE_DURATION_S: Readonly<Record<1 | 2 | 3, number>> = {
-  1: 8,
-  2: 12,
-  3: 16,
-};
-
-const PORT_CAPTURE_BOUNTY_C: Readonly<Record<1 | 2 | 3, number>> = {
-  1: 150,
-  2: 350,
-  3: 700,
-};
+const PORT_CAPTURE_DURATION_S: Readonly<Record<1 | 2 | 3, number>> = { 1: 8, 2: 12, 3: 16 };
+const PORT_CAPTURE_BOUNTY_C: Readonly<Record<1 | 2 | 3, number>> = { 1: 150, 2: 350, 3: 700 };
+const PORT_RECLAIM_DURATION_S = 18;
 
 export interface PortStepResult {
   readonly dockedPortName: string | null;
@@ -21,7 +13,8 @@ export interface PortStepResult {
 }
 
 /**
- * Updates Allied Port docking + salvage banking beams and radial Naval Port capture progression.
+ * Updates Allied Port docking/banking beams, player harbor capture, and non-Home outpost
+ * reclamation strictly gated on an active Enemy Counter-Attack Flagship inside the basin.
  */
 export function stepPortCaptureAndDocking(
   ports: MutablePortRecord[],
@@ -32,6 +25,7 @@ export function stepPortCaptureAndDocking(
   simTimeS: number,
   bumpPortRevision: () => void,
   onPortCaptured: (port: MutablePortRecord) => void,
+  onPortReclaimed?: (port: MutablePortRecord) => void,
 ): PortStepResult {
   let dockedPort: MutablePortRecord | null = null;
   if (flagship !== null) {
@@ -65,13 +59,10 @@ export function stepPortCaptureAndDocking(
   for (let i = 0; i < ports.length; i += 1) {
     const port = ports[i];
     if (port === undefined) continue;
-    if (port.faction === 'player') {
-      portsControlled += 1;
-      continue;
-    }
 
     let alliesInside = 0;
     let enemiesDefending = 0;
+    let hasEnemyTaskForceFlagship = false;
     const capR = port.radius_M + 10;
     const defR = port.radius_M + 85;
     for (let s = 0; s < ships.length; s += 1) {
@@ -80,15 +71,41 @@ export function stepPortCaptureAndDocking(
       const pos = ship.body.translation();
       const d = Math.hypot(pos.x - port.x_M, pos.y - port.y_M);
       if (ship.faction === 'player' && d <= capR) alliesInside += 1;
-      else if (ship.faction === 'enemy' && d <= defR) enemiesDefending += 1;
+      else if (ship.faction === 'enemy') {
+        if (d <= defR) enemiesDefending += 1;
+        if (d <= capR + 8 && ship.aiMem.isTaskForceFlagship) hasEnemyTaskForceFlagship = true;
+      }
+    }
+
+    if (port.faction === 'player') {
+      if (!port.isHomePort && hasEnemyTaskForceFlagship) {
+        if (alliesInside === 0) {
+          port.captureProgress = Math.max(0, port.captureProgress - dt / PORT_RECLAIM_DURATION_S);
+          if (port.captureState !== 'contested') { port.captureState = 'contested'; bumpPortRevision(); }
+          if (port.captureProgress <= 0) {
+            port.faction = 'enemy';
+            port.captureState = 'secure';
+            bumpPortRevision();
+            progression.pushToast(`OUTPOST LOST: ${port.name} reclaimed by Enemy Flagship!`, 'warn', simTimeS);
+            onPortReclaimed?.(port);
+            if (dockedPort?.id === port.id) dockedPort = null;
+            continue;
+          }
+        } else if (port.captureState !== 'contested') {
+          port.captureState = 'contested';
+          bumpPortRevision();
+        }
+      } else if (port.captureProgress < 1 || port.captureState !== 'secure') {
+        port.captureProgress = Math.min(1, port.captureProgress + dt * 0.25);
+        if (port.captureState !== 'secure') { port.captureState = 'secure'; bumpPortRevision(); }
+      }
+      portsControlled += 1;
+      continue;
     }
 
     if (alliesInside > 0) {
       if (enemiesDefending > 0) {
-        if (port.captureState !== 'contested') {
-          port.captureState = 'contested';
-          bumpPortRevision();
-        }
+        if (port.captureState !== 'contested') { port.captureState = 'contested'; bumpPortRevision(); }
       } else {
         const prevState = port.captureState;
         port.captureState = 'capturing';
@@ -111,14 +128,12 @@ export function stepPortCaptureAndDocking(
           continue;
         }
       }
-      if (activeCapturePort === null || flagship !== null) {
-        const fPos = flagship?.body.translation();
-        if (flagship === null || (fPos !== undefined && Math.hypot(fPos.x - port.x_M, fPos.y - port.y_M) <= capR + 24)) {
-          activeCapturePort = {
-            portId: port.id, name: port.name, tier: port.tier,
-            progress: port.captureProgress, state: port.captureState,
-          };
-        }
+      const fPos = flagship?.body.translation();
+      if (flagship === null || (fPos !== undefined && Math.hypot(fPos.x - port.x_M, fPos.y - port.y_M) <= capR + 24)) {
+        activeCapturePort = {
+          portId: port.id, name: port.name, tier: port.tier,
+          progress: port.captureProgress, state: port.captureState,
+        };
       }
     } else if (port.captureState !== 'secure' || port.captureProgress > 0) {
       port.captureState = 'secure';
@@ -142,10 +157,7 @@ export function findNearestAlliedPort(
     const p = ports[i];
     if (p === undefined || p.faction !== 'player') continue;
     const d = Math.hypot(p.x_M - x_M, p.y_M - y_M);
-    if (d < bestDist) {
-      bestDist = d;
-      best = p;
-    }
+    if (d < bestDist) { bestDist = d; best = p; }
   }
   return best !== null ? { x_M: best.x_M, y_M: best.y_M } : { x_M: 0, y_M: 0 };
 }

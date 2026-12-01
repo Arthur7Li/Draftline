@@ -54,14 +54,20 @@ export interface ReadonlySalvageOrbView {
   readonly attractedToShipId: number | null;
 }
 
+export type FleetMissionType = 'patrol' | 'scramble' | 'counter_attack';
+export type TheaterAlertLevel = 0 | 1 | 2 | 3;
+
 export interface ReadonlyFleetBlipView {
   readonly id: string;
   readonly name: string;
   readonly faction: 'player' | 'enemy';
   readonly isElite: boolean;
+  readonly missionType: FleetMissionType;
   readonly tier: 1 | 2 | 3;
   readonly x_M: number;
   readonly y_M: number;
+  readonly targetX_M: number | null;
+  readonly targetY_M: number | null;
   readonly active: boolean;
   readonly shipCount: number;
 }
@@ -130,6 +136,7 @@ export interface ReadonlyCampaignProgressionView {
   readonly activeEscorts: number;
   readonly portsControlled: number;
   readonly totalPorts: number;
+  readonly theaterAlert: TheaterAlertLevel;
   readonly unlockedBlockIds: ReadonlySet<string>;
   readonly reverseEngProgress: ReadonlyMap<string, number>;
   readonly upgrades: readonly ReadonlyAdmiraltyUpgradeView[];

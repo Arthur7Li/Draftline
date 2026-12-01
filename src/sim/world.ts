@@ -93,7 +93,10 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       this.campaignDirector.fillBlipViews(this.stateView.fleetBlips);
       this.campaignDirector.salvage.fillViews(this.stateView.salvageOrbs, this.stateView.shoals);
       this.stateView.activeCapturePort = this.campaignDirector.getActiveCapturePort();
-      this.stateView.progression = this.campaignDirector.progression.getView(this.campaignDirector.getActiveEscortCount());
+      this.stateView.progression = this.campaignDirector.progression.getView(
+        this.campaignDirector.getActiveEscortCount(),
+        this.campaignDirector.strategy.getTheaterAlert(),
+      );
     } else {
       this.stateView.fleetBlips.length = 0; this.stateView.salvageOrbs.length = 0; this.stateView.shoals.length = 0;
       this.stateView.activeCapturePort = null; this.stateView.progression = null;
@@ -253,23 +256,20 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       this.arena.fillNearbyObstacles(fPos?.x ?? 0, fPos?.y ?? 0, LOCAL_OBSTACLE_RADIUS_M, this.nearbyObstacles);
       obsForTick = this.nearbyObstacles;
     }
-    stepFleetAi(this.ships, obsForTick, this.arena.getBounds(), this.mode === 'campaign' ? CAMPAIGN_SENSOR_RANGE_M : Infinity);
     const activeProj = this.projectileManager.getActiveProjectiles();
+    stepFleetAi(this.ships, obsForTick, this.arena.getBounds(), this.mode === 'campaign' ? CAMPAIGN_SENSOR_RANGE_M : Infinity, activeProj, this.stateView.ports, this.flagshipId, FIXED_DT);
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
       if (ship === undefined) continue;
       ship.body.resetForces(true); ship.body.resetTorques(true);
       applyShipHelm(ship.body, ship.slots, ship.throttleInput, ship.turnInput);
       applyHydrodynamicDrag(ship.body, ship.slots);
-      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships, obsForTick);
+      stepShipTurrets(ship, FIXED_DT, this.prng, this.handleSpawnProjectile, activeProj, this.ships, obsForTick, this.friendlyFire);
     }
     this.debrisManager.applyDragAll();
     this.rapierWorld.step();
     this.tick += 1; this.simTimeS = this.tick * FIXED_DT;
-    this.projectileManager.step(
-      FIXED_DT, this.rapier, this.rapierWorld, this.ships,
-      this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider,
-    );
+    this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider);
     const repairMult = this.campaignDirector?.progression.getRepairRateMult() ?? 1;
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];

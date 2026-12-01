@@ -230,6 +230,7 @@ export function Hud({
           fleetBlips={snap.state.fleetBlips}
           flagship={snap.state.flagship}
           wreckBuoy={prog?.wreckBuoy ?? null}
+          theaterAlert={prog?.theaterAlert ?? 0}
           camera={snap.camera}
           expanded={chartOpen}
           onToggleExpanded={onToggleChart}

@@ -7,6 +7,7 @@ import type {
   ReadonlyBankingBeamView,
   ReadonlyCampaignProgressionView,
   ReadonlyCampaignToast,
+  TheaterAlertLevel,
 } from './worldTypes';
 
 const P_CAP_RANKS: readonly number[] = [260, 420, 650, 950, 1350, 1900, 2700, 3800, 5000];
@@ -230,7 +231,7 @@ export class CampaignProgression {
     return { ok: true, reason: null };
   }
 
-  getView(activeEscorts: number): ReadonlyCampaignProgressionView {
+  getView(activeEscorts: number, theaterAlert: TheaterAlertLevel = 0): ReadonlyCampaignProgressionView {
     const upgrades: ReadonlyAdmiraltyUpgradeView[] = [
       {
         id: 'pCap', label: 'Flagship P-Cap', level: this.levels.pCap, maxLevel: P_CAP_RANKS.length,
@@ -264,6 +265,7 @@ export class CampaignProgression {
       activeEscorts,
       portsControlled: this.portsControlled,
       totalPorts: this.totalPorts,
+      theaterAlert,
       unlockedBlockIds: new Set(this.unlockedBlockIds),
       reverseEngProgress: new Map(this.reverseEngProgress),
       upgrades,

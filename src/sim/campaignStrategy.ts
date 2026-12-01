@@ -1,0 +1,221 @@
+import type { MutablePortRecord } from './arena';
+import { lookupBlueprintById, type FleetRecord } from './campaignBubble';
+import type { CampaignProgression } from './campaignProgression';
+import type { SeededPrng } from './prng';
+import type { Ship } from './ship';
+import type { ReadonlyPortView, TheaterAlertLevel } from './worldTypes';
+
+const SCRAMBLE_RADIUS_M = 650;
+const ELITE_HUNT_RADIUS_M = 750;
+const COUNTER_ATTACK_INTERVAL_S = 165;
+
+function selectCounterAttackBlueprints(tier: 1 | 2 | 3, alert: TheaterAlertLevel, prng: SeededPrng) {
+  const effectiveTier = Math.max(tier, alert) as 1 | 2 | 3;
+  const ids =
+    effectiveTier >= 3
+      ? [prng.next() < 0.5 ? 'nato:aegis_destroyer' : 'nato:zumwalt_rail', 'nato:visby_stealth', 'core:corvette_mk1']
+      : effectiveTier === 2
+        ? ['core:frigate_artillery', 'nato:visby_stealth']
+        : ['core:corvette_mk1', 'core:gunboat_striker'];
+  return ids.map(lookupBlueprintById);
+}
+
+/**
+ * Pure headless strategic director managing Theater Alert escalation, reactive Garrison Scramble
+ * toward besieged ports, Flagship-led Counter-Attack Task Forces, and Elite sector hunts.
+ */
+export class CampaignStrategy {
+  private capturedPortCount = 0;
+  private eliteKills = 0;
+  private scrambleTimerS = 1.5;
+  private counterAttackTimerS = COUNTER_ATTACK_INTERVAL_S;
+  private nextTaskForceSeq = 1;
+
+  getTheaterAlert(): TheaterAlertLevel {
+    if (this.capturedPortCount >= 4 || this.eliteKills >= 3) return 3;
+    if (this.capturedPortCount >= 2 || this.eliteKills >= 2) return 2;
+    if (this.capturedPortCount >= 1 || this.eliteKills >= 1) return 1;
+    return 0;
+  }
+
+  onPortCaptured(
+    capturedPort: MutablePortRecord,
+    fleets: FleetRecord[],
+    ports: readonly ReadonlyPortView[],
+    prng: SeededPrng,
+    progression: CampaignProgression,
+    simTimeS: number,
+  ): void {
+    this.capturedPortCount += 1;
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f !== undefined && f.targetPortId === capturedPort.id && f.missionType === 'scramble') {
+        f.missionType = 'patrol';
+        f.targetPortId = undefined;
+        f.targetX_M = undefined;
+        f.targetY_M = undefined;
+      }
+    }
+    this.tryDispatchCounterAttack(fleets, ports, prng, progression, simTimeS, capturedPort);
+  }
+
+  onPortReclaimed(portId: string, fleets: FleetRecord[]): void {
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f !== undefined && f.targetPortId === portId && f.missionType === 'counter_attack') {
+        f.missionType = 'patrol';
+        f.targetPortId = undefined;
+        f.targetX_M = undefined;
+        f.targetY_M = undefined;
+      }
+    }
+  }
+
+  onEnemyCoreKilled(ship: Ship, fleets: readonly FleetRecord[], progression: CampaignProgression, simTimeS: number): void {
+    if (ship.isElite) this.eliteKills += 1;
+    if (!ship.aiMem.isTaskForceFlagship) return;
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f === undefined) continue;
+      if (f.flagshipShipId === ship.id || (f.missionType === 'counter_attack' && f.activeShipIds.includes(ship.id))) {
+        f.flagshipAlive = false;
+        f.flagshipShipId = null;
+        f.missionType = 'patrol';
+        f.targetPortId = undefined;
+        f.targetX_M = undefined;
+        f.targetY_M = undefined;
+        progression.pushToast('TASK FORCE FLAGSHIP SUNK — Outpost Safe!', 'gold', simTimeS);
+        break;
+      }
+    }
+  }
+
+  tryDispatchCounterAttack(
+    fleets: FleetRecord[],
+    ports: readonly ReadonlyPortView[],
+    prng: SeededPrng,
+    progression: CampaignProgression,
+    simTimeS: number,
+    preferredTarget?: ReadonlyPortView,
+  ): boolean {
+    if (fleets.some((f) => f.missionType === 'counter_attack' && f.state !== 'cleared')) return false;
+    const target = preferredTarget !== undefined && !preferredTarget.isHomePort && preferredTarget.faction === 'player'
+      ? preferredTarget
+      : ports.find((p) => p.faction === 'player' && !p.isHomePort);
+    if (target === undefined) return false;
+
+    let origin: ReadonlyPortView | null = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < ports.length; i += 1) {
+      const p = ports[i];
+      if (p === undefined || p.faction !== 'enemy') continue;
+      const dSq = (p.x_M - target.x_M) ** 2 + (p.y_M - target.y_M) ** 2;
+      if (dSq < bestDistSq) { bestDistSq = dSq; origin = p; }
+    }
+    if (origin === null) return false;
+
+    const bps = selectCounterAttackBlueprints(origin.tier, this.getTheaterAlert(), prng);
+    const id = `counter_attack_${this.nextTaskForceSeq}`;
+    this.nextTaskForceSeq += 1;
+    fleets.push({
+      id,
+      name: `${origin.name} Strike Force`,
+      faction: 'enemy',
+      isElite: false,
+      tier: origin.tier,
+      waypoints: [{ x_M: target.x_M, y_M: target.y_M }],
+      blueprints: bps,
+      activeShipIds: [],
+      x_M: origin.x_M,
+      y_M: origin.y_M,
+      headingRad: Math.atan2(target.y_M - origin.y_M, target.x_M - origin.x_M),
+      wpIndex: 0,
+      state: 'dormant',
+      respawnTimerS: 0,
+      missionType: 'counter_attack',
+      targetPortId: target.id,
+      targetX_M: target.x_M,
+      targetY_M: target.y_M,
+      flagshipAlive: true,
+      flagshipShipId: null,
+    });
+    this.counterAttackTimerS = COUNTER_ATTACK_INTERVAL_S;
+    progression.pushToast(`ALERT: Counter-Attack from ${origin.name} -> ${target.name}!`, 'warn', simTimeS);
+    return true;
+  }
+
+  step(
+    dt: number,
+    fleets: FleetRecord[],
+    ports: readonly ReadonlyPortView[],
+    flagshipPos: { readonly x: number; readonly y: number } | null,
+    pCap: number,
+    prng: SeededPrng,
+    progression: CampaignProgression,
+    simTimeS: number,
+  ): void {
+    this.scrambleTimerS -= dt;
+    if (this.scrambleTimerS <= 0) {
+      this.scrambleTimerS = 2.0;
+      this.updateGarrisonScrambles(fleets, ports);
+      this.updateEliteSectorHunt(fleets, flagshipPos, pCap);
+    }
+
+    if (this.getTheaterAlert() >= 1) {
+      this.counterAttackTimerS -= dt;
+      if (this.counterAttackTimerS <= 0) {
+        this.counterAttackTimerS = COUNTER_ATTACK_INTERVAL_S;
+        this.tryDispatchCounterAttack(fleets, ports, prng, progression, simTimeS);
+      }
+    }
+  }
+
+  private updateGarrisonScrambles(fleets: FleetRecord[], ports: readonly ReadonlyPortView[]): void {
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f === undefined || f.missionType !== 'scramble') continue;
+      const tp = ports.find((p) => p.id === f.targetPortId);
+      if (tp === undefined || tp.faction === 'player' || tp.captureState === 'secure') {
+        f.missionType = 'patrol';
+        f.targetPortId = undefined;
+        f.targetX_M = undefined;
+        f.targetY_M = undefined;
+      }
+    }
+
+    for (let pIdx = 0; pIdx < ports.length; pIdx += 1) {
+      const port = ports[pIdx];
+      if (port === undefined || port.faction === 'player' || port.captureState === 'secure') continue;
+      for (let i = 0; i < fleets.length; i += 1) {
+        const f = fleets[i];
+        if (f === undefined || f.faction !== 'enemy' || f.isElite || f.missionType !== 'patrol' || f.state === 'cleared') continue;
+        if (Math.hypot(f.x_M - port.x_M, f.y_M - port.y_M) <= SCRAMBLE_RADIUS_M) {
+          f.missionType = 'scramble';
+          f.targetPortId = port.id;
+          f.targetX_M = port.x_M;
+          f.targetY_M = port.y_M;
+        }
+      }
+    }
+  }
+
+  private updateEliteSectorHunt(
+    fleets: FleetRecord[],
+    flagshipPos: { readonly x: number; readonly y: number } | null,
+    pCap: number,
+  ): void {
+    if (flagshipPos === null || (this.getTheaterAlert() < 2 && pCap < 650)) return;
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f === undefined || !f.isElite || f.state !== 'dormant') continue;
+      const dist = Math.hypot(f.x_M - flagshipPos.x, f.y_M - flagshipPos.y);
+      if (dist <= ELITE_HUNT_RADIUS_M && dist > 260) {
+        f.targetX_M = flagshipPos.x;
+        f.targetY_M = flagshipPos.y;
+      } else if (f.targetX_M !== undefined) {
+        f.targetX_M = undefined;
+        f.targetY_M = undefined;
+      }
+    }
+  }
+}

@@ -8,6 +8,33 @@ import type { HydroSlot } from './hydrodynamics';
 export type FactionId = 'player' | 'enemy';
 
 export type AiState = 'manual' | 'patrol' | 'approach' | 'orbit' | 'kite' | 'regroup';
+export type AiRole = 'brawler' | 'skirmisher' | 'sniper' | 'escort';
+
+export interface ShipAiMemory {
+  role: AiRole;
+  evading: boolean;
+  isEscort: boolean;
+  isTaskForceFlagship: boolean;
+  navStuckTimerS: number;
+  unstuckTimerS: number;
+  ffHoldFire: boolean;
+  ffCheckTimerS: number;
+  wasFiringManual: boolean;
+}
+
+export function createShipAiMemory(): ShipAiMemory {
+  return {
+    role: 'skirmisher',
+    evading: false,
+    isEscort: false,
+    isTaskForceFlagship: false,
+    navStuckTimerS: 0,
+    unstuckTimerS: 0,
+    ffHoldFire: false,
+    ffCheckTimerS: 0,
+    wasFiringManual: false,
+  };
+}
 
 export interface ReadonlyShipSlotView {
   readonly index: number;
@@ -51,6 +78,9 @@ export interface ReadonlyShipView {
   readonly aiControlled: boolean;
   readonly isElite: boolean;
   readonly aiState: AiState;
+  readonly aiRole: AiRole;
+  readonly aiEvading: boolean;
+  readonly isTaskForceFlagship: boolean;
   readonly aiTargetId: number | null;
   readonly aliveCount: number;
   readonly totalCount: number;
@@ -84,6 +114,9 @@ export interface MutableShipView {
   aiControlled: boolean;
   isElite: boolean;
   aiState: AiState;
+  aiRole: AiRole;
+  aiEvading: boolean;
+  isTaskForceFlagship: boolean;
   aiTargetId: number | null;
   aliveCount: number;
   totalCount: number;

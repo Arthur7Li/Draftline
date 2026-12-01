@@ -4,7 +4,7 @@ import type { CampaignWaypoint } from '../schemas/campaign';
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
-import type { ReadonlyFleetBlipView, ReadonlyObstacleView } from './worldTypes';
+import type { FleetMissionType, ReadonlyFleetBlipView, ReadonlyObstacleView } from './worldTypes';
 
 export interface FleetRecord {
   readonly id: string;
@@ -21,6 +21,12 @@ export interface FleetRecord {
   wpIndex: number;
   state: 'dormant' | 'active' | 'cleared';
   respawnTimerS: number;
+  missionType: FleetMissionType;
+  targetPortId?: string;
+  targetX_M?: number;
+  targetY_M?: number;
+  flagshipAlive: boolean;
+  flagshipShipId: number | null;
 }
 
 export interface BubbleHost {
@@ -64,14 +70,16 @@ export function stepFleetRecords(
     const f = fleets[i];
     if (f === undefined) continue;
     if (f.state === 'dormant') {
-      const wp = f.waypoints[f.wpIndex];
-      if (wp !== undefined) {
-        const dx = wp.x_M - f.x_M;
-        const dy = wp.y_M - f.y_M;
+      const tx = f.targetX_M ?? f.waypoints[f.wpIndex]?.x_M;
+      const ty = f.targetY_M ?? f.waypoints[f.wpIndex]?.y_M;
+      if (tx !== undefined && ty !== undefined) {
+        const dx = tx - f.x_M;
+        const dy = ty - f.y_M;
         const dist = Math.hypot(dx, dy);
-        const speed = f.isElite ? 14 : 8;
-        if (dist < 18) f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
-        else {
+        const speed = f.missionType === 'counter_attack' ? 15 : f.isElite ? 14 : f.missionType === 'scramble' ? 12 : 8;
+        if (dist < 18) {
+          if (f.targetX_M === undefined && f.waypoints.length > 0) f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
+        } else {
           f.headingRad = Math.atan2(dy, dx);
           f.x_M += (dx / dist) * speed * dt;
           f.y_M += (dy / dist) * speed * dt;
@@ -79,7 +87,7 @@ export function stepFleetRecords(
       }
     } else if (f.state === 'cleared') {
       f.respawnTimerS += dt;
-      if (f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > DESPAWN_RADIUS_M) {
+      if (f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && f.missionType === 'patrol' && Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > DESPAWN_RADIUS_M) {
         f.state = 'dormant';
         f.respawnTimerS = 0;
       }
@@ -94,10 +102,17 @@ function syncActiveFleetShips(f: FleetRecord, liveShips: readonly Ship[]): void 
   let sy = 0;
   let alive = 0;
   const wp = f.waypoints[f.wpIndex];
+  const tx = f.targetX_M ?? wp?.x_M;
+  const ty = f.targetY_M ?? wp?.y_M;
+
   for (let k = f.activeShipIds.length - 1; k >= 0; k -= 1) {
     const id = f.activeShipIds[k];
     const ship = liveShips.find((s) => s.id === id);
     if (ship === undefined) {
+      if (id === f.flagshipShipId) {
+        f.flagshipAlive = false;
+        f.flagshipShipId = null;
+      }
       f.activeShipIds.splice(k, 1);
       continue;
     }
@@ -105,9 +120,9 @@ function syncActiveFleetShips(f: FleetRecord, liveShips: readonly Ship[]): void 
     sx += p.x;
     sy += p.y;
     alive += 1;
-    if (wp !== undefined && ship.aiControlled) {
-      ship.patrolX_M = wp.x_M;
-      ship.patrolY_M = wp.y_M;
+    if (tx !== undefined && ty !== undefined && ship.aiControlled) {
+      ship.patrolX_M = tx;
+      ship.patrolY_M = ty;
     }
   }
   if (alive === 0) {
@@ -117,7 +132,7 @@ function syncActiveFleetShips(f: FleetRecord, liveShips: readonly Ship[]): void 
   }
   f.x_M = sx / alive;
   f.y_M = sy / alive;
-  if (wp !== undefined && Math.hypot(wp.x_M - f.x_M, wp.y_M - f.y_M) < 48) {
+  if (f.targetX_M === undefined && wp !== undefined && Math.hypot(wp.x_M - f.x_M, wp.y_M - f.y_M) < 48) {
     f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
   }
 }
@@ -140,6 +155,7 @@ export function reconcileActiveBubble(
     if (!fighting || dist > HARD_DESPAWN_RADIUS_M) {
       for (const id of f.activeShipIds) host.removeShip(id);
       f.activeShipIds = [];
+      f.flagshipShipId = null;
       f.state = 'dormant';
     }
   }
@@ -157,22 +173,28 @@ export function reconcileActiveBubble(
 
     f.state = 'active';
     f.activeShipIds = [];
+    f.flagshipShipId = null;
     const wp = f.waypoints[f.wpIndex];
+    const tx = f.targetX_M ?? wp?.x_M;
+    const ty = f.targetY_M ?? wp?.y_M;
+
     for (let bIdx = 0; bIdx < f.blueprints.length; bIdx += 1) {
       const bp = f.blueprints[bIdx];
       if (bp === undefined) continue;
+      if (bIdx === 0 && f.missionType === 'counter_attack' && !f.flagshipAlive) continue;
       const offset = (bIdx - (f.blueprints.length - 1) * 0.5) * 26;
       let sx = f.x_M - Math.sin(f.headingRad) * offset;
       let sy = f.y_M + Math.cos(f.headingRad) * offset;
-      if (!isClearSpot(sx, sy, obstacles, halfWidth_M, halfHeight_M)) {
-        sx = f.x_M;
-        sy = f.y_M;
-      }
+      if (!isClearSpot(sx, sy, obstacles, halfWidth_M, halfHeight_M)) { sx = f.x_M; sy = f.y_M; }
       const ship = host.spawnShip(bp, sx, sy, f.headingRad, f.faction, true, bIdx % 2 === 0 ? 1 : -1);
       ship.isElite = f.isElite && bIdx === 0;
-      if (wp !== undefined) {
-        ship.patrolX_M = wp.x_M;
-        ship.patrolY_M = wp.y_M;
+      if (bIdx === 0 && f.missionType === 'counter_attack' && f.flagshipAlive) {
+        ship.aiMem.isTaskForceFlagship = true;
+        f.flagshipShipId = ship.id;
+      }
+      if (tx !== undefined && ty !== undefined) {
+        ship.patrolX_M = tx;
+        ship.patrolY_M = ty;
       }
       f.activeShipIds.push(ship.id);
       activeAiCount += 1;
@@ -186,8 +208,9 @@ export function fillFleetBlipViews(fleets: readonly FleetRecord[], out: Readonly
     const f = fleets[i];
     if (f === undefined || f.state === 'cleared') continue;
     out.push({
-      id: f.id, name: f.name, faction: f.faction, isElite: f.isElite, tier: f.tier,
-      x_M: f.x_M, y_M: f.y_M, active: f.state === 'active',
+      id: f.id, name: f.name, faction: f.faction, isElite: f.isElite, missionType: f.missionType, tier: f.tier,
+      x_M: f.x_M, y_M: f.y_M, targetX_M: f.targetX_M ?? null, targetY_M: f.targetY_M ?? null,
+      active: f.state === 'active',
       shipCount: f.state === 'active' ? f.activeShipIds.length : f.blueprints.length,
     });
   }

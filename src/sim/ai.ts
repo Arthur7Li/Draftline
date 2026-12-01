@@ -1,92 +1,54 @@
 import { ALL_MANUAL_GROUPS_MASK, weaponGroupToBit } from '../data/weaponGroups';
+import {
+  computeTorpedoEvasion,
+  findFriendlyRetreatPort,
+  getRoleBands,
+  inferAiRole,
+  selectTacticalTarget,
+  steerWithArchipelagoLookahead,
+} from './aiTactics';
+import { FIXED_DT } from './constants';
+import type { InternalProjectile } from './ordnance';
 import type { Ship } from './ship';
 import type { AiState } from './shipTypes';
 import { isSegmentBlockedByObstacle } from './splash';
 import { wrapAngleSigned } from './turrets';
-import type { ReadonlyArenaBounds, ReadonlyObstacleView } from './worldTypes';
+import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView } from './worldTypes';
 
-const WALL_AVOID_MARGIN_M = 32;
-const WALL_REVERSE_GUARD_MARGIN_M = 20;
+const targetBuf: { target: Ship | null; rawDist: number } = { target: null, rawDist: 0 };
+const evadeBuf = { vx: 0, vy: 0, evading: false };
+const portBuf = { x_M: 0, y_M: 0 };
+const navBuf = { steerX: 0, steerY: 0, nearWall: false, reversing: false };
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
-function applyNavAvoidance(
-  ship: Ship,
-  shipPos: { readonly x: number; readonly y: number },
-  ships: readonly Ship[],
-  obstacles: readonly ReadonlyObstacleView[],
-  arenaBounds: ReadonlyArenaBounds | null,
-  sx: number,
-  sy: number,
-): { readonly steerX: number; readonly steerY: number; readonly nearWall: boolean } {
-  let steerX = sx;
-  let steerY = sy;
-
-  for (let o = 0; o < obstacles.length; o += 1) {
-    const obs = obstacles[o];
-    if (obs === undefined) continue;
-    const safeR = obs.radius_M + 18;
-    const dx = shipPos.x - obs.x_M;
-    const dy = shipPos.y - obs.y_M;
-    if (Math.abs(dx) > safeR || Math.abs(dy) > safeR) continue;
-    const d = Math.hypot(dx, dy);
-    if (d < safeR && d > 1e-3) {
-      const w = ((safeR - d) / safeR) * 2.4;
-      steerX += (dx / d) * w;
-      steerY += (dy / d) * w;
-    }
-  }
-
-  for (let j = 0; j < ships.length; j += 1) {
-    const other = ships[j];
-    if (other === undefined || other.id === ship.id) continue;
-    const op = other.body.translation();
-    const dx = shipPos.x - op.x;
-    const dy = shipPos.y - op.y;
-    if (Math.abs(dx) > 22 || Math.abs(dy) > 22) continue;
-    const d = Math.hypot(dx, dy);
-    if (d < 22 && d > 1e-3) {
-      const w = ((22 - d) / 22) * 1.35;
-      steerX += (dx / d) * w;
-      steerY += (dy / d) * w;
-    }
-  }
-
-  let nearWall = false;
-  if (arenaBounds !== null) {
-    const hw = arenaBounds.halfWidth_M;
-    const hh = arenaBounds.halfHeight_M;
-    const sSign = ship.aiOrbitSign;
-    nearWall = Math.abs(shipPos.x) > hw - WALL_REVERSE_GUARD_MARGIN_M || Math.abs(shipPos.y) > hh - WALL_REVERSE_GUARD_MARGIN_M;
-    const dWest = shipPos.x + hw;
-    if (dWest < WALL_AVOID_MARGIN_M) { const w = (Math.max(0, WALL_AVOID_MARGIN_M - dWest) / WALL_AVOID_MARGIN_M) * 2.8; steerX += w; steerY += sSign * w * 0.65; }
-    const dEast = hw - shipPos.x;
-    if (dEast < WALL_AVOID_MARGIN_M) { const w = (Math.max(0, WALL_AVOID_MARGIN_M - dEast) / WALL_AVOID_MARGIN_M) * 2.8; steerX -= w; steerY -= sSign * w * 0.65; }
-    const dNorth = shipPos.y + hh;
-    if (dNorth < WALL_AVOID_MARGIN_M) { const w = (Math.max(0, WALL_AVOID_MARGIN_M - dNorth) / WALL_AVOID_MARGIN_M) * 2.8; steerY += w; steerX -= sSign * w * 0.65; }
-    const dSouth = hh - shipPos.y;
-    if (dSouth < WALL_AVOID_MARGIN_M) { const w = (Math.max(0, WALL_AVOID_MARGIN_M - dSouth) / WALL_AVOID_MARGIN_M) * 2.8; steerY -= w; steerX += sSign * w * 0.65; }
-  }
-  return { steerX, steerY, nearWall };
-}
-
 /**
  * Zero-allocation fleet combat & patrol AI (Patrol, Approach, Orbit, Kite, Regroup).
- * Computes PD helm commands, rock/ship/wall avoidance, sensor range, lead aiming, and overland fire.
+ * Evaluates inferred ship roles, focus-fire, torpedo evasion, 3-ray island lookahead,
+ * port retreat navigation, lead aiming, and overland missile fire gating.
  */
 export function stepFleetAi(
   ships: readonly Ship[],
   obstacles: readonly ReadonlyObstacleView[],
   arenaBounds: ReadonlyArenaBounds | null = null,
   sensorRangeM = Infinity,
+  activeProjectiles?: readonly InternalProjectile[],
+  ports?: readonly ReadonlyPortView[],
+  flagshipId: number | null = null,
+  dt = FIXED_DT,
 ): void {
+  let flagship: Ship | null = null;
+  if (flagshipId !== null) {
+    for (let i = 0; i < ships.length; i += 1) {
+      if (ships[i]?.id === flagshipId) { flagship = ships[i] ?? null; break; }
+    }
+  }
+
   for (let i = 0; i < ships.length; i += 1) {
     const ship = ships[i];
-    if (ship === undefined || !ship.aiControlled) {
-      continue;
-    }
+    if (ship === undefined || !ship.aiControlled) continue;
 
     let liveWeapons = 0;
     let liveThrusters = 0;
@@ -94,14 +56,17 @@ export function stepFleetAi(
     let weightedPrefRange = 0;
     let weightedMuzzleSpeed = 0;
     let maxWeaponRange = 0;
-
     let hasOffensiveWeapon = false;
+    let hasLongStandOff = false;
     let overLandGroupsMask = 0;
+
     for (let s = 0; s < ship.slots.length; s += 1) {
       const slot = ship.slots[s];
       if (slot !== undefined && slot.alive && slot.def.weapon !== undefined) {
-        if (!slot.def.weapon.pointDefense) hasOffensiveWeapon = true;
-        if (slot.def.weapon.fliesOverLand) overLandGroupsMask |= weaponGroupToBit(slot.fireGroup);
+        const w = slot.def.weapon;
+        if (!w.pointDefense) hasOffensiveWeapon = true;
+        if (w.projectileStyle === 'rail_slug' || w.projectileStyle === 'missile') hasLongStandOff = true;
+        if (w.fliesOverLand) overLandGroupsMask |= weaponGroupToBit(slot.fireGroup);
       }
     }
 
@@ -123,32 +88,25 @@ export function stepFleetAi(
       }
     }
 
-    const preferredRange = rangeWeightSum > 0 ? weightedPrefRange / rangeWeightSum : 55;
+    const basePreferredRange = rangeWeightSum > 0 ? weightedPrefRange / rangeWeightSum : 55;
     const avgMuzzleSpeed = rangeWeightSum > 0 ? weightedMuzzleSpeed / rangeWeightSum : 80;
     if (maxWeaponRange <= 0) maxWeaponRange = 120;
+
+    const role = inferAiRole(ship, hasLongStandOff, basePreferredRange);
+    ship.aiMem.role = role;
+    const bands = getRoleBands(role);
+    const preferredRange = basePreferredRange * bands.orbitScale;
 
     const shipPos = ship.body.translation();
     const shipRot = ship.body.rotation();
     const shipVel = ship.body.linvel();
 
-    let bestTarget: Ship | null = null;
-    let bestScore = Infinity;
-    let rawDist = 0;
+    computeTorpedoEvasion(ship, shipPos, activeProjectiles, evadeBuf);
+    ship.aiMem.evading = evadeBuf.evading;
 
-    for (let j = 0; j < ships.length; j += 1) {
-      const other = ships[j];
-      if (other === undefined || other.faction === ship.faction) continue;
-      const op = other.body.translation();
-      const dist = Math.hypot(op.x - shipPos.x, op.y - shipPos.y);
-      const maxDetect = other.id === ship.aiTargetId ? sensorRangeM * 1.18 : sensorRangeM;
-      if (dist > maxDetect) continue;
-      const score = other.id === ship.aiTargetId ? dist * 0.85 : dist;
-      if (score < bestScore) {
-        bestScore = score;
-        bestTarget = other;
-        rawDist = dist;
-      }
-    }
+    selectTacticalTarget(ship, shipPos, ships, sensorRangeM, flagship, targetBuf);
+    const bestTarget = targetBuf.target;
+    const rawDist = targetBuf.rawDist;
 
     if (bestTarget === null) {
       ship.aiTargetId = null;
@@ -158,14 +116,12 @@ export function stepFleetAi(
         const pdx = ship.patrolX_M - shipPos.x;
         const pdy = ship.patrolY_M - shipPos.y;
         const pDist = Math.hypot(pdx, pdy);
-        const nav = applyNavAvoidance(
-          ship, shipPos, ships, obstacles, arenaBounds,
-          pDist > 1e-3 ? pdx / pDist : Math.cos(shipRot),
-          pDist > 1e-3 ? pdy / pDist : Math.sin(shipRot),
-        );
-        const err = wrapAngleSigned(Math.atan2(nav.steerY, nav.steerX) - shipRot);
+        const dirX = (pDist > 1e-3 ? pdx / pDist : Math.cos(shipRot)) + evadeBuf.vx;
+        const dirY = (pDist > 1e-3 ? pdy / pDist : Math.sin(shipRot)) + evadeBuf.vy;
+        steerWithArchipelagoLookahead(ship, shipPos, shipVel, obstacles, ships, arenaBounds, dirX, dirY, dt, navBuf);
+        const err = wrapAngleSigned(Math.atan2(navBuf.steerY, navBuf.steerX) - shipRot);
         ship.turnInput = clamp(err * 1.85 - ship.body.angvel() * 0.35, -1, 1);
-        ship.throttleInput = pDist > 26 && Math.cos(err) > 0.25 ? 0.58 : 0.2;
+        ship.throttleInput = navBuf.reversing ? -0.45 : pDist > 26 && Math.cos(err) > 0.25 ? 0.62 : 0.2;
       } else {
         ship.aiState = 'approach';
         ship.throttleInput = 0;
@@ -188,19 +144,19 @@ export function stepFleetAi(
       if ((hullRatio >= 0.88 && liveWeapons > 0) || liveThrusters === 0 || rawDist > 160) {
         nextState = 'approach';
       }
-    } else if ((hullRatio < 0.65 || liveWeapons === 0) && liveThrusters > 0) {
+    } else if ((hullRatio < bands.regroupHull || liveWeapons === 0) && liveThrusters > 0) {
       nextState = 'regroup';
     } else if (prevState === 'kite') {
       if (rawDist > preferredRange * 0.85) {
-        nextState = rawDist > preferredRange * 1.22 ? 'approach' : 'orbit';
+        nextState = rawDist > preferredRange * bands.approachRatio ? 'approach' : 'orbit';
       }
-    } else if (rawDist < preferredRange * 0.68) {
+    } else if (rawDist < preferredRange * bands.kiteRatio) {
       nextState = 'kite';
     } else if (prevState === 'approach') {
       if (rawDist <= preferredRange * 1.05) {
         nextState = 'orbit';
       }
-    } else if (rawDist > preferredRange * 1.22) {
+    } else if (rawDist > preferredRange * bands.approachRatio) {
       nextState = 'approach';
     } else {
       nextState = 'orbit';
@@ -214,8 +170,16 @@ export function stepFleetAi(
     const tanY = tx * ship.aiOrbitSign;
 
     if (nextState === 'regroup') {
-      steerX = -tx;
-      steerY = -ty;
+      if (findFriendlyRetreatPort(ship, shipPos, ports, portBuf)) {
+        const pdx = portBuf.x_M - shipPos.x;
+        const pdy = portBuf.y_M - shipPos.y;
+        const pLen = Math.max(Math.hypot(pdx, pdy), 1e-3);
+        steerX = (pdx / pLen) * 0.68 - tx * 0.32;
+        steerY = (pdy / pLen) * 0.68 - ty * 0.32;
+      } else {
+        steerX = -tx;
+        steerY = -ty;
+      }
     } else if (nextState === 'kite') {
       steerX = -tx * 0.85 + tanX * 0.52;
       steerY = -ty * 0.85 + tanY * 0.52;
@@ -228,20 +192,22 @@ export function stepFleetAi(
       steerY += tanY * 0.85;
     }
 
-    const nav = applyNavAvoidance(ship, shipPos, ships, obstacles, arenaBounds, steerX, steerY);
-    const desiredHeading = Math.atan2(nav.steerY, nav.steerX);
+    steerX += evadeBuf.vx;
+    steerY += evadeBuf.vy;
+
+    steerWithArchipelagoLookahead(ship, shipPos, shipVel, obstacles, ships, arenaBounds, steerX, steerY, dt, navBuf);
+    const desiredHeading = Math.atan2(navBuf.steerY, navBuf.steerX);
     const headingErr = wrapAngleSigned(desiredHeading - shipRot);
     ship.turnInput = clamp(headingErr * 1.85 - ship.body.angvel() * 0.35, -1, 1);
 
     const align = Math.cos(headingErr);
     const facingTarget = Math.abs(wrapAngleSigned(Math.atan2(ty, tx) - shipRot)) < 0.85;
-    if (nextState === 'kite' && rawDist < 34 && facingTarget && !nav.nearWall) {
+    if (navBuf.reversing || (nextState === 'kite' && rawDist < 34 && facingTarget && !navBuf.nearWall)) {
       ship.throttleInput = -0.45;
     } else {
       ship.throttleInput = align > 0.2 ? clamp(align, 0.45, 1.0) : 0.18;
     }
 
-    // Relative-velocity ballistic lead & obstacle cover fire gate
     const targetCom = bestTarget.body.worldCom();
     const targetVel = bestTarget.body.linvel();
     const tLead = clamp(rawDist / avgMuzzleSpeed, 0, 1.6);
@@ -251,14 +217,7 @@ export function stepFleetAi(
     ship.aimWorldX_M = aimX;
     ship.aimWorldY_M = aimY;
 
-    const sightBlocked = isSegmentBlockedByObstacle(
-      shipPos.x,
-      shipPos.y,
-      aimX,
-      aimY,
-      obstacles,
-      0.4,
-    );
+    const sightBlocked = isSegmentBlockedByObstacle(shipPos.x, shipPos.y, aimX, aimY, obstacles, 0.4);
     ship.fireGroupsMask =
       liveWeapons <= 0 || rawDist > maxWeaponRange * 1.02
         ? 0

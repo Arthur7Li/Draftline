@@ -5,23 +5,16 @@ import type { ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
 import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
 import {
-  isShipSlotClearForRegrowth,
-  repairAllShipSlots,
-  stepShipRegrowth,
-  type RegrowthTimers,
+  isShipSlotClearForRegrowth, repairAllShipSlots, stepShipRegrowth, type RegrowthTimers,
 } from './regrowth';
 import { findAliveSlotAtWorldPoint as findSlotAtPoint } from './shipHitTest';
 import {
-  type AiState,
-  type ColliderRegistryCallbacks,
-  type FactionId,
-  type MutableShipView,
-  packGridCoord,
-  type ReadonlyShipView,
-  type ShipSlot,
+  createShipAiMemory, type AiRole, type AiState, type ColliderRegistryCallbacks,
+  type FactionId, type MutableShipView, packGridCoord, type ReadonlyShipView,
+  type ShipAiMemory, type ShipSlot,
 } from './shipTypes';
 
-export type { AiState, FactionId, ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTypes';
+export type { AiRole, AiState, FactionId, ReadonlyShipSlotView, ReadonlyShipView, ShipSlot } from './shipTypes';
 
 /**
  * Compound rigid-body ship anchored permanently at its (0, 0) Command Core.
@@ -55,14 +48,11 @@ export class Ship {
   aiState: AiState;
   aiTargetId: number | null = null;
   aiOrbitSign: 1 | -1;
+  readonly aiMem: ShipAiMemory = createShipAiMemory();
   private readonly view: MutableShipView;
 
-  get fireInput(): boolean {
-    return this.fireGroupsMask !== 0;
-  }
-  set fireInput(firing: boolean) {
-    this.fireGroupsMask = firing ? ALL_MANUAL_GROUPS_MASK : 0;
-  }
+  get fireInput(): boolean { return this.fireGroupsMask !== 0; }
+  set fireInput(firing: boolean) { this.fireGroupsMask = firing ? ALL_MANUAL_GROUPS_MASK : 0; }
 
   constructor(
     id: number,
@@ -140,9 +130,10 @@ export class Ship {
       x_M, y_M, rotationRad, vx_MS: 0, vy_MS: 0, speed_MS: 0, angvelRadS: 0,
       massT: 0, inertiaTM2: 0, localComX_M: 0, localComY_M: 0, worldComX_M: x_M, worldComY_M: y_M,
       aimWorldX_M: this.aimWorldX_M, aimWorldY_M: this.aimWorldY_M, fireGroupsMask: this.fireGroupsMask,
-      aiControlled: this.aiControlled, isElite: this.isElite, aiState: this.aiState, aiTargetId: this.aiTargetId,
-      aliveCount: this.aliveCount, totalCount: this.slots.length, regrowCooldownS: 0,
-      isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
+      aiControlled: this.aiControlled, isElite: this.isElite, aiState: this.aiState,
+      aiRole: this.aiMem.role, aiEvading: this.aiMem.evading, isTaskForceFlagship: this.aiMem.isTaskForceFlagship,
+      aiTargetId: this.aiTargetId, aliveCount: this.aliveCount, totalCount: this.slots.length,
+      regrowCooldownS: 0, isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
     };
   }
 
@@ -151,40 +142,28 @@ export class Ship {
       const slot = this.slots[i];
       if (slot === undefined) continue;
       for (let dir = 0; dir < 4; dir += 1) {
-        const dx = DIR_DX[dir];
-        const dy = DIR_DY[dir];
+        const dx = DIR_DX[dir]; const dy = DIR_DY[dir];
         if (dx === undefined || dy === undefined) continue;
         const nIdx = this.coordToSlot.get(packGridCoord(slot.gx + dx, slot.gy + dy));
         if (nIdx !== undefined) slot.neighbors[dir] = nIdx;
       }
     }
   }
-
-  getAliveCount(): number {
-    return this.aliveCount;
-  }
-
-  bumpHullRevision(): void {
-    this.hullRevision += 1;
-  }
-
+  getAliveCount(): number { return this.aliveCount; }
+  bumpHullRevision(): void { this.hullRevision += 1; }
   canRegrowSlot(slotIndex: number): boolean {
     if (this.disposed) return false;
     const slot = this.slots[slotIndex];
-    if (slot === undefined || slot.alive) return false;
-    return isShipSlotClearForRegrowth(this.rapier, this.rapierWorld, this.body, slot);
+    return slot !== undefined && !slot.alive && isShipSlotClearForRegrowth(this.rapier, this.rapierWorld, this.body, slot);
   }
-
   setAiControlled(enabled: boolean): void {
     this.aiControlled = enabled;
     if (enabled) {
       if (this.aiState === 'manual') this.aiState = 'approach';
     } else {
-      this.aiState = 'manual';
-      this.aiTargetId = null;
-      this.throttleInput = 0;
-      this.turnInput = 0;
-      this.fireGroupsMask = 0;
+      this.aiState = 'manual'; this.aiTargetId = null; this.aiMem.evading = false;
+      this.aiMem.ffHoldFire = false; this.aiMem.wasFiringManual = false;
+      this.throttleInput = 0; this.turnInput = 0; this.fireGroupsMask = 0;
     }
   }
 
@@ -276,6 +255,9 @@ export class Ship {
     this.view.aiControlled = this.aiControlled;
     this.view.isElite = this.isElite;
     this.view.aiState = this.aiState;
+    this.view.aiRole = this.aiMem.role;
+    this.view.aiEvading = this.aiMem.evading;
+    this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship;
     this.view.aiTargetId = this.aiTargetId;
     this.view.aliveCount = this.aliveCount;
     this.view.regrowCooldownS = this.regrowth.cooldownS;

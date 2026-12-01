@@ -43,6 +43,16 @@ export class CombatRenderer {
       this.drawAiDebug(g, state);
     }
 
+    for (let i = 0; i < state.ships.length; i += 1) {
+      const s = state.ships[i];
+      if (s === undefined || !s.isTaskForceFlagship) continue;
+      const pulse = 0.6 + 0.35 * Math.sin(state.simTimeS * 6);
+      g.circle(s.x_M, s.y_M, 13.5);
+      g.stroke({ width: 0.32, color: 0xef4444, alpha: pulse });
+      g.circle(s.x_M, s.y_M, 11.2);
+      g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.9 });
+    }
+
     for (let i = 0; i < state.projectiles.length; i += 1) {
       const p = state.projectiles[i];
       if (p === undefined) continue;
@@ -134,6 +144,11 @@ export class CombatRenderer {
 
       g.circle(s.x_M, s.y_M, 2.2);
       g.stroke({ width: 0.14, color: ringColor, alpha: 0.8 });
+
+      if (s.aiEvading) {
+        g.circle(s.x_M, s.y_M, 4.2);
+        g.stroke({ width: 0.22, color: 0xf59e0b, alpha: 0.9 });
+      }
 
       if (s.aiTargetId !== null) {
         const target = this.shipById.get(s.aiTargetId);
