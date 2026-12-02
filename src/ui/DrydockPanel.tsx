@@ -6,7 +6,7 @@ import type { BlockDef } from '../schemas/block';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { AdmiraltyUpgradeId } from '../schemas/campaign';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
-import { blueprintSnapshotsEqual } from '../sim/blueprintStamp';
+import { blueprintSnapshotsEqual, blueprintStructureEqual } from '../sim/blueprintStamp';
 import type { FactionId } from '../sim/shipTypes';
 import type { World } from '../sim/world';
 import { DrydockAdmiraltyDrawer } from './DrydockAdmiraltyDrawer';
@@ -62,11 +62,13 @@ export function DrydockPanel({
   const groupBlocks = getFactionPaletteBlocks(editor.activeFaction, editor.activeGroup);
   const draftBp = editor.toDraftBlueprint();
   const liveFlagship = world.getFlagship();
-  const sameAsLive = liveFlagship !== null && liveFlagship.blueprint.name === draftBp.name
+  const structureSame = liveFlagship !== null && blueprintStructureEqual(liveFlagship.blueprint.blocks, draftBp.blocks);
+  const exactSame = structureSame && liveFlagship.blueprint.name === draftBp.name
     && blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, draftBp.blocks);
-  const refitValidation = director !== null && !sameAsLive
-    ? director.validateRefit(world, draftBp)
-    : { ok: true, reason: null };
+  const refitValidation = director !== null && !structureSame ? director.validateRefit(world, draftBp) : { ok: true, reason: null };
+  const dockedPortType = wState.dockedPortName !== null
+    ? (wState.ports.find((p) => p.faction === 'player' && p.name === wState.dockedPortName)?.portType ?? null)
+    : null;
 
   const flashToast = (msg: string) => {
     setSpawnToast(msg);
@@ -86,27 +88,21 @@ export function DrydockPanel({
   };
 
   const handleUnlockBlock = (blockId: string) => {
-    world.enqueueCommand({ type: 'unlock_block', blockId });
-    world.drainCommands();
+    world.enqueueCommand({ type: 'unlock_block', blockId }); world.drainCommands();
     if (world.getCampaignDirector()?.progression.isBlockUnlocked(blockId)) {
-      setInspectedLockedId(null);
-      editor.setActiveBlock(blockId);
-      flashToast('Block R&D Unlocked!');
+      setInspectedLockedId(null); editor.setActiveBlock(blockId); flashToast('Block R&D Unlocked!');
     }
     setWorldRev((r) => r + 1);
   };
-
   const handleBuyUpgrade = (upgradeId: AdmiraltyUpgradeId) => {
-    world.enqueueCommand({ type: 'buy_admiralty_upgrade', upgradeId });
-    world.drainCommands();
-    setWorldRev((r) => r + 1);
+    world.enqueueCommand({ type: 'buy_admiralty_upgrade', upgradeId }); world.drainCommands(); setWorldRev((r) => r + 1);
   };
-
   const handleCommissionEscort = () => {
     const bp = editor.buildLaunchBlueprint();
-    world.enqueueCommand({ type: 'commission_escort', blueprint: bp });
-    world.drainCommands();
-    flashToast(`Commissioned Escort "${bp.name}"`);
+    const before = director?.getActiveEscortCount() ?? 0;
+    world.enqueueCommand({ type: 'commission_escort', blueprint: bp }); world.drainCommands();
+    const after = director?.getActiveEscortCount() ?? 0;
+    flashToast(after > before ? `Commissioned Escort "${bp.name}"` : 'Cannot commission escort');
     setWorldRev((r) => r + 1);
   };
 
@@ -176,7 +172,7 @@ export function DrydockPanel({
             onClick={() => onLaunchFlagship(editor.buildLaunchBlueprint())}
             className="cursor-pointer rounded bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Launch Flagship (B)
+            {structureSame && !exactSame ? 'Apply Bindings (B)' : exactSame ? 'Resume (B)' : 'Launch Flagship (B)'}
           </button>
         </div>
       </header>
@@ -275,7 +271,7 @@ export function DrydockPanel({
 
       {showAdmiralty && progression !== null && (
         <DrydockAdmiraltyDrawer
-          progression={progression} dockedPortName={wState.dockedPortName}
+          progression={progression} dockedPortName={wState.dockedPortName} dockedPortType={dockedPortType}
           shipName={editor.shipName} shipPoints={analysis.totalPoints}
           refitOk={director !== null ? director.validateRefit(world, draftBp).ok : true}
           onBuyUpgrade={handleBuyUpgrade} onCommissionEscort={handleCommissionEscort}

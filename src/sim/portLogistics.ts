@@ -63,16 +63,20 @@ export class PortLogistics {
   }
 
   onFleetShipDestroyed(
-    shipId: number, wx_M: number, wy_M: number, fleets: readonly FleetRecord[],
+    ship: Ship, wx_M: number, wy_M: number, fleets: readonly FleetRecord[],
     salvage: SalvageManager, prng: SeededPrng,
   ): void {
     for (let i = 0; i < fleets.length; i += 1) {
       const f = fleets[i];
-      if (f === undefined || !f.activeShipIds.includes(shipId)) continue;
+      if (f === undefined || !f.activeShipIds.includes(ship.id)) continue;
+      if (f.missionType === 'convoy' && !ship.aiMem.isCivilian && f.activeShipIds.length > 1) break;
       const dropR = f.missionType === 'harvester' ? (f.cargoR ?? 0) : f.missionType === 'convoy' ? (f.convoyManifestR ?? 0) : 0;
-      if (dropR > 0) {
-        salvage.spawnCombatSalvage(wx_M, wy_M, Math.max(12, Math.round(dropR)), 'elite', prng, 3);
-        f.cargoR = 0; f.convoyManifestR = 0;
+      const exactR = Math.round(dropR);
+      if (exactR > 0) {
+        const orbCount = Math.min(5, Math.max(1, Math.ceil(exactR / 15)));
+        salvage.spawnCombatSalvage(wx_M, wy_M, exactR, 'elite', prng, orbCount);
+        f.cargoR = 0;
+        f.convoyManifestR = 0;
       }
       break;
     }
@@ -105,6 +109,12 @@ export class PortLogistics {
       this.upgradeTimerS = 2.0;
       distributeTreasuryUpgrades('player', ports, this.treasury, this.distributionMode, this.priorityOrder, progression, simTimeS, bumpPortRevision);
       distributeTreasuryUpgrades('enemy', ports, this.treasury, this.distributionMode, this.priorityOrder, progression, simTimeS, bumpPortRevision);
+      for (let i = fleets.length - 1; i >= 0; i -= 1) {
+        const fl = fleets[i];
+        if (fl !== undefined && fl.state === 'cleared' && fl.activeShipIds.length === 0 && (fl.missionType !== 'patrol' || fl.id.startsWith('yard_'))) {
+          fleets.splice(i, 1);
+        }
+      }
     }
   }
 
@@ -117,8 +127,15 @@ export class PortLogistics {
       const f = fleets[i];
       if (f === undefined || f.state === 'cleared') continue;
       if (f.missionType === 'convoy') {
-        const dest = ports.find((p) => p.id === f.targetPortId);
-        if (dest === undefined || dest.faction !== f.faction) { f.state = 'cleared'; continue; }
+        let dest = ports.find((p) => p.id === f.targetPortId);
+        if (dest === undefined || dest.faction !== f.faction) {
+          dest = ports.find((p) => p.faction === f.faction && p.id !== f.targetPortId);
+          if (dest !== undefined) f.targetPortId = dest.id;
+          else {
+            for (const id of f.activeShipIds) removeShip(id);
+            f.activeShipIds = []; f.state = 'cleared'; continue;
+          }
+        }
         f.targetX_M = dest.x_M; f.targetY_M = dest.y_M;
         if (Math.hypot(f.x_M - dest.x_M, f.y_M - dest.y_M) <= dest.radius_M + 18) {
           applyConvoyArrivalEffects(f, dest, this.playerTaxShare, this.treasury, this.playerLog, this.treasuryLog, progression, simTimeS, removeShip);
@@ -127,7 +144,10 @@ export class PortLogistics {
       }
       if (f.missionType !== 'harvester') continue;
       const home = ports.find((p) => p.id === f.homePortId);
-      if (home === undefined || home.faction !== f.faction) { if (f.activeShipIds.length === 0) f.state = 'cleared'; continue; }
+      if (home === undefined || home.faction !== f.faction) {
+        for (const id of f.activeShipIds) removeShip(id);
+        f.activeShipIds = []; f.state = 'cleared'; continue;
+      }
 
       const cap = f.cargoCapR ?? 60;
       const cargo = f.cargoR ?? 0;

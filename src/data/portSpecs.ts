@@ -74,8 +74,26 @@ export const PORT_TYPE_SPECS: Readonly<Record<PortType, PortTypeSpec>> = {
   },
 };
 
+export type HomeCitadelStyle = 'nato_star' | 'soviet_bastion' | 'pacific_hex';
+
+export interface HomeTurretMountSpec {
+  readonly blockId: string;
+  readonly ring: 'inner' | 'outer';
+  readonly angleRad: number;
+}
+
+export interface HomePortLayoutSpec {
+  readonly baseRadius_M: number;
+  readonly citadelRadius_M: number;
+  readonly innerTurretRing_M: number;
+  readonly outerTurretRing_M: number;
+  readonly citadelStyle: HomeCitadelStyle;
+  readonly mountsByTier: Readonly<Record<1 | 2 | 3, readonly HomeTurretMountSpec[]>>;
+}
+
 export interface FactionPortDoctrine {
   readonly id: ArsenalFactionId;
+  readonly homePort: HomePortLayoutSpec;
   readonly homeTurretBlockIds: Readonly<Record<1 | 2 | 3, readonly string[]>>;
   readonly defenseTurretBlockIds: Readonly<Record<1 | 2 | 3, readonly string[]>>;
   readonly turretHpByTier: Readonly<Record<1 | 2 | 3, number>>;
@@ -87,8 +105,43 @@ export interface FactionPortDoctrine {
   readonly turretHpMult: number;
 }
 
+const NATO_HOME_LAYOUT: HomePortLayoutSpec = {
+  baseRadius_M: 86,
+  citadelRadius_M: 15.5,
+  innerTurretRing_M: 15.5,
+  outerTurretRing_M: 34,
+  citadelStyle: 'nato_star',
+  mountsByTier: {
+    1: [
+      { blockId: 'nato:ciws_phalanx', ring: 'inner', angleRad: 0 },
+      { blockId: 'nato:ciws_phalanx', ring: 'inner', angleRad: Math.PI },
+      { blockId: 'core:turret_autocannon', ring: 'outer', angleRad: Math.PI * 0.5 },
+      { blockId: 'nato:turret_57mm', ring: 'outer', angleRad: -Math.PI * 0.5 },
+    ],
+    2: [
+      { blockId: 'nato:ciws_phalanx', ring: 'inner', angleRad: 0 },
+      { blockId: 'nato:ciws_phalanx', ring: 'inner', angleRad: Math.PI },
+      { blockId: 'nato:turret_57mm', ring: 'outer', angleRad: Math.PI * 0.25 },
+      { blockId: 'core:turret_cannon', ring: 'outer', angleRad: Math.PI * 0.75 },
+      { blockId: 'nato:turret_57mm', ring: 'outer', angleRad: Math.PI * 1.25 },
+      { blockId: 'core:turret_cannon', ring: 'outer', angleRad: Math.PI * 1.75 },
+    ],
+    3: [
+      { blockId: 'nato:ciws_phalanx', ring: 'inner', angleRad: 0 },
+      { blockId: 'nato:vls_harpoon', ring: 'inner', angleRad: Math.PI * 0.5 },
+      { blockId: 'nato:ciws_phalanx', ring: 'inner', angleRad: Math.PI },
+      { blockId: 'nato:vls_harpoon', ring: 'inner', angleRad: -Math.PI * 0.5 },
+      { blockId: 'core:turret_cannon', ring: 'outer', angleRad: Math.PI * 0.25 },
+      { blockId: 'nato:turret_railgun', ring: 'outer', angleRad: Math.PI * 0.75 },
+      { blockId: 'core:turret_cannon', ring: 'outer', angleRad: Math.PI * 1.25 },
+      { blockId: 'nato:turret_railgun', ring: 'outer', angleRad: Math.PI * 1.75 },
+    ],
+  },
+};
+
 const NATO_DOCTRINE: FactionPortDoctrine = {
   id: 'nato',
+  homePort: NATO_HOME_LAYOUT,
   homeTurretBlockIds: {
     1: ['core:turret_autocannon', 'nato:ciws_phalanx'],
     2: ['nato:turret_57mm', 'nato:ciws_phalanx'],
@@ -121,6 +174,7 @@ export const FACTION_PORT_DOCTRINES: Readonly<Record<ArsenalFactionId, FactionPo
   soviet: {
     ...NATO_DOCTRINE,
     id: 'soviet',
+    homePort: { ...NATO_HOME_LAYOUT, baseRadius_M: 90, citadelStyle: 'soviet_bastion' },
     buildSpeedMult: 0.92,
     tradeIncomeMult: 0.95,
     turretHpMult: 1.25,
@@ -128,6 +182,7 @@ export const FACTION_PORT_DOCTRINES: Readonly<Record<ArsenalFactionId, FactionPo
   east_asia: {
     ...NATO_DOCTRINE,
     id: 'east_asia',
+    homePort: { ...NATO_HOME_LAYOUT, baseRadius_M: 84, citadelStyle: 'pacific_hex' },
     buildSpeedMult: 1.12,
     tradeIncomeMult: 1.05,
     turretHpMult: 0.95,
@@ -140,6 +195,10 @@ export function getPortTypeSpec(type: PortType): PortTypeSpec {
 
 export function getFactionPortDoctrine(faction: ArsenalFactionId): FactionPortDoctrine {
   return FACTION_PORT_DOCTRINES[faction];
+}
+
+export function getHomePortLayout(faction: ArsenalFactionId): HomePortLayoutSpec {
+  return FACTION_PORT_DOCTRINES[faction].homePort;
 }
 
 export function getPortUpgradeCostC(tier: 1 | 2 | 3): number | null {

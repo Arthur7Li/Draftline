@@ -127,9 +127,12 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   canApplyFlagshipRefit(bp: ShipBlueprint): boolean { return this.campaignDirector === null || this.campaignDirector.validateRefit(this, bp).ok; }
 
   takeCommandOfAlliedShip(): boolean {
-    const chosen = this.ships.find((s) => s.faction === 'player' && s.id !== this.flagshipId);
+    const chosen =
+      this.ships.find((s) => s.faction === 'player' && s.id !== this.flagshipId && !s.aiMem.isCivilian) ??
+      this.ships.find((s) => s.faction === 'player' && s.id !== this.flagshipId);
     if (chosen === undefined) return false;
     this.getFlagship()?.setAiControlled(true);
+    chosen.aiMem.isCivilian = false;
     chosen.setAiControlled(false);
     this.flagshipId = chosen.id;
     this.campaignDirector?.updateDockedPort(this);

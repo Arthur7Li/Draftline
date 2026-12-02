@@ -134,7 +134,7 @@ export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
   readonly gy: number;
   readonly distFromCore: number;
   readonly neighbors: [number, number, number, number];
-  readonly fireGroup: WeaponGroup;
+  fireGroup: WeaponGroup;
   alive: boolean;
   hp: number;
   collider: RAPIER.Collider | null;

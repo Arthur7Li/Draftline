@@ -102,7 +102,16 @@ export function stepShipRegrowth(
     host.bumpHullRevision();
   }
 
-  if (host.getAliveCount() >= slots.length) {
+  let hasDamagedAlive = false;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i];
+    if (slot !== undefined && slot.alive && slot.hp < slot.def.maxHp) {
+      hasDamagedAlive = true;
+      break;
+    }
+  }
+
+  if (host.getAliveCount() >= slots.length && !hasDamagedAlive) {
     timers.cooldownS = 0;
     timers.stepTimerS = 0;
     return false;
@@ -111,6 +120,19 @@ export function stepShipRegrowth(
   if (timers.cooldownS > 0) {
     timers.cooldownS = Math.max(0, timers.cooldownS - dt);
     if (timers.cooldownS > 0) return false;
+  }
+
+  let repairedAlive = false;
+  if (hasDamagedAlive) {
+    for (let i = 0; i < slots.length; i += 1) {
+      const slot = slots[i];
+      if (slot !== undefined && slot.alive && slot.hp < slot.def.maxHp) {
+        slot.hp = Math.min(slot.def.maxHp, slot.hp + slot.def.maxHp * 0.25 * dt);
+        if (slot.hp >= slot.def.maxHp) slot.justRegrewS = 0.25;
+        repairedAlive = true;
+      }
+    }
+    if (repairedAlive) host.bumpHullRevision();
   }
 
   let regrewAny = false;
@@ -133,23 +155,28 @@ export function stepShipRegrowth(
   if (regrewAny) {
     host.recomputeMassProperties();
   }
-  return regrewAny;
+  return regrewAny || repairedAlive;
 }
 
 export function repairAllShipSlots(host: ShipRegrowthHost, timers: RegrowthTimers): void {
   const slots = host.slots;
-  let changed = false;
+  let collidersChanged = false;
+  let hpChanged = false;
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
-    if (slot !== undefined && !slot.alive) {
+    if (slot === undefined) continue;
+    if (!slot.alive) {
       host.attachSlotCollider(i);
       slot.justRegrewS = 0.35;
-      changed = true;
+      collidersChanged = true;
+    } else if (slot.hp < slot.def.maxHp) {
+      slot.hp = slot.def.maxHp;
+      slot.justRegrewS = 0.25;
+      hpChanged = true;
     }
   }
   timers.cooldownS = 0;
   timers.stepTimerS = 0;
-  if (changed) {
-    host.recomputeMassProperties();
-  }
+  if (collidersChanged) host.recomputeMassProperties();
+  else if (hpChanged) host.bumpHullRevision();
 }

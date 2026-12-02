@@ -161,8 +161,8 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
                 <div className="mb-1 text-[11px] font-semibold text-slate-300">DIFFICULTY & PROGRESSION RULES</div>
                 <div className="grid grid-cols-2 gap-2">
                   {([
-                    ['casual', 'Casual (Normal)', 'Keep 75% R • Sea refits • No FF'],
-                    ['hardcore', 'Hardcore (Realistic)', 'FF ON • Port refits • Wreck R drop'],
+                    ['casual', 'Casual (Normal)', 'Drops 100% R • Sea refits • No FF'],
+                    ['hardcore', 'Hardcore (Realistic)', 'FF ON • Port refits • Drops 100% R'],
                   ] as readonly [DifficultyMode, string, string][]).map(([did, title, desc]) => (
                     <button
                       key={did}
@@ -241,11 +241,9 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               <div><div className="text-slate-400">Shoals</div><div className="font-bold text-emerald-300">{plan.shoals.length}</div></div>
             </div>
             <div className="flex flex-wrap justify-between gap-2 text-[10px] text-slate-400">
-              <span><span className="text-sky-400">●</span> Allied</span>
-              <span><span className="text-amber-400">●</span> Neutral</span>
-              <span><span className="text-red-400">●</span> Enemy</span>
-              <span><span className="text-emerald-400">●</span> Shoals</span>
-              <span><span className="text-yellow-400">◆</span> Elite Agents</span>
+              <span><span className="text-sky-400">●</span> Allied • <span className="text-amber-400">●</span> Neutral • <span className="text-red-400">●</span> Enemy</span>
+              <span>◎ HQ • ■ Def • ◆ Trade • ▲ Yard</span>
+              <span><span className="text-emerald-400">●</span> Shoals • <span className="text-yellow-400">◆</span> Elites</span>
             </div>
           </div>
         </div>

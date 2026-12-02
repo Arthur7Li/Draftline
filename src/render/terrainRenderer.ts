@@ -59,7 +59,7 @@ export function drawDynamicPorts(
     g.stroke({ width: 0.35, color, alpha: 0.45 });
 
     // Central port silhouette differentiated by PortType
-    const rCore = port.portType === 'home' ? 8.0 : port.portType === 'defense' ? 7.0 : 6.0;
+    const rCore = port.portType === 'home' ? 15.5 : port.portType === 'defense' ? 7.0 : 6.0;
     if (port.portType === 'defense') {
       drawPolygonPts(g, port.x_M, port.y_M, rCore, 8, Math.PI * 0.125);
       g.fill({ color: 0x111827, alpha: 0.95 });
@@ -92,16 +92,20 @@ export function drawDynamicPorts(
         g.stroke({ width: 0.7, color: port.faction === 'player' ? 0x67e8f9 : 0xf87171, alpha: 0.9 });
       }
     } else {
+      drawPolygonPts(g, port.x_M, port.y_M, 34, 6);
+      g.stroke({ width: 0.45, color, alpha: 0.55 });
       drawPolygonPts(g, port.x_M, port.y_M, rCore, 6);
-      g.fill({ color: 0x0f172a, alpha: 0.92 });
-      g.stroke({ width: 0.35, color, alpha: 0.95 });
-      for (let p = 0; p < 4; p += 1) {
-        const a = p * (Math.PI * 0.5) + Math.PI * 0.25;
+      g.fill({ color: 0x0f172a, alpha: 0.94 });
+      g.stroke({ width: 0.5, color, alpha: 0.98 });
+      drawPolygonPts(g, port.x_M, port.y_M, rCore * 0.55, 6, Math.PI / 6);
+      g.stroke({ width: 0.3, color: 0x67e8f9, alpha: 0.72 });
+      for (let p = 0; p < 6; p += 1) {
+        const a = (p / 6) * Math.PI * 2;
         g.moveTo(port.x_M + Math.cos(a) * (rCore + 1.5), port.y_M + Math.sin(a) * (rCore + 1.5));
-        g.lineTo(port.x_M + Math.cos(a) * (rCore + 6.5), port.y_M + Math.sin(a) * (rCore + 6.5));
+        g.lineTo(port.x_M + Math.cos(a) * 35.5, port.y_M + Math.sin(a) * 35.5);
       }
-      g.stroke({ width: 0.45, color, alpha: 0.8 });
-      g.circle(port.x_M, port.y_M, 2.4);
+      g.stroke({ width: 0.65, color, alpha: 0.78 });
+      g.circle(port.x_M, port.y_M, 3.6);
       g.fill({ color: 0x67e8f9, alpha: 0.95 });
     }
 

@@ -111,20 +111,22 @@ export class SalvageManager {
     x_M: number, y_M: number, totalValueR: number, kind: 'scrap' | 'elite',
     prng: SeededPrng, count = 1,
   ): void {
-    const orbsToSpawn = Math.max(1, count);
-    const perOrb = Math.max(1, Math.round(totalValueR / orbsToSpawn));
+    const exactTotal = Math.round(totalValueR);
+    if (exactTotal <= 0) return;
+    const orbsToSpawn = Math.max(1, Math.min(exactTotal, count));
+    const base = Math.floor(exactTotal / orbsToSpawn);
+    const rem = exactTotal - base * orbsToSpawn;
     for (let i = 0; i < orbsToSpawn; i += 1) {
       const a = prng.nextRange(0, Math.PI * 2);
       const spd = prng.nextRange(3, 8.5);
-      this.pushOrb(x_M, y_M, Math.cos(a) * spd, Math.sin(a) * spd, perOrb, kind, ORB_LIFETIME_S);
+      this.pushOrb(x_M, y_M, Math.cos(a) * spd, Math.sin(a) * spd, base + (i < rem ? 1 : 0), kind, ORB_LIFETIME_S);
     }
   }
 
   spawnWreckBuoy(x_M: number, y_M: number, valueR: number): void {
-    for (let i = this.orbs.length - 1; i >= 0; i -= 1) {
-      if (this.orbs[i]?.kind === 'wreck') swapPop(this.orbs, i);
-    }
-    this.pushOrb(x_M, y_M, 0, 0, valueR, 'wreck', Number.POSITIVE_INFINITY);
+    const exactR = Math.round(valueR);
+    if (exactR <= 0) return;
+    this.pushOrb(x_M, y_M, 0, 0, exactR, 'wreck', Number.POSITIVE_INFINITY);
   }
 
   step(
@@ -229,14 +231,20 @@ export class SalvageManager {
             if (onHarvesterPickup?.(nearestShip.id, orb.valueR) !== true) continue;
           } else if (orb.kind === 'wreck') {
             progression.addSalvageR(orb.valueR, false);
-            progression.wreckBuoy = null;
           } else {
             progression.addSalvageR(orb.valueR, true);
           }
+          const wasWreck = orb.kind === 'wreck';
           if (orb.shoalIdx >= 0 && this.shoals[orb.shoalIdx] !== undefined) {
             this.shoals[orb.shoalIdx]!.activeOrbs = Math.max(0, this.shoals[orb.shoalIdx]!.activeOrbs - 1);
           }
           swapPop(this.orbs, i);
+          if (wasWreck && !nearestIsHarvester) {
+            const nextWreck = this.orbs.find((o) => o.kind === 'wreck');
+            progression.wreckBuoy = nextWreck !== undefined
+              ? { x_M: Math.round(nextWreck.x_M), y_M: Math.round(nextWreck.y_M), valueR: nextWreck.valueR }
+              : null;
+          }
           continue;
         }
         orb.attractedToShipId = nearestShip.id;

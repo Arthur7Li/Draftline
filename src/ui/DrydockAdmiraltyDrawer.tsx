@@ -1,9 +1,11 @@
-import type { AdmiraltyUpgradeId } from '../schemas/campaign';
+import { getPortTypeSpec } from '../data/portSpecs';
+import type { AdmiraltyUpgradeId, PortType } from '../schemas/campaign';
 import type { ReadonlyCampaignProgressionView } from '../sim/worldTypes';
 
 interface DrydockAdmiraltyDrawerProps {
   readonly progression: ReadonlyCampaignProgressionView;
   readonly dockedPortName: string | null;
+  readonly dockedPortType: PortType | null;
   readonly shipName: string;
   readonly shipPoints: number;
   readonly refitOk: boolean;
@@ -15,6 +17,7 @@ interface DrydockAdmiraltyDrawerProps {
 export function DrydockAdmiraltyDrawer({
   progression,
   dockedPortName,
+  dockedPortType,
   shipName,
   shipPoints,
   refitOk,
@@ -22,7 +25,8 @@ export function DrydockAdmiraltyDrawer({
   onCommissionEscort,
   onClose,
 }: DrydockAdmiraltyDrawerProps) {
-  const escortCostC = Math.max(40, Math.round(shipPoints * 0.65));
+  const escortMult = dockedPortType !== null ? getPortTypeSpec(dockedPortType).escortCostMult : 1;
+  const escortCostC = Math.max(40, Math.round(shipPoints * 0.65 * escortMult));
   const escortFull = progression.activeEscorts >= progression.maxEscorts;
   const canCommission =
     dockedPortName !== null &&
@@ -98,7 +102,7 @@ export function DrydockAdmiraltyDrawer({
               onClick={onCommissionEscort}
               className="cursor-pointer rounded bg-cyan-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Commission ({escortCostC} C)
+              Commission ({escortCostC} C{escortMult < 1 ? ' -20%' : ''})
             </button>
           </div>
           {dockedPortName === null && (

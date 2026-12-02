@@ -8,7 +8,7 @@ import { Viewport } from './render/viewport';
 import type { ShipBlueprint } from './schemas/blueprint';
 import type { CampaignConfig, DifficultyMode } from './schemas/campaign';
 import { BlueprintEditor } from './sim/blueprintEditor';
-import { blueprintSnapshotsEqual } from './sim/blueprintStamp';
+import { blueprintSnapshotsEqual, blueprintStructureEqual } from './sim/blueprintStamp';
 import { FIXED_DT, MAX_FRAME_DELTA_S } from './sim/constants';
 import type { FactionId } from './sim/shipTypes';
 import { World } from './sim/world';
@@ -190,13 +190,16 @@ export class AppSession {
   leaveDrydock = (launchBp: ShipBlueprint | null): void => {
     if (this.screen !== 'drydock' || this.world === null) return;
     const liveFlagship = this.world.getFlagship();
-    const sameAsLive =
+    const structureSame =
       launchBp !== null &&
       liveFlagship !== null &&
+      blueprintStructureEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
+    const exactSame =
+      structureSame &&
       liveFlagship.blueprint.name === launchBp.name &&
       blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
 
-    if (launchBp !== null && !sameAsLive && !this.world.canApplyFlagshipRefit(launchBp)) {
+    if (launchBp !== null && !structureSame && !this.world.canApplyFlagshipRefit(launchBp)) {
       return;
     }
 
@@ -209,7 +212,12 @@ export class AppSession {
     this.shipRenderer.setVisible(true);
     this.combatRenderer.setVisible(true);
 
-    if (launchBp !== null && !sameAsLive) {
+    if (launchBp !== null && structureSame && !exactSame) {
+      this.world.enqueueCommand({ type: 'update_flagship_bindings', blueprint: launchBp });
+      this.world.drainCommands();
+      this.world.setPaused(false);
+      this.viewport.setCamera(this.savedSkirmishCam.x, this.savedSkirmishCam.y, this.savedSkirmishCam.ppm, this.savedSkirmishCam.follow);
+    } else if (launchBp !== null && !structureSame) {
       if (liveFlagship !== null) {
         this.world.enqueueCommand({ type: 'replace_flagship', blueprint: launchBp });
       } else {

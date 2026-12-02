@@ -78,16 +78,29 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'replace_flagship': {
       const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      const dir = host.getCampaignDirector();
+      dir?.updateDockedPort(host);
       if (!host.canApplyFlagshipRefit(bp)) break;
       host.onPlayerBlueprintChanged(bp);
       const prev = host.getFlagship();
+      const preserveDamage = prev !== null && dir !== null && dir.getDockedPortName() === null;
       const x = prev !== null ? prev.body.translation().x : -95;
       const y = prev !== null ? prev.body.translation().y : 0;
       const rot = prev !== null ? prev.body.rotation() : 0;
       const ai = prev !== null ? prev.aiControlled : false;
-      if (prev !== null) host.removeShip(prev.id);
       const next = host.spawnShip(bp, x, y, rot, 'player', ai, 1);
+      if (preserveDamage && prev !== null) next.copyDamageStateFrom(prev);
+      if (prev !== null) host.removeShip(prev.id);
       host.setFlagshipId(next.id);
+      break;
+    }
+    case 'update_flagship_bindings': {
+      const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      const flagship = host.getFlagship();
+      if (flagship !== null) {
+        flagship.applyBlueprintWeaponBindings(bp);
+        host.onPlayerBlueprintChanged(bp);
+      }
       break;
     }
     case 'spawn_blueprint_ship': {
@@ -129,10 +142,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       break;
     }
     case 'bank_salvage_now': {
-      const dir = host.getCampaignDirector();
-      if (dir !== null && dir.getDockedPortName() !== null) {
-        dir.progression.bankSalvageStep(0, host.getSimTimeS(), true);
-      }
+      host.getCampaignDirector()?.bankSalvageNow(host, host.getSimTimeS());
       break;
     }
     case 'set_trade_tax_share': {

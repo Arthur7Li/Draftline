@@ -1,5 +1,5 @@
 import { getBlockDef } from '../data/blocks';
-import { getFactionPortDoctrine, getPortTurretBlockIds } from '../data/portSpecs';
+import { getFactionPortDoctrine, getHomePortLayout, getPortTurretBlockIds } from '../data/portSpecs';
 import type { PortType } from '../schemas/campaign';
 import type { ArsenalFactionId } from '../schemas/faction';
 import type { MutablePortRecord } from './arena';
@@ -35,12 +35,28 @@ export function createPortTurrets(
   tier: 1 | 2 | 3,
   arsenalFaction: ArsenalFactionId,
 ): MutablePortTurret[] {
-  const blockIds = getPortTurretBlockIds(portType, tier, arsenalFaction);
-  if (blockIds.length === 0) return [];
   const doc = getFactionPortDoctrine(arsenalFaction);
   const maxHp = Math.round(doc.turretHpByTier[tier] * doc.turretHpMult);
-  const ringR = portType === 'home' ? 11.5 : 10.5;
   const out: MutablePortTurret[] = [];
+  if (portType === 'home') {
+    const layout = getHomePortLayout(arsenalFaction);
+    const mounts = layout.mountsByTier[tier];
+    for (let i = 0; i < mounts.length; i += 1) {
+      const m = mounts[i];
+      if (m === undefined) continue;
+      const def = getBlockDef(m.blockId);
+      const ringR = m.ring === 'inner' ? layout.innerTurretRing_M : layout.outerTurretRing_M;
+      out.push({
+        slotIndex: i, localX_M: Math.cos(m.angleRad) * ringR, localY_M: Math.sin(m.angleRad) * ringR,
+        blockId: m.blockId, aimRad: m.angleRad, cooldownS: 0, hp: maxHp, maxHp, alive: true,
+        regenDelayS: 0, pointDefense: Boolean(def.weapon?.pointDefense),
+      });
+    }
+    return out;
+  }
+  const blockIds = getPortTurretBlockIds(portType, tier, arsenalFaction);
+  if (blockIds.length === 0) return out;
+  const ringR = 10.5;
   for (let i = 0; i < blockIds.length; i += 1) {
     const blockId = blockIds[i];
     if (blockId === undefined) continue;

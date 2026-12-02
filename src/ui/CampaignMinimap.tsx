@@ -107,10 +107,11 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
     const wx = cx_M + (px - fullRef.current.width * 0.5) / scale;
     const wy = cy_M + (py - fullRef.current.height * 0.5) / scale;
     let bestPort: ReadonlyPortView | null = null;
-    let bestDist = 18 / scale;
+    let bestDist = Infinity;
     for (const port of props.ports) {
       const d = Math.hypot(port.x_M - wx, port.y_M - wy);
-      if (d <= Math.max(bestDist, port.radius_M * 1.4)) { bestDist = d; bestPort = port; }
+      const hitR = Math.max(18 / scale, port.radius_M * 1.2);
+      if (d <= hitR && d < bestDist) { bestDist = d; bestPort = port; }
     }
     setView((v) => ({ ...v, selectedPortId: bestPort?.id ?? null }));
   };

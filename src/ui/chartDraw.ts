@@ -50,6 +50,8 @@ function drawPortIcon(ctx: CanvasRenderingContext2D, px: number, py: number, r: 
     ctx.moveTo(px, py - r * 1.2); ctx.lineTo(px + r * 1.1, py + r); ctx.lineTo(px - r * 1.1, py + r); ctx.closePath();
   } else {
     ctx.arc(px, py, r * 1.15, 0, Math.PI * 2);
+    ctx.moveTo(px + r * 0.55, py);
+    ctx.arc(px, py, r * 0.55, 0, Math.PI * 2);
   }
 }
 

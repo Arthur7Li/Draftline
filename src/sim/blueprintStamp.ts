@@ -89,26 +89,34 @@ export function computeSmartBlockRotation(
   return bestRot;
 }
 
-export function blueprintSnapshotsEqual(
-  a: readonly BlueprintBlock[],
-  b: readonly BlueprintBlock[],
-): boolean {
+function matchBlueprintBlocks(a: readonly BlueprintBlock[], b: readonly BlueprintBlock[], checkGroups: boolean): boolean {
   if (a.length !== b.length) return false;
+  const bByCoord = new Map<number, BlueprintBlock>();
+  for (let i = 0; i < b.length; i += 1) {
+    const bb = b[i];
+    if (bb !== undefined) bByCoord.set(packGridCoord(bb.gx, bb.gy), bb);
+  }
   for (let i = 0; i < a.length; i += 1) {
     const ba = a[i];
-    const bb = b[i];
-    if (!ba || !bb || ba.gx !== bb.gx || ba.gy !== bb.gy || ba.blockId !== bb.blockId || ba.rotation !== bb.rotation) {
-      return false;
-    }
-    const def = getBlockDef(ba.blockId);
-    if (
-      def.weapon !== undefined &&
-      resolveBlockWeaponGroup(def, ba.fireGroup) !== resolveBlockWeaponGroup(def, bb.fireGroup)
-    ) {
-      return false;
+    if (ba === undefined) return false;
+    const bb = bByCoord.get(packGridCoord(ba.gx, ba.gy));
+    if (bb === undefined || ba.blockId !== bb.blockId || ba.rotation !== bb.rotation) return false;
+    if (checkGroups) {
+      const def = getBlockDef(ba.blockId);
+      if (def.weapon !== undefined && resolveBlockWeaponGroup(def, ba.fireGroup) !== resolveBlockWeaponGroup(def, bb.fireGroup)) {
+        return false;
+      }
     }
   }
   return true;
+}
+
+export function blueprintStructureEqual(a: readonly BlueprintBlock[], b: readonly BlueprintBlock[]): boolean {
+  return matchBlueprintBlocks(a, b, false);
+}
+
+export function blueprintSnapshotsEqual(a: readonly BlueprintBlock[], b: readonly BlueprintBlock[]): boolean {
+  return matchBlueprintBlocks(a, b, true);
 }
 
 export function rotateStampBlocks(clipboard: readonly StampBlock[], delta: 1 | -1): StampBlock[] {

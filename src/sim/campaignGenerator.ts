@@ -1,3 +1,4 @@
+import { getHomePortLayout } from '../data/portSpecs';
 import {
   CampaignConfigSchema,
   type CampaignConfig,
@@ -88,10 +89,11 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
   const half = Math.round(config.worldSizeKm * 500);
   const areaScale = Math.pow(config.worldSizeKm / 8, 1.45);
 
-  // 1. Naval Ports (Home Harbor anchored at (0, 0) + Poisson-spaced radial ports)
+  // 1. Naval Ports (Home Citadel anchored at (0, 0) + Poisson-spaced radial ports)
+  const homeRadius = getHomePortLayout('nato').baseRadius_M;
   const ports: CampaignPortPlan[] = [{
     id: 'port_home', name: 'Alpha Home Harbor', x_M: 0, y_M: 0,
-    radius_M: 52, faction: 'player', portType: 'home', arsenalFaction: 'nato', tier: 1, isHomePort: true,
+    radius_M: homeRadius, faction: 'player', portType: 'home', arsenalFaction: 'nato', tier: 1, isHomePort: true,
   }];
 
   const earlyTypes: readonly PortType[] = ['shipyard', 'defense', 'trade'];
@@ -213,10 +215,14 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
   }
 
   // 4. Fleets: Allied Home Escort + Port Garrisons + Roaming Elite "Agents"
+  const homePatrolR = homeRadius + 44;
   const fleets: CampaignFleetPlan[] = [{
     id: 'fleet_home_guard', name: 'Alpha Harbor Patrol', faction: 'player', isElite: false, tier: 1,
-    blueprintIds: ['core:gunboat_striker'], x_M: 92, y_M: 0, headingRad: Math.PI * 0.5,
-    patrolWaypoints: [{ x_M: 92, y_M: 0 }, { x_M: 0, y_M: 92 }, { x_M: -92, y_M: 0 }, { x_M: 0, y_M: -92 }],
+    blueprintIds: ['core:gunboat_striker'], x_M: homePatrolR, y_M: 0, headingRad: Math.PI * 0.5,
+    patrolWaypoints: [
+      { x_M: homePatrolR, y_M: 0 }, { x_M: 0, y_M: homePatrolR },
+      { x_M: -homePatrolR, y_M: 0 }, { x_M: 0, y_M: -homePatrolR },
+    ],
   }];
 
   for (let i = 1; i < ports.length; i += 1) {

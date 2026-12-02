@@ -1,9 +1,25 @@
 import { getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs';
+import type { CampaignWaypoint } from '../schemas/campaign';
 import type { MutablePortRecord } from './arena';
+import { lookupBlueprintById, type FleetRecord } from './campaignBubble';
 import type { CampaignProgression } from './campaignProgression';
 import { resetPortTurretsOnCapture } from './portDefenses';
 import type { Ship } from './ship';
 import type { ReadonlyActiveCaptureView, ReadonlyPortView } from './worldTypes';
+
+export function createAlliedGarrisonFleet(captured: MutablePortRecord): FleetRecord {
+  const r = captured.radius_M + 54;
+  const wp: CampaignWaypoint[] = [0, 1, 2, 3].map((k) => ({
+    x_M: Math.round(captured.x_M + Math.cos(k * Math.PI * 0.5) * r),
+    y_M: Math.round(captured.y_M + Math.sin(k * Math.PI * 0.5) * r),
+  }));
+  return {
+    id: `allied_garrison_${captured.id}`, name: `${captured.name} Guard`, faction: 'player', isElite: false,
+    tier: captured.tier, waypoints: wp, blueprints: [lookupBlueprintById('core:gunboat_striker')],
+    activeShipIds: [], wpIndex: 1, x_M: wp[0]?.x_M ?? captured.x_M + 80, y_M: wp[0]?.y_M ?? captured.y_M,
+    headingRad: 0, state: 'dormant', respawnTimerS: 0, missionType: 'patrol', flagshipAlive: false, flagshipShipId: null,
+  };
+}
 
 const PORT_CAPTURE_DURATION_S: Readonly<Record<1 | 2 | 3, number>> = { 1: 8, 2: 12, 3: 16 };
 const PORT_CAPTURE_BOUNTY_C: Readonly<Record<1 | 2 | 3, number>> = { 1: 150, 2: 350, 3: 700 };

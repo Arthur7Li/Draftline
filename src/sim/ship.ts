@@ -1,7 +1,7 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import { DIR_DX, DIR_DY, getBlockDef } from '../data/blocks';
 import { ALL_MANUAL_GROUPS_MASK, resolveBlockWeaponGroup } from '../data/weaponGroups';
-import type { ShipBlueprint } from '../schemas/blueprint';
+import type { BlueprintBlock, ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
 import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
 import {
@@ -23,7 +23,7 @@ export type { AiRole, AiState, FactionId, ReadonlyShipSlotView, ReadonlyShipView
 export class Ship {
   readonly id: number;
   readonly faction: FactionId;
-  readonly blueprint: ShipBlueprint;
+  blueprint: ShipBlueprint;
   readonly body: RAPIER.RigidBody;
   readonly slots: ShipSlot[];
 
@@ -88,25 +88,11 @@ export class Ship {
     this.slots = sortedBlocks.map((block, index) => {
       const def = getBlockDef(block.blockId);
       const slot: ShipSlot = {
-        index,
-        gx: block.gx,
-        gy: block.gy,
-        localX_M: block.gx * CELL_SIZE_M,
-        localY_M: block.gy * CELL_SIZE_M,
-        distFromCore: Math.hypot(block.gx, block.gy),
-        wettedAreaFactor: def.shape === 'wedge' ? 0.5 : 1.0,
-        def,
-        rotation: block.rotation,
-        fireGroup: resolveBlockWeaponGroup(def, block.fireGroup),
-        neighbors: [-1, -1, -1, -1],
-        alive: false,
-        hp: def.maxHp,
-        collider: null,
-        thrustRatio: 0,
-        gimbalRad: 0,
-        turretAngleRad: block.rotation * (Math.PI * 0.5),
-        weaponCooldownS: 0,
-        justRegrewS: 0,
+        index, gx: block.gx, gy: block.gy, localX_M: block.gx * CELL_SIZE_M, localY_M: block.gy * CELL_SIZE_M,
+        distFromCore: Math.hypot(block.gx, block.gy), wettedAreaFactor: def.shape === 'wedge' ? 0.5 : 1.0,
+        def, rotation: block.rotation, fireGroup: resolveBlockWeaponGroup(def, block.fireGroup),
+        neighbors: [-1, -1, -1, -1], alive: false, hp: def.maxHp, collider: null,
+        thrustRatio: 0, gimbalRad: 0, turretAngleRad: block.rotation * (Math.PI * 0.5), weaponCooldownS: 0, justRegrewS: 0,
       };
       this.coordToSlot.set(packGridCoord(block.gx, block.gy), index);
       return slot;
@@ -114,11 +100,7 @@ export class Ship {
     this.buildAdjacency();
 
     this.body = rapierWorld.createRigidBody(
-      rapier.RigidBodyDesc.dynamic()
-        .setTranslation(x_M, y_M)
-        .setRotation(rotationRad)
-        .setLinearDamping(0)
-        .setAngularDamping(0),
+      rapier.RigidBodyDesc.dynamic().setTranslation(x_M, y_M).setRotation(rotationRad).setLinearDamping(0).setAngularDamping(0),
     );
     for (let i = 0; i < this.slots.length; i += 1) this.attachSlotCollider(i);
     this.body.recomputeMassPropertiesFromColliders();
@@ -227,40 +209,65 @@ export class Ship {
     return stepShipRegrowth(this, this.regrowth, dt);
   }
 
-  repairAll(): void {
-    if (!this.disposed) repairAllShipSlots(this, this.regrowth);
+  repairAll(): void { if (!this.disposed) repairAllShipSlots(this, this.regrowth); }
+
+  /** Updates live weapon fire-group bindings and ship metadata without resetting hull damage or physics. */
+  applyBlueprintWeaponBindings(blueprint: ShipBlueprint): void {
+    if (this.disposed) return;
+    const byCoord = new Map<number, BlueprintBlock>();
+    for (let i = 0; i < blueprint.blocks.length; i += 1) {
+      const b = blueprint.blocks[i];
+      if (b !== undefined) byCoord.set(packGridCoord(b.gx, b.gy), b);
+    }
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i];
+      if (slot === undefined) continue;
+      const match = byCoord.get(packGridCoord(slot.gx, slot.gy));
+      if (match !== undefined) slot.fireGroup = resolveBlockWeaponGroup(slot.def, match.fireGroup);
+    }
+    this.blueprint = blueprint;
+    this.view.blueprintId = blueprint.id;
+    this.view.name = blueprint.name;
+    this.bumpHullRevision();
+  }
+
+  /** Preserves per-block integrity, cooldowns, and motion onto matching blocks after an undocked refit. */
+  copyDamageStateFrom(prev: Ship): void {
+    if (this.disposed) return;
+    this.body.setLinvel(prev.body.linvel(), true);
+    this.body.setAngvel(prev.body.angvel(), true);
+    this.regrowth.cooldownS = prev.regrowth.cooldownS;
+    this.regrowth.stepTimerS = prev.regrowth.stepTimerS;
+    const prevByCoord = new Map<number, ShipSlot>();
+    for (let i = 0; i < prev.slots.length; i += 1) {
+      const ps = prev.slots[i];
+      if (ps !== undefined) prevByCoord.set(packGridCoord(ps.gx, ps.gy), ps);
+    }
+    for (let i = this.slots.length - 1; i >= 0; i -= 1) {
+      const slot = this.slots[i];
+      if (slot === undefined) continue;
+      const match = prevByCoord.get(packGridCoord(slot.gx, slot.gy));
+      if (match === undefined || match.def.id !== slot.def.id) continue;
+      if (!match.alive && i !== 0) this.detachSlotCollider(i);
+      else if (match.hp < match.def.maxHp) slot.hp = Math.min(slot.def.maxHp, match.hp);
+    }
+    this.recomputeMassProperties();
+    this.bumpHullRevision();
   }
 
   getView(): ReadonlyShipView {
-    const pos = this.body.translation();
-    const vel = this.body.linvel();
-    const localCom = this.body.localCom();
-    const worldCom = this.body.worldCom();
-    this.view.x_M = pos.x;
-    this.view.y_M = pos.y;
-    this.view.rotationRad = this.body.rotation();
-    this.view.vx_MS = vel.x;
-    this.view.vy_MS = vel.y;
-    this.view.speed_MS = Math.hypot(vel.x, vel.y);
-    this.view.angvelRadS = this.body.angvel();
-    this.view.massT = this.body.mass();
-    this.view.inertiaTM2 = this.body.principalInertia();
-    this.view.localComX_M = localCom.x;
-    this.view.localComY_M = localCom.y;
-    this.view.worldComX_M = worldCom.x;
-    this.view.worldComY_M = worldCom.y;
-    this.view.aimWorldX_M = this.aimWorldX_M;
-    this.view.aimWorldY_M = this.aimWorldY_M;
-    this.view.fireGroupsMask = this.fireGroupsMask;
-    this.view.aiControlled = this.aiControlled;
-    this.view.isElite = this.isElite;
-    this.view.aiState = this.aiState;
-    this.view.aiRole = this.aiMem.role;
-    this.view.aiEvading = this.aiMem.evading;
-    this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship;
-    this.view.aiTargetId = this.aiTargetId;
-    this.view.aliveCount = this.aliveCount;
-    this.view.regrowCooldownS = this.regrowth.cooldownS;
+    const pos = this.body.translation(); const vel = this.body.linvel();
+    const localCom = this.body.localCom(); const worldCom = this.body.worldCom();
+    this.view.x_M = pos.x; this.view.y_M = pos.y; this.view.rotationRad = this.body.rotation();
+    this.view.vx_MS = vel.x; this.view.vy_MS = vel.y; this.view.speed_MS = Math.hypot(vel.x, vel.y);
+    this.view.angvelRadS = this.body.angvel(); this.view.massT = this.body.mass(); this.view.inertiaTM2 = this.body.principalInertia();
+    this.view.localComX_M = localCom.x; this.view.localComY_M = localCom.y;
+    this.view.worldComX_M = worldCom.x; this.view.worldComY_M = worldCom.y;
+    this.view.aimWorldX_M = this.aimWorldX_M; this.view.aimWorldY_M = this.aimWorldY_M;
+    this.view.fireGroupsMask = this.fireGroupsMask; this.view.aiControlled = this.aiControlled; this.view.isElite = this.isElite;
+    this.view.aiState = this.aiState; this.view.aiRole = this.aiMem.role; this.view.aiEvading = this.aiMem.evading;
+    this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship; this.view.aiTargetId = this.aiTargetId;
+    this.view.aliveCount = this.aliveCount; this.view.regrowCooldownS = this.regrowth.cooldownS;
     this.view.isReconstructing = this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
     this.view.hullRevision = this.hullRevision;
     return this.view;

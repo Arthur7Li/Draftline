@@ -95,7 +95,11 @@ export function drawCampaignPreview(canvas: HTMLCanvasElement, plan: CampaignWor
       ctx.moveTo(px, py - r); ctx.lineTo(px + r, py); ctx.lineTo(px, py + r); ctx.lineTo(px - r, py); ctx.closePath();
     } else if (port.portType === 'shipyard') {
       ctx.moveTo(px, py - r); ctx.lineTo(px + r, py + r); ctx.lineTo(px - r, py + r); ctx.closePath();
-    } else ctx.arc(px, py, r, 0, Math.PI * 2);
+    } else {
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.moveTo(px + r * 0.5, py);
+      ctx.arc(px, py, r * 0.5, 0, Math.PI * 2);
+    }
     ctx.fillStyle = `${color}22`;
     ctx.fill();
     ctx.strokeStyle = color;

@@ -1,14 +1,14 @@
-import { getPortTypeSpec } from '../data/portSpecs';
+import { getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs';
 import type { BlockDef } from '../schemas/block';
 import type { ShipBlueprint } from '../schemas/blueprint';
-import type { AdmiraltyUpgradeId, CampaignWaypoint, CampaignWorldPlan } from '../schemas/campaign';
+import type { AdmiraltyUpgradeId, CampaignWorldPlan } from '../schemas/campaign';
 import type { MutablePortRecord } from './arena';
 import { computeBlueprintPoints } from './blueprintStats';
 import {
   fillFleetBlipViews, lookupBlueprintById, reconcileActiveBubble, stepFleetRecords,
   type BubbleHost, type FleetRecord,
 } from './campaignBubble';
-import { findNearestAlliedPort, isEnemyWithinRadius, stepPortCaptureAndDocking } from './campaignPorts';
+import { createAlliedGarrisonFleet, findNearestAlliedPort, isEnemyWithinRadius, stepPortCaptureAndDocking } from './campaignPorts';
 import { CampaignProgression, type RefitValidation } from './campaignProgression';
 import { CampaignStrategy } from './campaignStrategy';
 import type { InternalProjectile } from './ordnance';
@@ -137,7 +137,7 @@ export class CampaignDirector {
     if (ship.faction === 'enemy' && slotDef !== undefined) this.onEnemyBlockDestroyed(slotDef, wx_M, wy_M, ship.isElite, coreDestroyed, ship, prng, simTimeS);
     if (!coreDestroyed) return;
     const pos = ship.body.translation();
-    this.logistics.onFleetShipDestroyed(ship.id, pos.x, pos.y, this.fleets, this.salvage, prng);
+    this.logistics.onFleetShipDestroyed(ship, pos.x, pos.y, this.fleets, this.salvage, prng);
     if (isFlagship) this.onFlagshipDestroyed(pos.x, pos.y, simTimeS);
   }
 
@@ -223,6 +223,14 @@ export class CampaignDirector {
   buyUpgrade(id: AdmiraltyUpgradeId, simTimeS: number): boolean { return this.progression.buyUpgrade(id, simTimeS); }
   unlockBlock(blockId: string, simTimeS: number): boolean { return this.progression.unlockBlock(blockId, simTimeS); }
 
+  bankSalvageNow(host: CampaignWorldHost, simTimeS: number): void {
+    this.updateDockedPort(host);
+    const port = host.getPorts().find((p) => p.faction === 'player' && p.name === this.dockedPortName);
+    if (port === undefined) return;
+    const bonus = getPortTypeSpec(port.portType).localTradeBonusByTier[port.tier] + port.convoyBonusStacks * PORT_CONVOY_BONUS_PER_STACK;
+    this.progression.bankSalvageStep(0, simTimeS, true, bonus);
+  }
+
   private pruneEscorts(liveShips: readonly Ship[], flagship: Ship | null = null): void {
     let eIdx = 0;
     const fPos = flagship?.body.translation();
@@ -261,17 +269,7 @@ export class CampaignDirector {
     const portRes = stepPortCaptureAndDocking(
       mutablePorts, liveShips, flagship, this.progression, dt, simTimeS, () => host.bumpPortRevision(),
       (captured) => {
-        const r = captured.radius_M + 54;
-        const wp: CampaignWaypoint[] = [0, 1, 2, 3].map((k) => ({
-          x_M: Math.round(captured.x_M + Math.cos(k * Math.PI * 0.5) * r),
-          y_M: Math.round(captured.y_M + Math.sin(k * Math.PI * 0.5) * r),
-        }));
-        this.fleets.push({
-          id: `allied_garrison_${captured.id}`, name: `${captured.name} Guard`, faction: 'player', isElite: false, tier: captured.tier,
-          waypoints: wp, blueprints: [lookupBlueprintById('core:gunboat_striker')], activeShipIds: [], wpIndex: 1,
-          x_M: wp[0]?.x_M ?? captured.x_M + 80, y_M: wp[0]?.y_M ?? captured.y_M, headingRad: 0, state: 'dormant', respawnTimerS: 0,
-          missionType: 'patrol', flagshipAlive: false, flagshipShipId: null,
-        });
+        this.fleets.push(createAlliedGarrisonFleet(captured));
         this.strategy.onPortCaptured(captured, this.fleets, host.getPorts(), host.getPrng(), this.progression, simTimeS);
       },
       (reclaimed) => this.strategy.onPortReclaimed(reclaimed.id, this.fleets),

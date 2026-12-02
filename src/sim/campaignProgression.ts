@@ -208,18 +208,13 @@ export class CampaignProgression {
     return true;
   }
 
-  onFlagshipLost(difficulty: DifficultyMode, x_M: number, y_M: number, simTimeS: number): number {
+  onFlagshipLost(_difficulty: DifficultyMode, x_M: number, y_M: number, simTimeS: number): number {
     this.bankingBeam = null;
-    if (difficulty === 'casual') {
-      this.unbankedR = Math.round(this.unbankedR * 0.75);
-      this.pushToast(`Ship Lost — Retained ${this.unbankedR} R`, 'warn', simTimeS);
-      return 0;
-    }
     const dropped = this.unbankedR;
     this.unbankedR = 0;
     if (dropped > 0) {
       this.wreckBuoy = { x_M: Math.round(x_M), y_M: Math.round(y_M), valueR: dropped };
-      this.pushToast(`HARDCORE: ${dropped} R dropped at Wreck Buoy!`, 'warn', simTimeS);
+      this.pushToast(`SHIP LOST: ${dropped} R dropped at Wreck Buoy!`, 'warn', simTimeS);
     }
     return dropped;
   }

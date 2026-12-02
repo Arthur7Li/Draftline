@@ -65,7 +65,7 @@ export function DrydockBlockInspector({
                 }`}
               >
                 <div>{f.code}</div>
-                <div className="text-[9px] font-normal">{f.available ? 'ACTIVE' : 'M4c+'}</div>
+                <div className="text-[9px] font-normal">{f.available ? 'ACTIVE' : 'M4d'}</div>
               </button>
             );
           })}
