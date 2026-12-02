@@ -25,7 +25,8 @@ import type { ColliderSlotRef, MutableWorldState, ReadonlyArenaBounds, ReadonlyO
 export type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 export type {
   ColliderSlotRef, ReadonlyActiveCaptureView, ReadonlyArenaBounds, ReadonlyCampaignProgressionView,
-  ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlyWorldState, WorldOptions,
+  ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortNetworkView, ReadonlyPortView,
+  ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView, ReadonlyWorldState, WorldOptions,
 } from './worldTypes';
 
 const CAMPAIGN_SENSOR_RANGE_M = 280;
@@ -91,14 +92,16 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     );
     if (this.campaignDirector !== null) {
       this.campaignDirector.fillBlipViews(this.stateView.fleetBlips);
+      this.campaignDirector.ecosystem.fillSkirmishBlips(this.stateView.skirmishBlips);
       this.campaignDirector.salvage.fillViews(this.stateView.salvageOrbs, this.stateView.shoals);
       this.stateView.activeCapturePort = this.campaignDirector.getActiveCapturePort();
       this.stateView.progression = this.campaignDirector.progression.getView(
         this.campaignDirector.getActiveEscortCount(),
         this.campaignDirector.strategy.getTheaterAlert(),
+        this.campaignDirector.logistics.getNetworkView(this.simTimeS),
       );
     } else {
-      this.stateView.fleetBlips.length = 0; this.stateView.salvageOrbs.length = 0; this.stateView.shoals.length = 0;
+      this.stateView.fleetBlips.length = 0; this.stateView.skirmishBlips.length = 0; this.stateView.salvageOrbs.length = 0; this.stateView.shoals.length = 0;
       this.stateView.activeCapturePort = null; this.stateView.progression = null;
     }
   }
@@ -209,7 +212,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     }
     this.syncStateView();
   }
-  addPort(port: ReadonlyPortView | Omit<ReadonlyPortView, 'captureProgress' | 'captureState'>): void { this.assertNotDisposed(); this.arena.addPort(port); }
+  addPort(port: Partial<ReadonlyPortView> & Pick<ReadonlyPortView, 'id' | 'name' | 'x_M' | 'y_M' | 'radius_M' | 'faction' | 'tier' | 'isHomePort'>): void { this.assertNotDisposed(); this.arena.addPort(port); }
   spawnObstacle(x_M: number, y_M: number, radius_M: number): ReadonlyObstacleView {
     this.assertNotDisposed();
     const view = this.arena.spawnObstacle(this.allocId(), this.rapier, this.rapierWorld, x_M, y_M, radius_M);
@@ -236,10 +239,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     const hitWy = slot !== undefined ? shipPos.y + slot.localX_M * Math.sin(shipRot) + slot.localY_M * Math.cos(shipRot) : shipPos.y;
     const result = destroyShipSlotAndFracture(ship, slotIndex, this.rapier, this.rapierWorld, this.allocId, this.debrisManager.registry);
     this.debrisManager.addChunks(result.spawnedDebris);
-    if (this.campaignDirector !== null) {
-      if (ship.faction === 'enemy' && slot !== undefined) this.campaignDirector.onEnemyBlockDestroyed(slot.def, hitWx, hitWy, ship.isElite, result.coreDestroyed, ship, this.prng, this.simTimeS);
-      else if (result.coreDestroyed && this.flagshipId === shipId) this.campaignDirector.onFlagshipDestroyed(shipPos.x, shipPos.y, this.simTimeS);
-    }
+    this.campaignDirector?.onShipSlotDestroyed(ship, slot?.def, hitWx, hitWy, result.coreDestroyed, this.prng, this.simTimeS, this.flagshipId === shipId);
     if (result.coreDestroyed) { ship.dispose(); this.ships.splice(found.index, 1); if (this.flagshipId === shipId) this.flagshipId = null; }
     this.syncStateView();
     return true;
@@ -269,13 +269,13 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.debrisManager.applyDragAll();
     this.rapierWorld.step();
     this.tick += 1; this.simTimeS = this.tick * FIXED_DT;
-    this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider);
+    this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider, this.campaignDirector?.checkPortTurretHit);
     const repairMult = this.campaignDirector?.progression.getRepairRateMult() ?? 1;
     for (let i = 0; i < this.ships.length; i += 1) {
       const ship = this.ships[i];
       if (ship !== undefined) ship.stepRegrowth(FIXED_DT * (ship.faction === 'player' ? repairMult : 1));
     }
-    this.campaignDirector?.step(this, FIXED_DT, this.simTimeS);
+    this.campaignDirector?.step(this, FIXED_DT, this.simTimeS, activeProj, obsForTick, this.friendlyFire, this.handleSpawnProjectile);
     this.debrisManager.stepExpiry(this.rapierWorld, FIXED_DT);
     this.syncStateView();
     return true;

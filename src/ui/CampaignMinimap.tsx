@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
+import { getPortTypeSpec } from '../data/portSpecs';
 import type { ReadonlyCameraView } from '../render/viewport';
+import type { PortDistributionMode, PortType } from '../schemas/campaign';
 import type { ReadonlyShipView } from '../sim/shipTypes';
 import type {
   ReadonlyArenaBounds,
   ReadonlyFleetBlipView,
   ReadonlyObstacleView,
+  ReadonlyPortNetworkView,
   ReadonlyPortView,
   ReadonlyShoalView,
+  ReadonlySkirmishBlipView,
   TheaterAlertLevel,
 } from '../sim/worldTypes';
+import { drawChartCanvas, getChartTransform, type ChartViewState } from './chartDraw';
+import { PortLogisticsBar } from './PortLogisticsBar';
 
 const ALERT_BADGES: Readonly<Record<TheaterAlertLevel, { readonly label: string; readonly cls: string }>> = {
   0: { label: 'CALM', cls: 'border-slate-700 bg-slate-900 text-slate-300' },
@@ -24,128 +30,32 @@ interface CampaignMinimapProps {
   readonly shoals: readonly ReadonlyShoalView[];
   readonly ships: readonly ReadonlyShipView[];
   readonly fleetBlips: readonly ReadonlyFleetBlipView[];
+  readonly skirmishBlips: readonly ReadonlySkirmishBlipView[];
   readonly flagship: ReadonlyShipView | null;
   readonly wreckBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null;
   readonly theaterAlert?: TheaterAlertLevel;
+  readonly portNetwork: ReadonlyPortNetworkView;
   readonly camera: ReadonlyCameraView;
   readonly expanded: boolean;
   readonly onToggleExpanded: () => void;
   readonly onFastTransitPort: (portId: string) => void;
+  readonly onSetTradeTaxShare: (share: number) => void;
+  readonly onSetPortUpgradePolicy: (mode: PortDistributionMode, priorityOrder?: readonly PortType[]) => void;
 }
 
-interface ChartViewState {
-  readonly zoom: number;
-  readonly panX_M: number;
-  readonly panY_M: number;
-  readonly selectedPortId: string | null;
-}
-
-function getTransform(size: number, pad: number, bounds: ReadonlyArenaBounds, view: ChartViewState, expanded: boolean) {
-  const maxHalf = Math.max(bounds.halfWidth_M, bounds.halfHeight_M);
-  const zoom = expanded ? view.zoom : 1;
-  const cx_M = expanded ? view.panX_M : 0; const cy_M = expanded ? view.panY_M : 0;
-  const scale = ((size - pad * 2) / (maxHalf * 2)) * zoom;
-  return { scale, cx_M, cy_M, toPx: (x: number, y: number): [number, number] => [size * 0.5 + (x - cx_M) * scale, size * 0.5 + (y - cy_M) * scale] };
-}
-
-function drawChartCanvas(canvas: HTMLCanvasElement, props: CampaignMinimapProps, view: ChartViewState, isExpanded: boolean): void {
-  const ctx = canvas.getContext('2d');
-  if (ctx === null || props.bounds === null) return;
-  const size = canvas.width; const pad = isExpanded ? 20 : 8;
-  const hw = props.bounds.halfWidth_M; const hh = props.bounds.halfHeight_M;
-  const { scale, toPx } = getTransform(size, pad, props.bounds, view, isExpanded);
-  ctx.fillStyle = '#050d16'; ctx.fillRect(0, 0, size, size);
-
-  if (isExpanded) {
-    const [ox, oy] = toPx(0, 0);
-    for (const frac of [0.36, 0.68]) {
-      ctx.beginPath(); ctx.arc(ox, oy, hw * frac * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)'; ctx.lineWidth = 1; ctx.stroke();
-    }
+function summarizeSelectedPort(port: ReadonlyPortView): string {
+  const upgrade = port.upgradeCostC !== null ? `Upgrade ${port.upgradeInvestedC}/${port.upgradeCostC} C` : 'MAX TIER 3';
+  if (port.portType === 'trade') {
+    const spec = getPortTypeSpec('trade');
+    const bonusPct = Math.round((spec.localTradeBonusByTier[port.tier] + port.convoyBonusStacks * 0.25) * 100);
+    return `${spec.harvesterCountByTier[port.tier]} Harv • +${bonusPct}% Tariff • ${upgrade}`;
   }
-  const [bx0, by0] = toPx(-hw, -hh);
-  ctx.strokeStyle = '#1e3a5f'; ctx.lineWidth = 1; ctx.strokeRect(bx0, by0, hw * 2 * scale, hh * 2 * scale);
-
-  ctx.fillStyle = '#334155';
-  for (let i = 0; i < props.obstacles.length; i += 1) {
-    const obs = props.obstacles[i];
-    if (obs === undefined) continue;
-    const [ox, oy] = toPx(obs.x_M, obs.y_M);
-    ctx.beginPath(); ctx.arc(ox, oy, Math.max(1.1, obs.radius_M * scale), 0, Math.PI * 2); ctx.fill();
+  if (port.portType === 'shipyard') {
+    const build = port.buildingName !== null ? `${port.buildingName} ${Math.round(port.buildProgress * 100)}%` : 'Slipway Ready';
+    return `${build} • 3× Repair • ${upgrade}`;
   }
-  ctx.fillStyle = 'rgba(52, 211, 153, 0.65)';
-  for (let i = 0; i < props.shoals.length; i += 1) {
-    const sh = props.shoals[i];
-    if (sh === undefined) continue;
-    const [sx, sy] = toPx(sh.x_M, sh.y_M);
-    ctx.beginPath(); ctx.arc(sx, sy, isExpanded ? 2.1 : 1.3, 0, Math.PI * 2); ctx.fill();
-  }
-  for (let i = 0; i < props.ports.length; i += 1) {
-    const port = props.ports[i];
-    if (port === undefined) continue;
-    const [px, py] = toPx(port.x_M, port.y_M);
-    const col = port.faction === 'player' ? '#38bdf8' : port.faction === 'neutral' ? '#f59e0b' : '#ef4444';
-    const isSelected = isExpanded && view.selectedPortId === port.id;
-    ctx.beginPath(); ctx.arc(px, py, Math.max(isExpanded ? 4 : 2.8, port.radius_M * scale), 0, Math.PI * 2);
-    ctx.fillStyle = `${col}26`; ctx.fill();
-    ctx.strokeStyle = isSelected ? '#ffffff' : col;
-    ctx.lineWidth = isSelected ? 2 : port.isHomePort ? 1.8 : 1; ctx.stroke();
-    if (isExpanded && (view.zoom >= 1.5 || port.isHomePort || port.faction === 'player' || isSelected)) {
-      ctx.fillStyle = isSelected ? '#ffffff' : '#cbd5e1'; ctx.font = '10px monospace'; ctx.fillText(port.name, px + 7, py + 3);
-    }
-  }
-
-  // Hardcore Wreck Recovery Buoy
-  if (props.wreckBuoy !== null) {
-    const [wx, wy] = toPx(props.wreckBuoy.x_M, props.wreckBuoy.y_M);
-    ctx.strokeStyle = '#fb923c';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(wx - 4, wy - 4); ctx.lineTo(wx + 4, wy + 4);
-    ctx.moveTo(wx + 4, wy - 4); ctx.lineTo(wx - 4, wy + 4);
-    ctx.stroke();
-  }
-
-  // Fleet Blips
-  for (let i = 0; i < props.fleetBlips.length; i += 1) {
-    const b = props.fleetBlips[i];
-    if (b === undefined) continue;
-    const [fx, fy] = toPx(b.x_M, b.y_M);
-    if (b.missionType === 'counter_attack') {
-      if (b.targetX_M !== null && b.targetY_M !== null) {
-        const [tx, ty] = toPx(b.targetX_M, b.targetY_M);
-        ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(244, 63, 94, 0.72)'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
-      }
-      ctx.fillStyle = '#f43f5e';
-      const r = isExpanded ? 5.2 : 3.5;
-      ctx.beginPath(); ctx.moveTo(fx, fy - r); ctx.lineTo(fx + r, fy + r); ctx.lineTo(fx - r, fy + r); ctx.closePath(); ctx.fill();
-    } else if (b.isElite) {
-      ctx.fillStyle = b.active ? '#facc15' : '#ca8a04';
-      const r = isExpanded ? 4.5 : 3;
-      ctx.beginPath(); ctx.moveTo(fx, fy - r); ctx.lineTo(fx + r, fy); ctx.lineTo(fx, fy + r); ctx.lineTo(fx - r, fy); ctx.closePath(); ctx.fill();
-    } else if (!b.active) {
-      ctx.fillStyle = b.faction === 'player' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(248, 113, 113, 0.45)';
-      ctx.beginPath(); ctx.arc(fx, fy, 1.7, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-
-  // Active Ships
-  for (let i = 0; i < props.ships.length; i += 1) {
-    const s = props.ships[i];
-    if (s === undefined) continue;
-    const [sx, sy] = toPx(s.x_M, s.y_M);
-    ctx.fillStyle = s.id === props.flagship?.id ? '#67e8f9' : s.faction === 'player' ? '#38bdf8' : '#ef4444';
-    ctx.beginPath(); ctx.arc(sx, sy, s.id === props.flagship?.id ? 3.2 : 2.1, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Viewport rect
-  const viewW_M = props.camera.viewportWidthPx / Math.max(0.5, props.camera.pixelsPerMeter);
-  const viewH_M = props.camera.viewportHeightPx / Math.max(0.5, props.camera.pixelsPerMeter);
-  const [vx0, vy0] = toPx(props.camera.centerX_M - viewW_M * 0.5, props.camera.centerY_M - viewH_M * 0.5);
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(vx0, vy0, viewW_M * scale, viewH_M * scale);
+  const aliveGuns = port.turrets.filter((t) => t.alive).length;
+  return `${aliveGuns}/${port.turrets.length} Bastion Guns • ${upgrade}`;
 }
 
 export function CampaignMinimap(props: CampaignMinimapProps) {
@@ -176,7 +86,7 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
     const dy = e.clientY - dragRef.current.ly;
     dragRef.current.lx = e.clientX; dragRef.current.ly = e.clientY;
     if (Math.hypot(dx, dy) > 2) dragRef.current.moved = true;
-    const { scale } = getTransform(fullRef.current.width, 20, props.bounds, view, true);
+    const { scale } = getChartTransform(fullRef.current.width, 20, props.bounds, view, true);
     const maxPan = Math.max(props.bounds.halfWidth_M, props.bounds.halfHeight_M);
     setView((v) => ({
       ...v,
@@ -193,7 +103,7 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
     const rect = fullRef.current.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * fullRef.current.width;
     const py = ((e.clientY - rect.top) / rect.height) * fullRef.current.height;
-    const { scale, cx_M, cy_M } = getTransform(fullRef.current.width, 20, props.bounds, view, true);
+    const { scale, cx_M, cy_M } = getChartTransform(fullRef.current.width, 20, props.bounds, view, true);
     const wx = cx_M + (px - fullRef.current.width * 0.5) / scale;
     const wy = cy_M + (py - fullRef.current.height * 0.5) / scale;
     let bestPort: ReadonlyPortView | null = null;
@@ -209,8 +119,8 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
   const enemyBlockingTransit = props.flagship !== null && props.ships.some(
     (s) => s.faction === 'enemy' && Math.hypot(s.x_M - props.flagship!.x_M, s.y_M - props.flagship!.y_M) <= 220,
   );
-
   const alertBadge = ALERT_BADGES[props.theaterAlert ?? 0];
+
   return (
     <>
       <div className="pointer-events-auto fixed bottom-4 right-4 rounded-lg border border-slate-700/80 bg-slate-950/90 p-2 shadow-xl backdrop-blur-sm">
@@ -225,7 +135,7 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
 
       {props.expanded && (
         <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-4 font-mono backdrop-blur-xs">
-          <div className="rounded-xl border border-sky-500/50 bg-slate-950/95 p-4 shadow-2xl">
+          <div className="max-h-[96vh] overflow-y-auto rounded-xl border border-sky-500/50 bg-slate-950/95 p-4 shadow-2xl">
             <div className="mb-2 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-sky-300">TACTICAL THEATER CHART</span>
@@ -238,15 +148,16 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
               </div>
             </div>
             <canvas
-              ref={fullRef} width={520} height={520}
+              ref={fullRef} width={500} height={500}
               onWheel={handleWheel} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}
-              className="block cursor-grab rounded border border-slate-800 active:cursor-grabbing"
+              className="mx-auto block cursor-grab rounded border border-slate-800 active:cursor-grabbing"
             />
             {selectedPort !== null && (
-              <div className="mt-2 flex items-center justify-between rounded border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs">
+              <div className="mt-2 flex items-center justify-between gap-2 rounded border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs">
                 <div>
                   <span className="font-bold text-slate-100">{selectedPort.name}</span>
-                  <span className="ml-2 text-slate-400">Tier {selectedPort.tier} • {selectedPort.faction.toUpperCase()}</span>
+                  <span className="ml-2 text-amber-300">[{getPortTypeSpec(selectedPort.portType).shortTag} T{selectedPort.tier}]</span>
+                  <div className="text-[10px] text-slate-400">{summarizeSelectedPort(selectedPort)}</div>
                 </div>
                 {selectedPort.faction === 'player' ? (
                   <button
@@ -255,20 +166,22 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
                     onClick={() => props.onFastTransitPort(selectedPort.id)}
                     className="cursor-pointer rounded bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {enemyBlockingTransit ? 'In Combat (<220m)' : 'Fast-Transit to Port'}
+                    {enemyBlockingTransit ? 'In Combat (<220m)' : 'Fast-Transit'}
                   </button>
                 ) : (
-                  <span className="text-[11px] text-amber-300">Clear garrison & capture to unlock Fast-Transit</span>
+                  <span className="text-[10px] text-amber-300">Clear &amp; capture for Transit</span>
                 )}
               </div>
             )}
-            <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-slate-400">
-              <span><span className="text-sky-400">●</span> Allied Port / Ally</span>
-              <span><span className="text-amber-400">●</span> Neutral Port</span>
-              <span><span className="text-red-400">●</span> Enemy Port</span>
-              <span><span className="text-emerald-400">●</span> Shoals</span>
-              <span><span className="text-yellow-400">◆</span> Elite Agent</span>
-              {props.wreckBuoy !== null && <span><span className="text-orange-400">✕</span> Wreck R ({props.wreckBuoy.valueR})</span>}
+            <PortLogisticsBar
+              network={props.portNetwork}
+              onSetTradeTaxShare={props.onSetTradeTaxShare}
+              onSetPortUpgradePolicy={props.onSetPortUpgradePolicy}
+            />
+            <div className="mt-2 flex flex-wrap justify-between gap-2 text-[10px] text-slate-400">
+              <span>● HQ • ■ Defense • ◆ Trade • ▲ Yard</span>
+              <span><span className="text-teal-300">▪</span> Harvester • <span className="text-amber-300">▪</span> Convoy</span>
+              <span><span className="text-emerald-400">●</span> Shoal • <span className="text-yellow-400">◆</span> Elite • <span className="text-orange-400">◎</span> Skirmish</span>
             </div>
           </div>
         </div>

@@ -8,6 +8,15 @@ const PORT_COLORS: Readonly<Record<ReadonlyPortView['faction'], number>> = {
   enemy: 0xef4444,
 };
 
+function drawPolygonPts(g: Graphics, cx: number, cy: number, radius: number, sides: number, rotOffset = 0): void {
+  const pts: number[] = [];
+  for (let k = 0; k < sides; k += 1) {
+    const a = (k / sides) * Math.PI * 2 + rotOffset;
+    pts.push(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
+  }
+  g.poly(pts);
+}
+
 /** Draws static rock islands and theater perimeter walls (redrawn only on terrainRevision change). */
 export function drawStaticTerrain(
   g: Graphics,
@@ -34,7 +43,7 @@ export function drawStaticTerrain(
   }
 }
 
-/** Draws Naval Port harbor basins, piers, capture radial rings, and contested warning pulses. */
+/** Draws specialized Naval Port silhouettes, rotating bastion turrets, slipways, and capture arcs. */
 export function drawDynamicPorts(
   g: Graphics,
   ports: readonly ReadonlyPortView[],
@@ -49,27 +58,89 @@ export function drawDynamicPorts(
     g.fill({ color, alpha: port.faction === 'player' ? 0.08 : 0.05 });
     g.stroke({ width: 0.35, color, alpha: 0.45 });
 
-    // Central hexagonal berth station + cardinal piers
-    const rHex = port.isHomePort ? 7.5 : 5.5;
-    const hexPts: number[] = [];
-    for (let k = 0; k < 6; k += 1) {
-      const a = (k / 6) * Math.PI * 2;
-      hexPts.push(port.x_M + Math.cos(a) * rHex, port.y_M + Math.sin(a) * rHex);
-    }
-    g.poly(hexPts);
-    g.fill({ color: 0x0f172a, alpha: 0.9 });
-    g.stroke({ width: 0.3, color, alpha: 0.95 });
-
-    for (let p = 0; p < 4; p += 1) {
-      const a = p * (Math.PI * 0.5) + Math.PI * 0.25;
-      g.moveTo(port.x_M + Math.cos(a) * (rHex + 1.5), port.y_M + Math.sin(a) * (rHex + 1.5));
-      g.lineTo(port.x_M + Math.cos(a) * (rHex + 6.5), port.y_M + Math.sin(a) * (rHex + 6.5));
-    }
-    g.stroke({ width: 0.45, color, alpha: 0.8 });
-
-    if (port.isHomePort) {
+    // Central port silhouette differentiated by PortType
+    const rCore = port.portType === 'home' ? 8.0 : port.portType === 'defense' ? 7.0 : 6.0;
+    if (port.portType === 'defense') {
+      drawPolygonPts(g, port.x_M, port.y_M, rCore, 8, Math.PI * 0.125);
+      g.fill({ color: 0x111827, alpha: 0.95 });
+      g.stroke({ width: 0.45, color, alpha: 0.98 });
+      drawPolygonPts(g, port.x_M, port.y_M, rCore * 0.52, 4, Math.PI * 0.25);
+      g.stroke({ width: 0.3, color: 0x94a3b8, alpha: 0.7 });
+    } else if (port.portType === 'trade') {
+      drawPolygonPts(g, port.x_M, port.y_M, rCore, 4, 0);
+      g.fill({ color: 0x0f172a, alpha: 0.92 });
+      g.stroke({ width: 0.38, color: 0xfbbf24, alpha: 0.92 });
+      for (let p = 0; p < 4; p += 1) {
+        const a = p * (Math.PI * 0.5);
+        g.moveTo(port.x_M + Math.cos(a) * (rCore + 1.2), port.y_M + Math.sin(a) * (rCore + 1.2));
+        g.lineTo(port.x_M + Math.cos(a) * (rCore + 6.2), port.y_M + Math.sin(a) * (rCore + 6.2));
+      }
+      g.stroke({ width: 0.5, color: 0xfbbf24, alpha: 0.78 });
+      if (port.convoyBonusStacks > 0) {
+        g.circle(port.x_M, port.y_M, rCore + 8.5 + Math.sin(simTimeS * 3) * 0.7);
+        g.stroke({ width: 0.4, color: 0xfacc15, alpha: 0.65 });
+      }
+    } else if (port.portType === 'shipyard') {
+      g.rect(port.x_M - rCore, port.y_M - rCore * 0.85, rCore * 2, rCore * 1.7);
+      g.fill({ color: 0x0f172a, alpha: 0.92 });
+      g.stroke({ width: 0.38, color, alpha: 0.95 });
+      g.moveTo(port.x_M - rCore * 1.4, port.y_M - 2.6); g.lineTo(port.x_M + rCore * 1.4, port.y_M - 2.6);
+      g.moveTo(port.x_M - rCore * 1.4, port.y_M + 2.6); g.lineTo(port.x_M + rCore * 1.4, port.y_M + 2.6);
+      g.stroke({ width: 0.55, color: 0x94a3b8, alpha: 0.85 });
+      if (port.buildProgress > 0.02) {
+        g.arc(port.x_M, port.y_M, rCore + 4.8, -Math.PI * 0.5, -Math.PI * 0.5 + port.buildProgress * Math.PI * 2);
+        g.stroke({ width: 0.7, color: port.faction === 'player' ? 0x67e8f9 : 0xf87171, alpha: 0.9 });
+      }
+    } else {
+      drawPolygonPts(g, port.x_M, port.y_M, rCore, 6);
+      g.fill({ color: 0x0f172a, alpha: 0.92 });
+      g.stroke({ width: 0.35, color, alpha: 0.95 });
+      for (let p = 0; p < 4; p += 1) {
+        const a = p * (Math.PI * 0.5) + Math.PI * 0.25;
+        g.moveTo(port.x_M + Math.cos(a) * (rCore + 1.5), port.y_M + Math.sin(a) * (rCore + 1.5));
+        g.lineTo(port.x_M + Math.cos(a) * (rCore + 6.5), port.y_M + Math.sin(a) * (rCore + 6.5));
+      }
+      g.stroke({ width: 0.45, color, alpha: 0.8 });
       g.circle(port.x_M, port.y_M, 2.4);
       g.fill({ color: 0x67e8f9, alpha: 0.95 });
+    }
+
+    // Tier indicator pips (1-3 dots below port hub)
+    for (let k = 0; k < port.tier; k += 1) {
+      const px = port.x_M + (k - (port.tier - 1) * 0.5) * 2.4;
+      g.circle(px, port.y_M + rCore + 3.2, 0.75);
+      g.fill({ color: 0xf8fafc, alpha: 0.85 });
+    }
+
+    // Upgrade investment progress arc
+    if (port.upgradeCostC !== null && port.upgradeInvestedC > 0) {
+      const frac = Math.min(1, port.upgradeInvestedC / port.upgradeCostC);
+      g.arc(port.x_M, port.y_M, rCore + 2.4, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
+      g.stroke({ width: 0.45, color: 0xfacc15, alpha: 0.8 });
+    }
+
+    // Bastion coastal turrets (Defense & HQ)
+    for (let t = 0; t < port.turrets.length; t += 1) {
+      const tur = port.turrets[t];
+      if (tur === undefined) continue;
+      const tx = port.x_M + tur.localX_M;
+      const ty = port.y_M + tur.localY_M;
+      g.circle(tx, ty, 1.85);
+      g.fill({ color: tur.alive ? (tur.pointDefense ? 0xf8fafc : 0x1e293b) : 0x0f172a, alpha: tur.alive ? 0.95 : 0.5 });
+      g.stroke({ width: 0.3, color: tur.alive ? color : 0x475569, alpha: 0.9 });
+      if (tur.alive) {
+        g.moveTo(tx, ty);
+        g.lineTo(tx + Math.cos(tur.aimRad) * 3.1, ty + Math.sin(tur.aimRad) * 3.1);
+        g.stroke({ width: 0.5, color: tur.pointDefense ? 0xfbbf24 : 0xe2e8f0, alpha: 0.95 });
+        if (tur.hp < tur.maxHp) {
+          g.arc(tx, ty, 2.5, -Math.PI * 0.5, -Math.PI * 0.5 + (tur.hp / tur.maxHp) * Math.PI * 2);
+          g.stroke({ width: 0.35, color: 0xf59e0b, alpha: 0.9 });
+        }
+      } else {
+        g.moveTo(tx - 1.1, ty - 1.1); g.lineTo(tx + 1.1, ty + 1.1);
+        g.moveTo(tx + 1.1, ty - 1.1); g.lineTo(tx - 1.1, ty + 1.1);
+        g.stroke({ width: 0.35, color: 0xef4444, alpha: 0.85 });
+      }
     }
 
     // Active radial capture progress or contested warning arc

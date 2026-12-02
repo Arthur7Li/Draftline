@@ -27,6 +27,12 @@ export interface FleetRecord {
   targetY_M?: number;
   flagshipAlive: boolean;
   flagshipShipId: number | null;
+  homePortId?: string;
+  targetShoalId?: string;
+  harvesterPhase?: 'to_shoal' | 'harvesting' | 'returning';
+  cargoR?: number;
+  cargoCapR?: number;
+  convoyManifestR?: number;
 }
 
 export interface BubbleHost {
@@ -76,7 +82,12 @@ export function stepFleetRecords(
         const dx = tx - f.x_M;
         const dy = ty - f.y_M;
         const dist = Math.hypot(dx, dy);
-        const speed = f.missionType === 'counter_attack' ? 15 : f.isElite ? 14 : f.missionType === 'scramble' ? 12 : 8;
+        const speed = f.missionType === 'counter_attack' ? 15
+          : f.isElite ? 14
+            : f.missionType === 'reinforce' ? 13
+              : f.missionType === 'scramble' || f.missionType === 'assault' ? 12
+                : f.missionType === 'harvester' ? 11
+                  : f.missionType === 'convoy' ? 10 : 8;
         if (dist < 18) {
           if (f.targetX_M === undefined && f.waypoints.length > 0) f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
         } else {
@@ -153,6 +164,14 @@ export function reconcileActiveBubble(
     if (dist <= DESPAWN_RADIUS_M) continue;
     const fighting = f.activeShipIds.some((id) => liveShips.find((ls) => ls.id === id)?.aiTargetId !== null);
     if (!fighting || dist > HARD_DESPAWN_RADIUS_M) {
+      if (f.missionType !== 'harvester' && f.missionType !== 'convoy') {
+        const survivingBps: ShipBlueprint[] = [];
+        for (const id of f.activeShipIds) {
+          const aliveShip = liveShips.find((ls) => ls.id === id);
+          if (aliveShip !== undefined) survivingBps.push(aliveShip.blueprint);
+        }
+        if (survivingBps.length > 0) f.blueprints = survivingBps;
+      }
       for (const id of f.activeShipIds) host.removeShip(id);
       f.activeShipIds = [];
       f.flagshipShipId = null;
@@ -188,6 +207,9 @@ export function reconcileActiveBubble(
       if (!isClearSpot(sx, sy, obstacles, halfWidth_M, halfHeight_M)) { sx = f.x_M; sy = f.y_M; }
       const ship = host.spawnShip(bp, sx, sy, f.headingRad, f.faction, true, bIdx % 2 === 0 ? 1 : -1);
       ship.isElite = f.isElite && bIdx === 0;
+      if (bIdx === 0 && (f.missionType === 'harvester' || f.missionType === 'convoy')) {
+        ship.aiMem.isCivilian = true;
+      }
       if (bIdx === 0 && f.missionType === 'counter_attack' && f.flagshipAlive) {
         ship.aiMem.isTaskForceFlagship = true;
         f.flagshipShipId = ship.id;

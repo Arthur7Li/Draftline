@@ -82,14 +82,20 @@ export function drawCampaignPreview(canvas: HTMLCanvasElement, plan: CampaignWor
     ctx.fill();
   }
 
-  // Naval Ports
+  // Naval Ports (distinct silhouettes per PortType)
   for (let i = 0; i < plan.ports.length; i += 1) {
     const port = plan.ports[i];
     if (port === undefined) continue;
     const [px, py] = toPx(port.x_M, port.y_M);
     const color = port.faction === 'player' ? '#38bdf8' : port.faction === 'neutral' ? '#f59e0b' : '#ef4444';
+    const r = Math.max(4, port.radius_M * scale);
     ctx.beginPath();
-    ctx.arc(px, py, Math.max(4, port.radius_M * scale), 0, Math.PI * 2);
+    if (port.portType === 'defense') ctx.rect(px - r, py - r, r * 2, r * 2);
+    else if (port.portType === 'trade') {
+      ctx.moveTo(px, py - r); ctx.lineTo(px + r, py); ctx.lineTo(px, py + r); ctx.lineTo(px - r, py); ctx.closePath();
+    } else if (port.portType === 'shipyard') {
+      ctx.moveTo(px, py - r); ctx.lineTo(px + r, py + r); ctx.lineTo(px - r, py + r); ctx.closePath();
+    } else ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fillStyle = `${color}22`;
     ctx.fill();
     ctx.strokeStyle = color;
@@ -97,7 +103,7 @@ export function drawCampaignPreview(canvas: HTMLCanvasElement, plan: CampaignWor
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(px, py, port.isHomePort ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.arc(px, py, port.isHomePort ? 3.2 : 1.8, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   }

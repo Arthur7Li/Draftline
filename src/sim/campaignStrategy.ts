@@ -105,12 +105,13 @@ export class CampaignStrategy {
     if (target === undefined) return false;
 
     let origin: ReadonlyPortView | null = null;
-    let bestDistSq = Infinity;
+    let bestScore = Infinity;
     for (let i = 0; i < ports.length; i += 1) {
       const p = ports[i];
       if (p === undefined || p.faction !== 'enemy') continue;
-      const dSq = (p.x_M - target.x_M) ** 2 + (p.y_M - target.y_M) ** 2;
-      if (dSq < bestDistSq) { bestDistSq = dSq; origin = p; }
+      const dist = Math.hypot(p.x_M - target.x_M, p.y_M - target.y_M);
+      const score = p.portType === 'shipyard' ? dist * 0.45 : dist;
+      if (score < bestScore) { bestScore = score; origin = p; }
     }
     if (origin === null) return false;
 

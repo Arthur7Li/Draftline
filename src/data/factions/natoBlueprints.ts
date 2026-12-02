@@ -62,3 +62,16 @@ export const AEGIS_DESTROYER_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.pars
     b(-5, -2, 'nato:thruster_turbine', 0), b(-5, -1, 'nato:thruster_turbine', 0), b(-5, 0, 'core:armor'), b(-5, 1, 'nato:thruster_turbine', 0), b(-5, 2, 'nato:thruster_turbine', 0),
   ],
 });
+
+export const SALVAGE_TENDER_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse({
+  id: 'nato:salvage_tender',
+  name: 'Salvage Tender',
+  blocks: [
+    b(0, 0, 'core:command'),
+    b(2, -1, 'nato:hull_composite_wedge', 0), b(2, 0, 'core:armor'), b(2, 1, 'nato:hull_composite_wedge', 1),
+    b(1, -1, 'nato:hull_composite'), b(1, 0, 'core:turret_autocannon'), b(1, 1, 'nato:hull_composite'),
+    b(0, -1, 'nato:hull_composite'), b(0, 1, 'nato:hull_composite'),
+    b(-1, -1, 'nato:hull_composite'), b(-1, 0, 'nato:hull_composite'), b(-1, 1, 'nato:hull_composite'),
+    b(-2, -1, 'core:thruster', 0), b(-2, 0, 'core:armor'), b(-2, 1, 'core:thruster', 0),
+  ],
+});

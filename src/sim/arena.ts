@@ -1,7 +1,10 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
-import type { DifficultyMode, GameMode, PortCaptureState, PortFactionId } from '../schemas/campaign';
+import { getPortUpgradeCostC } from '../data/portSpecs';
+import type { DifficultyMode, GameMode, PortCaptureState, PortFactionId, PortType } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import { ARENA_WALL_THICKNESS_M } from './constants';
 import type { DebrisChunk } from './debris';
+import { createPortTurrets, type MutablePortTurret } from './portDefenses';
 import type { ProjectileManager } from './projectiles';
 import type { Ship } from './ship';
 import type { ReadonlyShipView } from './shipTypes';
@@ -23,12 +26,24 @@ export interface MutablePortRecord {
   readonly name: string;
   readonly x_M: number;
   readonly y_M: number;
-  readonly radius_M: number;
+  radius_M: number;
   faction: PortFactionId;
-  readonly tier: 1 | 2 | 3;
+  readonly portType: PortType;
+  readonly arsenalFaction: ArsenalFactionId;
+  tier: 1 | 2 | 3;
   readonly isHomePort: boolean;
   captureProgress: number;
   captureState: PortCaptureState;
+  turrets: MutablePortTurret[];
+  buildProgress: number;
+  buildBlueprintId: string | null;
+  buildingName: string | null;
+  upgradeInvestedC: number;
+  upgradeCostC: number | null;
+  convoyBonusStacks: number;
+  convoyBonusTimerS: number;
+  harvesterTimerS: number;
+  convoyTimerS: number;
 }
 
 /**
@@ -54,8 +69,10 @@ export class ArenaTerrain {
   readonly isObstacleCollider = (colliderHandle: number): boolean =>
     this.obstacleColliderHandles.has(colliderHandle);
 
-  addPort(port: ReadonlyPortView | Omit<ReadonlyPortView, 'captureProgress' | 'captureState'>): void {
+  addPort(port: Partial<ReadonlyPortView> & Pick<ReadonlyPortView, 'id' | 'name' | 'x_M' | 'y_M' | 'radius_M' | 'faction' | 'tier' | 'isHomePort'>): void {
     const baseProgress = port.faction === 'player' ? 1 : 0;
+    const portType: PortType = port.portType ?? (port.isHomePort ? 'home' : 'trade');
+    const arsenalFaction: ArsenalFactionId = port.arsenalFaction ?? 'nato';
     this.ports.push({
       id: port.id,
       name: port.name,
@@ -63,10 +80,22 @@ export class ArenaTerrain {
       y_M: port.y_M,
       radius_M: port.radius_M,
       faction: port.faction,
+      portType,
+      arsenalFaction,
       tier: port.tier,
       isHomePort: port.isHomePort,
-      captureProgress: 'captureProgress' in port ? port.captureProgress : baseProgress,
-      captureState: 'captureState' in port ? port.captureState : 'secure',
+      captureProgress: port.captureProgress ?? baseProgress,
+      captureState: port.captureState ?? 'secure',
+      turrets: createPortTurrets(portType, port.tier, arsenalFaction),
+      buildProgress: port.buildProgress ?? 0,
+      buildBlueprintId: null,
+      buildingName: port.buildingName ?? null,
+      upgradeInvestedC: port.upgradeInvestedC ?? 0,
+      upgradeCostC: port.upgradeCostC !== undefined ? port.upgradeCostC : getPortUpgradeCostC(port.tier),
+      convoyBonusStacks: port.convoyBonusStacks ?? 0,
+      convoyBonusTimerS: 0,
+      harvesterTimerS: 1,
+      convoyTimerS: 28,
     });
     this.portRevision += 1;
   }
@@ -176,7 +205,7 @@ export function createInitialWorldState(
     terrainRevision: 1, portRevision: 1, paused: false, bodyCount: 0, colliderCount: 0,
     arenaBounds: null, flagship: null, dockedPortName: null, activeCapturePort: null,
     progression: null, ships: [], debris: [], obstacles: [], ports: [],
-    shoals: [], salvageOrbs: [], fleetBlips: [], projectiles: [], impactBursts: [],
+    shoals: [], salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], impactBursts: [],
   };
 }
 

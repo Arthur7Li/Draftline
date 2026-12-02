@@ -108,6 +108,36 @@ export function stepFleetAi(
     const bestTarget = targetBuf.target;
     const rawDist = targetBuf.rawDist;
 
+    if (ship.aiMem.isCivilian) {
+      ship.aiTargetId = bestTarget !== null && rawDist <= maxWeaponRange ? bestTarget.id : null;
+      if (ship.patrolX_M !== null && ship.patrolY_M !== null) {
+        ship.aiState = 'patrol';
+        const pdx = ship.patrolX_M - shipPos.x;
+        const pdy = ship.patrolY_M - shipPos.y;
+        const pDist = Math.hypot(pdx, pdy);
+        const dirX = (pDist > 1e-3 ? pdx / pDist : Math.cos(shipRot)) + evadeBuf.vx;
+        const dirY = (pDist > 1e-3 ? pdy / pDist : Math.sin(shipRot)) + evadeBuf.vy;
+        steerWithArchipelagoLookahead(ship, shipPos, shipVel, obstacles, ships, arenaBounds, dirX, dirY, dt, navBuf);
+        const err = wrapAngleSigned(Math.atan2(navBuf.steerY, navBuf.steerX) - shipRot);
+        ship.turnInput = clamp(err * 1.85 - ship.body.angvel() * 0.35, -1, 1);
+        ship.throttleInput = navBuf.reversing ? -0.45 : pDist > 14 ? (Math.cos(err) > 0.2 ? 0.72 : 0.25) : 0.1;
+      } else {
+        ship.throttleInput = 0; ship.turnInput = 0;
+      }
+      if (bestTarget !== null && liveWeapons > 0 && rawDist <= maxWeaponRange * 0.92) {
+        const targetCom = bestTarget.body.worldCom();
+        const targetVel = bestTarget.body.linvel();
+        const tLead = clamp(rawDist / avgMuzzleSpeed, 0, 1.2);
+        ship.aimWorldX_M = targetCom.x + (targetVel.x - shipVel.x) * tLead;
+        ship.aimWorldY_M = targetCom.y + (targetVel.y - shipVel.y) * tLead;
+        ship.fireGroupsMask = isSegmentBlockedByObstacle(shipPos.x, shipPos.y, ship.aimWorldX_M, ship.aimWorldY_M, obstacles, 0.4)
+          ? overLandGroupsMask : ALL_MANUAL_GROUPS_MASK;
+      } else {
+        ship.fireGroupsMask = 0;
+      }
+      continue;
+    }
+
     if (bestTarget === null) {
       ship.aiTargetId = null;
       ship.fireGroupsMask = 0;

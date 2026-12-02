@@ -8,6 +8,7 @@ import {
   type CampaignWaypoint,
   type CampaignWorldPlan,
   type PortFactionId,
+  type PortType,
 } from '../schemas/campaign';
 import { SeededPrng } from './prng';
 import { SpatialCircleGrid } from './spatialObstacles';
@@ -90,9 +91,10 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
   // 1. Naval Ports (Home Harbor anchored at (0, 0) + Poisson-spaced radial ports)
   const ports: CampaignPortPlan[] = [{
     id: 'port_home', name: 'Alpha Home Harbor', x_M: 0, y_M: 0,
-    radius_M: 52, faction: 'player', tier: 1, isHomePort: true,
+    radius_M: 52, faction: 'player', portType: 'home', arsenalFaction: 'nato', tier: 1, isHomePort: true,
   }];
 
+  const earlyTypes: readonly PortType[] = ['shipyard', 'defense', 'trade'];
   const extraPorts = Math.max(3, Math.min(48, Math.round(11 * areaScale * config.portScale)));
   const portMargin = Math.min(260, Math.round(half * 0.1));
   const baseMinSpacing = Math.max(340, Math.min(720, half * 0.2));
@@ -113,9 +115,16 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
       if (!ok) continue;
 
       const rNorm = Math.hypot(x, y) / half;
-      const tier: 1 | 2 | 3 = rNorm < 0.36 ? 1 : rNorm < 0.68 ? 2 : 3;
+      const tier: 1 | 2 | 3 = pIdx === 0 ? 1 : rNorm < 0.36 ? 1 : rNorm < 0.68 ? 2 : 3;
       const faction: PortFactionId =
         pIdx === 0 ? 'player' : tier === 1 ? 'neutral' : tier === 2 && prng.next() < 0.45 ? 'neutral' : 'enemy';
+      const roll = prng.next();
+      const portType: PortType =
+        pIdx === 0 ? 'trade'
+          : pIdx <= 3 ? (earlyTypes[pIdx - 1] ?? 'trade')
+            : tier === 3
+              ? (roll < 0.4 ? 'defense' : roll < 0.75 ? 'shipyard' : 'trade')
+              : (roll < 0.36 ? 'trade' : roll < 0.68 ? 'defense' : 'shipyard');
       ports.push({
         id: `port_${pIdx + 1}`,
         name: formatPortName(pIdx),
@@ -123,6 +132,8 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
         y_M: Math.round(y),
         radius_M: tier === 1 ? 44 : tier === 2 ? 48 : 54,
         faction,
+        portType,
+        arsenalFaction: 'nato',
         tier,
         isHomePort: false,
       });
@@ -168,6 +179,19 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
 
   // 3. Regenerating Resource Shoals distributed across Inner/Mid/Outer waters
   const shoals: CampaignShoalPlan[] = [];
+  const tradeStarter = ports[1];
+  if (tradeStarter !== undefined) {
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+      const a = prng.nextRange(0, Math.PI * 2);
+      const d = prng.nextRange(155, 275);
+      const sx = tradeStarter.x_M + Math.cos(a) * d;
+      const sy = tradeStarter.y_M + Math.sin(a) * d;
+      if (!isClearOfPortsAndBounds(sx, sy, 14, ports, half, 38, 75)) continue;
+      if (!islandGrid.isClear(sx, sy, 14, 18)) continue;
+      shoals.push({ id: 'shoal_starter', x_M: Math.round(sx), y_M: Math.round(sy), tier: 1, richness: 1.1 });
+      break;
+    }
+  }
   const shoalCount = Math.min(180, Math.max(4, Math.round(28 * areaScale * config.resourceScale)));
   for (let s = 0; s < shoalCount; s += 1) {
     for (let attempt = 0; attempt < 24; attempt += 1) {

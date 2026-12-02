@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ArsenalFactionIdSchema, type ArsenalFactionId } from './faction';
 
 export const GameModeSchema = z.enum(['arena', 'campaign']);
 export type GameMode = z.infer<typeof GameModeSchema>;
@@ -41,6 +42,19 @@ export const WORLD_SIZE_PRESETS: readonly WorldSizePresetSpec[] = [
   { id: 'massive', label: 'Massive (20 km)', worldSizeKm: 20 },
 ];
 
+export const PortTypeSchema = z.enum(['home', 'defense', 'trade', 'shipyard']);
+export type PortType = z.infer<typeof PortTypeSchema>;
+
+export const PortDistributionModeSchema = z.enum(['equal', 'priority']);
+export type PortDistributionMode = z.infer<typeof PortDistributionModeSchema>;
+
+export const DEFAULT_PORT_PRIORITY_ORDER: readonly PortType[] = ['shipyard', 'defense', 'trade', 'home'];
+
+export interface PortUpgradePolicy {
+  readonly distributionMode: PortDistributionMode;
+  readonly priorityOrder: readonly PortType[];
+}
+
 export type PortFactionId = 'player' | 'neutral' | 'enemy';
 export type PortCaptureState = 'secure' | 'capturing' | 'contested';
 export type SalvageOrbKind = 'scrap' | 'shoal' | 'elite' | 'wreck';
@@ -59,6 +73,8 @@ export interface CampaignPortPlan {
   readonly y_M: number;
   readonly radius_M: number;
   readonly faction: PortFactionId;
+  readonly portType: PortType;
+  readonly arsenalFaction: ArsenalFactionId;
   readonly tier: 1 | 2 | 3;
   readonly isHomePort: boolean;
 }

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getPortTypeSpec } from '../data/portSpecs';
 import type { CombatRenderer } from '../render/combatRenderer';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { Viewport } from '../render/viewport';
+import type { PortDistributionMode, PortType } from '../schemas/campaign';
 import type { World } from '../sim/world';
 import { CampaignMinimap } from './CampaignMinimap';
 import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSnapshot';
@@ -62,6 +64,14 @@ export function Hud({
     if (chartOpen) onToggleChart();
     refresh();
   };
+  const handleSetTradeTaxShare = (share: number) => {
+    world.enqueueCommand({ type: 'set_trade_tax_share', share });
+    world.drainCommands(); refresh();
+  };
+  const handleSetPortUpgradePolicy = (distributionMode: PortDistributionMode, priorityOrder?: readonly PortType[]) => {
+    world.enqueueCommand({ type: 'set_port_upgrade_policy', distributionMode, priorityOrder });
+    world.drainCommands(); refresh();
+  };
   const pilotAi = snap.ship?.aiControlled ?? false;
   const isCampaign = snap.mode === 'campaign';
   const prog = snap.progression;
@@ -100,7 +110,13 @@ export function Hud({
 
         {isCampaign && prog !== null && (
           <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-0.5 rounded border border-slate-800 bg-slate-900/75 px-2 py-1.5 font-mono text-[11px]">
-            <div><span className="text-slate-400">Banked </span><span className="font-bold text-amber-300">{prog.bankedC} C</span></div>
+            <div>
+              <span className="text-slate-400">Banked </span>
+              <span className="font-bold text-amber-300">{prog.bankedC} C</span>
+              {prog.portNetwork.playerTradeRateCPerMin > 0 && (
+                <span className="ml-1 text-[10px] text-emerald-300">(+{prog.portNetwork.playerTradeRateCPerMin}/m)</span>
+              )}
+            </div>
             <div className="text-right"><span className="text-slate-400">Hold </span><span className="font-bold text-cyan-300">{prog.unbankedR}/{prog.cargoCapR} R</span></div>
             <div><span className="text-slate-400">Budget </span><span className="font-semibold text-sky-200">{prog.pCap} P</span></div>
             <div className="text-right"><span className="text-slate-400">Ports </span><span className="text-emerald-300">{prog.portsControlled}/{prog.totalPorts}</span> <span className="text-slate-500">• Esc {prog.activeEscorts}/{prog.maxEscorts}</span></div>
@@ -109,7 +125,12 @@ export function Hud({
 
         {isCampaign && snap.dockedPortName !== null && (
           <div className="mt-2 flex items-center justify-between rounded border border-cyan-500/60 bg-cyan-950/60 px-2 py-1 font-mono text-[11px] text-cyan-200">
-            <span>DOCKED: {snap.dockedPortName} (2×)</span>
+            <span>
+              DOCKED: {snap.dockedPortName}
+              {snap.dockedPortType !== null && snap.dockedPortTier !== null
+                ? ` [${getPortTypeSpec(snap.dockedPortType).shortTag} T${snap.dockedPortTier} • ${getPortTypeSpec(snap.dockedPortType).repairMultByTier[snap.dockedPortTier]}×]`
+                : ' (2×)'}
+            </span>
             <button type="button" onClick={handleRepair} className="cursor-pointer rounded bg-cyan-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-cyan-500">
               Repair
             </button>
@@ -119,7 +140,9 @@ export function Hud({
         {isCampaign && snap.activeCapturePort !== null && (
           <div className={`mt-2 rounded border px-2 py-1 font-mono text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/70 bg-amber-950/60 text-amber-200' : 'border-sky-500/70 bg-sky-950/60 text-sky-200'}`}>
             <div className="flex items-center justify-between">
-              <span className="font-semibold">{snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name}</span>
+              <span className="font-semibold">
+                {snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name} [{getPortTypeSpec(snap.activeCapturePort.portType).shortTag}]
+              </span>
               <span>{Math.round(snap.activeCapturePort.progress * 100)}%</span>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-900">
@@ -220,7 +243,7 @@ export function Hud({
         </div>
       )}
 
-      {isCampaign && (
+      {isCampaign && prog !== null && (
         <CampaignMinimap
           bounds={snap.state.arenaBounds}
           obstacles={snap.state.obstacles}
@@ -228,13 +251,17 @@ export function Hud({
           shoals={snap.state.shoals}
           ships={snap.state.ships}
           fleetBlips={snap.state.fleetBlips}
+          skirmishBlips={snap.state.skirmishBlips}
           flagship={snap.state.flagship}
-          wreckBuoy={prog?.wreckBuoy ?? null}
-          theaterAlert={prog?.theaterAlert ?? 0}
+          wreckBuoy={prog.wreckBuoy}
+          theaterAlert={prog.theaterAlert}
+          portNetwork={prog.portNetwork}
           camera={snap.camera}
           expanded={chartOpen}
           onToggleExpanded={onToggleChart}
           onFastTransitPort={handleFastTransit}
+          onSetTradeTaxShare={handleSetTradeTaxShare}
+          onSetPortUpgradePolicy={handleSetPortUpgradePolicy}
         />
       )}
     </div>

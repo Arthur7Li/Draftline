@@ -1,14 +1,24 @@
 import { ALL_BLOCKS, getBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
-import type { AdmiraltyUpgradeId, DifficultyMode } from '../schemas/campaign';
+import { DEFAULT_PORT_PRIORITY_ORDER, type AdmiraltyUpgradeId, type DifficultyMode } from '../schemas/campaign';
 import { computeBlueprintPoints, findLockedBlockIds } from './blueprintStats';
 import type {
   ReadonlyAdmiraltyUpgradeView,
   ReadonlyBankingBeamView,
   ReadonlyCampaignProgressionView,
   ReadonlyCampaignToast,
+  ReadonlyPortNetworkView,
   TheaterAlertLevel,
 } from './worldTypes';
+
+const DEFAULT_PORT_NETWORK: ReadonlyPortNetworkView = {
+  playerTaxShare: 0.5,
+  distributionMode: 'priority',
+  priorityOrder: DEFAULT_PORT_PRIORITY_ORDER,
+  alliedTreasuryC: 0,
+  playerTradeRateCPerMin: 0,
+  treasuryRateCPerMin: 0,
+};
 
 const P_CAP_RANKS: readonly number[] = [260, 420, 650, 950, 1350, 1900, 2700, 3800, 5000];
 const P_CAP_TITLES: readonly string[] = [
@@ -100,7 +110,7 @@ export class CampaignProgression {
     return gained;
   }
 
-  bankSalvageStep(dt: number, simTimeS: number, instant = false): number {
+  bankSalvageStep(dt: number, simTimeS: number, instant = false, extraPortBonus = 0): number {
     if (this.unbankedR <= 0) {
       if (this.pendingBankToastC > 0) {
         const bonusPct = Math.round(this.getPortLogisticsBonus() * 100);
@@ -113,7 +123,7 @@ export class CampaignProgression {
     const rawTransfer = instant ? this.unbankedR : Math.min(this.unbankedR, BANK_RATE_R_PER_S * dt);
     const takeR = Math.min(this.unbankedR, Math.max(1, Math.round(rawTransfer)));
     this.unbankedR = Math.max(0, this.unbankedR - takeR);
-    const earnedC = Math.max(1, Math.round(takeR * (1 + this.getPortLogisticsBonus())));
+    const earnedC = Math.max(1, Math.round(takeR * (1 + this.getPortLogisticsBonus() + extraPortBonus)));
     this.bankedC += earnedC;
     this.pendingBankToastC += earnedC;
     if (this.unbankedR === 0 && this.pendingBankToastC > 0) {
@@ -123,6 +133,10 @@ export class CampaignProgression {
       this.pendingBankToastC = 0;
     }
     return earnedC;
+  }
+
+  creditTradeRevenue(amountC: number): void {
+    if (amountC > 0) this.bankedC += Math.round(amountC);
   }
 
   awardCredits(amountC: number, label: string | null, simTimeS: number): void {
@@ -231,7 +245,11 @@ export class CampaignProgression {
     return { ok: true, reason: null };
   }
 
-  getView(activeEscorts: number, theaterAlert: TheaterAlertLevel = 0): ReadonlyCampaignProgressionView {
+  getView(
+    activeEscorts: number,
+    theaterAlert: TheaterAlertLevel = 0,
+    portNetwork: ReadonlyPortNetworkView = DEFAULT_PORT_NETWORK,
+  ): ReadonlyCampaignProgressionView {
     const upgrades: ReadonlyAdmiraltyUpgradeView[] = [
       {
         id: 'pCap', label: 'Flagship P-Cap', level: this.levels.pCap, maxLevel: P_CAP_RANKS.length,
@@ -266,6 +284,7 @@ export class CampaignProgression {
       portsControlled: this.portsControlled,
       totalPorts: this.totalPorts,
       theaterAlert,
+      portNetwork,
       unlockedBlockIds: new Set(this.unlockedBlockIds),
       reverseEngProgress: new Map(this.reverseEngProgress),
       upgrades,

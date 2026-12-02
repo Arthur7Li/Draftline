@@ -129,6 +129,9 @@ export class ProjectileManager {
     friendlyFire = false,
     debrisHost?: DebrisDamageHost,
     isObstacleCollider?: (colliderHandle: number) => boolean,
+    onCheckPortTurretHit?: (
+      faction: FactionId, x0: number, y0: number, x1: number, y1: number, damage: number,
+    ) => { readonly hx: number; readonly hy: number } | null,
   ): void {
     for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
       const burst = this.bursts[i];
@@ -196,6 +199,12 @@ export class ProjectileManager {
           const hx = proj.x_M + ux * hit.timeOfImpact;
           const hy = proj.y_M + uy * hit.timeOfImpact;
           this.resolveHit(proj, ux, uy, hx, hy, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost);
+          swapPop(this.projectiles, i);
+          continue;
+        }
+        const turretHit = onCheckPortTurretHit?.(proj.faction, proj.x_M, proj.y_M, proj.x_M + stepX, proj.y_M + stepY, proj.damage);
+        if (turretHit !== null && turretHit !== undefined) {
+          this.pushBurst(nextEntityId(), turretHit.hx, turretHit.hy, 1.3, 0.22, proj.color);
           swapPop(this.projectiles, i);
           continue;
         }

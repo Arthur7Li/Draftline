@@ -1,5 +1,7 @@
+import { getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs';
 import type { MutablePortRecord } from './arena';
 import type { CampaignProgression } from './campaignProgression';
+import { resetPortTurretsOnCapture } from './portDefenses';
 import type { Ship } from './ship';
 import type { ReadonlyActiveCaptureView, ReadonlyPortView } from './worldTypes';
 
@@ -40,9 +42,12 @@ export function stepPortCaptureAndDocking(
   }
 
   if (dockedPort !== null && flagship !== null) {
-    flagship.stepRegrowth(dt);
+    const spec = getPortTypeSpec(dockedPort.portType);
+    const extraRepair = Math.max(0.5, spec.repairMultByTier[dockedPort.tier] - 1);
+    flagship.stepRegrowth(dt * extraRepair);
     const hadR = progression.getUnbankedR() > 0;
-    progression.bankSalvageStep(dt, simTimeS, false);
+    const extraTrade = spec.localTradeBonusByTier[dockedPort.tier] + dockedPort.convoyBonusStacks * PORT_CONVOY_BONUS_PER_STACK;
+    progression.bankSalvageStep(dt, simTimeS, false, extraTrade);
     if (hadR) {
       const fPos = flagship.body.translation();
       progression.bankingBeam = { fromX_M: fPos.x, fromY_M: fPos.y, toX_M: dockedPort.x_M, toY_M: dockedPort.y_M };
@@ -61,17 +66,20 @@ export function stepPortCaptureAndDocking(
     if (port === undefined) continue;
 
     let alliesInside = 0;
+    let flagshipInside = false;
     let enemiesDefending = 0;
     let hasEnemyTaskForceFlagship = false;
     const capR = port.radius_M + 10;
     const defR = port.radius_M + 85;
     for (let s = 0; s < ships.length; s += 1) {
       const ship = ships[s];
-      if (ship === undefined) continue;
+      if (ship === undefined || ship.aiMem.isCivilian) continue;
       const pos = ship.body.translation();
       const d = Math.hypot(pos.x - port.x_M, pos.y - port.y_M);
-      if (ship.faction === 'player' && d <= capR) alliesInside += 1;
-      else if (ship.faction === 'enemy') {
+      if (ship.faction === 'player' && d <= capR) {
+        alliesInside += 1;
+        if (flagship !== null && ship.id === flagship.id) flagshipInside = true;
+      } else if (ship.faction === 'enemy') {
         if (d <= defR) enemiesDefending += 1;
         if (d <= capR + 8 && ship.aiMem.isTaskForceFlagship) hasEnemyTaskForceFlagship = true;
       }
@@ -85,6 +93,12 @@ export function stepPortCaptureAndDocking(
           if (port.captureProgress <= 0) {
             port.faction = 'enemy';
             port.captureState = 'secure';
+            port.buildProgress = 0;
+            port.buildBlueprintId = null;
+            port.buildingName = null;
+            port.upgradeInvestedC = 0;
+            port.convoyBonusStacks = 0;
+            resetPortTurretsOnCapture(port);
             bumpPortRevision();
             progression.pushToast(`OUTPOST LOST: ${port.name} reclaimed by Enemy Flagship!`, 'warn', simTimeS);
             onPortReclaimed?.(port);
@@ -110,7 +124,7 @@ export function stepPortCaptureAndDocking(
         const prevState = port.captureState;
         port.captureState = 'capturing';
         const dur = PORT_CAPTURE_DURATION_S[port.tier];
-        const mult = 1 + Math.min(2, alliesInside - 1) * 0.35;
+        const mult = (flagshipInside ? 1 : 0.5) * (1 + Math.min(2, alliesInside - 1) * 0.35);
         port.captureProgress = Math.min(1, port.captureProgress + (dt * mult) / dur);
         if (prevState !== 'capturing') bumpPortRevision();
 
@@ -118,20 +132,28 @@ export function stepPortCaptureAndDocking(
           port.faction = 'player';
           port.captureProgress = 1;
           port.captureState = 'secure';
+          port.buildProgress = 0;
+          port.buildBlueprintId = null;
+          port.buildingName = null;
+          port.upgradeInvestedC = 0;
+          port.convoyBonusStacks = 0;
+          resetPortTurretsOnCapture(port);
           portsControlled += 1;
           bumpPortRevision();
-          flagship?.repairAll();
+          if (flagshipInside) flagship?.repairAll();
           progression.setPortCounts(portsControlled, ports.length);
-          progression.awardCredits(PORT_CAPTURE_BOUNTY_C[port.tier], `CAPTURED ${port.name}`, simTimeS);
+          const bounty = Math.round(PORT_CAPTURE_BOUNTY_C[port.tier] * (flagshipInside ? 1 : 0.5));
+          const label = flagshipInside ? `CAPTURED ${port.name}` : `ALLIED FLEET CAPTURED ${port.name}`;
+          progression.awardCredits(bounty, label, simTimeS);
           onPortCaptured(port);
-          dockedPort = port;
+          if (flagshipInside) dockedPort = port;
           continue;
         }
       }
       const fPos = flagship?.body.translation();
       if (flagship === null || (fPos !== undefined && Math.hypot(fPos.x - port.x_M, fPos.y - port.y_M) <= capR + 24)) {
         activeCapturePort = {
-          portId: port.id, name: port.name, tier: port.tier,
+          portId: port.id, name: port.name, portType: port.portType, tier: port.tier,
           progress: port.captureProgress, state: port.captureState,
         };
       }

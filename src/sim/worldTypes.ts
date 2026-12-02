@@ -4,9 +4,12 @@ import type {
   DifficultyMode,
   GameMode,
   PortCaptureState,
+  PortDistributionMode,
   PortFactionId,
+  PortType,
   SalvageOrbKind,
 } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import type { DebrisChunk, ReadonlyDebrisView } from './debris';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 import type { FactionId, ReadonlyShipView } from './shipTypes';
@@ -21,6 +24,18 @@ export interface WorldOptions {
   readonly campaign?: CampaignConfig;
 }
 
+export interface ReadonlyPortTurretView {
+  readonly slotIndex: number;
+  readonly localX_M: number;
+  readonly localY_M: number;
+  readonly blockId: string;
+  readonly aimRad: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly alive: boolean;
+  readonly pointDefense: boolean;
+}
+
 export interface ReadonlyPortView {
   readonly id: string;
   readonly name: string;
@@ -28,10 +43,18 @@ export interface ReadonlyPortView {
   readonly y_M: number;
   readonly radius_M: number;
   readonly faction: PortFactionId;
+  readonly portType: PortType;
+  readonly arsenalFaction: ArsenalFactionId;
   readonly tier: 1 | 2 | 3;
   readonly isHomePort: boolean;
   readonly captureProgress: number;
   readonly captureState: PortCaptureState;
+  readonly turrets: readonly ReadonlyPortTurretView[];
+  readonly buildProgress: number;
+  readonly buildingName: string | null;
+  readonly upgradeInvestedC: number;
+  readonly upgradeCostC: number | null;
+  readonly convoyBonusStacks: number;
 }
 
 export interface ReadonlyShoalView {
@@ -54,8 +77,33 @@ export interface ReadonlySalvageOrbView {
   readonly attractedToShipId: number | null;
 }
 
-export type FleetMissionType = 'patrol' | 'scramble' | 'counter_attack';
+export type FleetMissionType =
+  | 'patrol'
+  | 'scramble'
+  | 'counter_attack'
+  | 'harvester'
+  | 'convoy'
+  | 'reinforce'
+  | 'assault';
 export type TheaterAlertLevel = 0 | 1 | 2 | 3;
+
+export interface ReadonlySkirmishBlipView {
+  readonly id: number;
+  readonly x_M: number;
+  readonly y_M: number;
+  readonly ageS: number;
+  readonly durationS: number;
+  readonly winnerFaction: 'player' | 'enemy' | null;
+}
+
+export interface ReadonlyPortNetworkView {
+  readonly playerTaxShare: number;
+  readonly distributionMode: PortDistributionMode;
+  readonly priorityOrder: readonly PortType[];
+  readonly alliedTreasuryC: number;
+  readonly playerTradeRateCPerMin: number;
+  readonly treasuryRateCPerMin: number;
+}
 
 export interface ReadonlyFleetBlipView {
   readonly id: string;
@@ -117,6 +165,7 @@ export interface ReadonlyBankingBeamView {
 export interface ReadonlyActiveCaptureView {
   readonly portId: string;
   readonly name: string;
+  readonly portType: PortType;
   readonly tier: 1 | 2 | 3;
   readonly progress: number;
   readonly state: PortCaptureState;
@@ -137,6 +186,7 @@ export interface ReadonlyCampaignProgressionView {
   readonly portsControlled: number;
   readonly totalPorts: number;
   readonly theaterAlert: TheaterAlertLevel;
+  readonly portNetwork: ReadonlyPortNetworkView;
   readonly unlockedBlockIds: ReadonlySet<string>;
   readonly reverseEngProgress: ReadonlyMap<string, number>;
   readonly upgrades: readonly ReadonlyAdmiraltyUpgradeView[];
@@ -169,6 +219,7 @@ export interface ReadonlyWorldState {
   readonly shoals: readonly ReadonlyShoalView[];
   readonly salvageOrbs: readonly ReadonlySalvageOrbView[];
   readonly fleetBlips: readonly ReadonlyFleetBlipView[];
+  readonly skirmishBlips: readonly ReadonlySkirmishBlipView[];
   readonly projectiles: readonly ReadonlyProjectileView[];
   readonly impactBursts: readonly ReadonlyImpactBurstView[];
 }
@@ -197,6 +248,7 @@ export interface MutableWorldState {
   shoals: ReadonlyShoalView[];
   salvageOrbs: ReadonlySalvageOrbView[];
   fleetBlips: ReadonlyFleetBlipView[];
+  skirmishBlips: ReadonlySkirmishBlipView[];
   projectiles: ReadonlyProjectileView[];
   impactBursts: ReadonlyImpactBurstView[];
 }

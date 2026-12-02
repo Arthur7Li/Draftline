@@ -1,5 +1,5 @@
 import type { ShipBlueprint } from '../schemas/blueprint';
-import type { AdmiraltyUpgradeId } from '../schemas/campaign';
+import type { AdmiraltyUpgradeId, PortDistributionMode, PortType } from '../schemas/campaign';
 import type { FactionId } from './shipTypes';
 
 export type SimCommand =
@@ -27,4 +27,6 @@ export type SimCommand =
   | { readonly type: 'buy_admiralty_upgrade'; readonly upgradeId: AdmiraltyUpgradeId }
   | { readonly type: 'commission_escort'; readonly blueprint: ShipBlueprint }
   | { readonly type: 'fast_transit_port'; readonly portId: string }
-  | { readonly type: 'bank_salvage_now' };
+  | { readonly type: 'bank_salvage_now' }
+  | { readonly type: 'set_trade_tax_share'; readonly share: number }
+  | { readonly type: 'set_port_upgrade_policy'; readonly distributionMode: PortDistributionMode; readonly priorityOrder?: readonly PortType[] };

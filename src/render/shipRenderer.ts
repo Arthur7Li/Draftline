@@ -106,7 +106,8 @@ export class ShipRenderer {
   }
 
   private syncPorts(portRevision: number, ports: readonly ReadonlyPortView[], simTimeS: number): void {
-    if (this.drawnPortRevision === portRevision && !ports.some((p) => p.captureState !== 'secure')) return;
+    const needsAnim = ports.some((p) => p.captureState !== 'secure' || p.turrets.length > 0 || p.buildProgress > 0 || p.convoyBonusStacks > 0);
+    if (this.drawnPortRevision === portRevision && !needsAnim) return;
     this.drawnPortRevision = portRevision;
     drawDynamicPorts(this.portGraphics, ports, simTimeS);
   }

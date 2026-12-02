@@ -1,6 +1,6 @@
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
 import type { ShipRenderer } from '../render/shipRenderer';
-import type { DifficultyMode, GameMode } from '../schemas/campaign';
+import type { DifficultyMode, GameMode, PortType } from '../schemas/campaign';
 import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
 import type {
   ReadonlyActiveCaptureView,
@@ -40,6 +40,8 @@ export interface HudSnapshot {
   readonly enemyCount: number;
   readonly hasSpareAlly: boolean;
   readonly dockedPortName: string | null;
+  readonly dockedPortType: PortType | null;
+  readonly dockedPortTier: (1 | 2 | 3) | null;
   readonly activeCapturePort: ReadonlyActiveCaptureView | null;
   readonly progression: ReadonlyCampaignProgressionView | null;
   readonly projectileCount: number;
@@ -79,11 +81,15 @@ export function captureHudSnapshot(
       enemyCount += 1;
     }
   }
+  const dockedPort = w.dockedPortName !== null ? w.ports.find((p) => p.name === w.dockedPortName) : undefined;
   return {
     state: w, camera: c, mode: w.mode, difficulty: w.difficulty, friendlyFire: w.friendlyFire,
     tick: w.tick, simTimeS: w.simTimeS, paused: w.paused,
     debrisCount: w.debris.length, allyCount, enemyCount, hasSpareAlly,
-    dockedPortName: w.dockedPortName, activeCapturePort: w.activeCapturePort,
+    dockedPortName: w.dockedPortName,
+    dockedPortType: dockedPort?.portType ?? null,
+    dockedPortTier: dockedPort?.tier ?? null,
+    activeCapturePort: w.activeCapturePort,
     progression: w.progression, projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter, followEnabled: c.followEnabled,
     debugEnabled: shipRenderer.isDebugEnabled(), ship: summarizeShip(w.flagship),

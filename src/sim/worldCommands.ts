@@ -135,5 +135,13 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       }
       break;
     }
+    case 'set_trade_tax_share': {
+      host.getCampaignDirector()?.logistics.setPlayerTaxShare(cmd.share);
+      break;
+    }
+    case 'set_port_upgrade_policy': {
+      host.getCampaignDirector()?.logistics.setUpgradePolicy(cmd.distributionMode, cmd.priorityOrder);
+      break;
+    }
   }
 }

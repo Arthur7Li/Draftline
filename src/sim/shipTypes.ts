@@ -15,6 +15,7 @@ export interface ShipAiMemory {
   evading: boolean;
   isEscort: boolean;
   isTaskForceFlagship: boolean;
+  isCivilian: boolean;
   navStuckTimerS: number;
   unstuckTimerS: number;
   ffHoldFire: boolean;
@@ -28,6 +29,7 @@ export function createShipAiMemory(): ShipAiMemory {
     evading: false,
     isEscort: false,
     isTaskForceFlagship: false,
+    isCivilian: false,
     navStuckTimerS: 0,
     unstuckTimerS: 0,
     ffHoldFire: false,

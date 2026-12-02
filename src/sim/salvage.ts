@@ -24,6 +24,8 @@ interface InternalShoal {
   readonly y_M: number;
   readonly tier: 1 | 2 | 3;
   readonly richness: number;
+  reserveR: number;
+  readonly maxReserveR: number;
   activeOrbs: number;
   respawnTimerS: number;
 }
@@ -55,11 +57,27 @@ export class SalvageManager {
     for (let i = 0; i < plans.length; i += 1) {
       const p = plans[i];
       if (p === undefined) continue;
+      const maxReserveR = Math.round(45 * p.richness);
       this.shoals.push({
         id: p.id, x_M: p.x_M, y_M: p.y_M, tier: p.tier, richness: p.richness,
-        activeOrbs: 0, respawnTimerS: 0,
+        reserveR: maxReserveR, maxReserveR, activeOrbs: 0, respawnTimerS: 0,
       });
     }
+  }
+
+  getShoals(): readonly InternalShoal[] { return this.shoals; }
+
+  harvestShoalOffscreen(shoalId: string, maxR: number): number {
+    if (maxR <= 0) return 0;
+    for (let i = 0; i < this.shoals.length; i += 1) {
+      const shoal = this.shoals[i];
+      if (shoal !== undefined && shoal.id === shoalId) {
+        const take = Math.min(shoal.reserveR, maxR);
+        shoal.reserveR = Math.max(0, shoal.reserveR - take);
+        return take;
+      }
+    }
+    return 0;
   }
 
   private pushOrb(
@@ -116,21 +134,29 @@ export class SalvageManager {
     focusY_M: number,
     ships: readonly Ship[],
     progression: CampaignProgression,
+    harvesterCheck?: (ship: Ship) => boolean,
+    onHarvesterPickup?: (shipId: number, valueR: number) => boolean,
   ): void {
-    // 1. Stream & replenish local Resource Shoals around active play bubble
+    // 1. Regenerate real shoal reserves & stream floating orbs around active play bubble
     for (let i = 0; i < this.shoals.length; i += 1) {
       const shoal = this.shoals[i];
-      if (shoal === undefined || shoal.activeOrbs >= SHOAL_MAX_ORBS) continue;
+      if (shoal === undefined) continue;
+      shoal.reserveR = Math.min(shoal.maxReserveR, shoal.reserveR + 1.8 * shoal.richness * dt);
+      if (shoal.activeOrbs >= SHOAL_MAX_ORBS) continue;
       if (Math.hypot(shoal.x_M - focusX_M, shoal.y_M - focusY_M) > SHOAL_STREAM_RADIUS_M) continue;
+      const orbVal = Math.round(9 * shoal.richness);
+      if (shoal.reserveR < orbVal) continue;
 
       if (shoal.activeOrbs === 0 && shoal.respawnTimerS <= 0) {
         for (let k = 0; k < 2; k += 1) {
+          if (shoal.reserveR < orbVal) break;
           const a = prng.nextRange(0, Math.PI * 2);
           const dist = prng.nextRange(4, 14);
+          shoal.reserveR -= orbVal;
           this.pushOrb(
             shoal.x_M + Math.cos(a) * dist, shoal.y_M + Math.sin(a) * dist,
             Math.cos(a) * 1.5, Math.sin(a) * 1.5,
-            Math.round(9 * shoal.richness), 'shoal', ORB_LIFETIME_S * 1.6, i,
+            orbVal, 'shoal', ORB_LIFETIME_S * 1.6, i,
           );
         }
         shoal.respawnTimerS = SHOAL_RESPAWN_S;
@@ -140,9 +166,10 @@ export class SalvageManager {
           shoal.respawnTimerS = SHOAL_RESPAWN_S;
           const a = prng.nextRange(0, Math.PI * 2);
           const dist = prng.nextRange(4, 15);
+          shoal.reserveR -= orbVal;
           this.pushOrb(
             shoal.x_M + Math.cos(a) * dist, shoal.y_M + Math.sin(a) * dist,
-            0, 0, Math.round(9 * shoal.richness), 'shoal', ORB_LIFETIME_S * 1.6, i,
+            0, 0, orbVal, 'shoal', ORB_LIFETIME_S * 1.6, i,
           );
         }
       }
@@ -160,7 +187,9 @@ export class SalvageManager {
         orb.ageS += dt;
         if (orb.ageS >= orb.maxAgeS) {
           if (orb.shoalIdx >= 0 && this.shoals[orb.shoalIdx] !== undefined) {
-            this.shoals[orb.shoalIdx]!.activeOrbs = Math.max(0, this.shoals[orb.shoalIdx]!.activeOrbs - 1);
+            const sh = this.shoals[orb.shoalIdx]!;
+            sh.activeOrbs = Math.max(0, sh.activeOrbs - 1);
+            sh.reserveR = Math.min(sh.maxReserveR, sh.reserveR + orb.valueR * 0.5);
           }
           swapPop(this.orbs, i);
           continue;
@@ -172,20 +201,21 @@ export class SalvageManager {
       orb.attractedToShipId = null;
 
       let nearestShip: Ship | null = null;
+      let nearestIsHarvester = false;
       let nearestDist = Infinity;
       const effMagnet = orb.kind === 'wreck' ? Math.max(magnetR, 44) : magnetR;
-      const canAttract = orb.kind === 'wreck' || holdOpen;
+      const canPlayerAttract = orb.kind === 'wreck' || holdOpen;
 
-      if (canAttract) {
-        for (let s = 0; s < ships.length; s += 1) {
-          const ship = ships[s];
-          if (ship === undefined || ship.faction !== 'player') continue;
-          const pos = ship.body.translation();
-          const d = Math.hypot(pos.x - orb.x_M, pos.y - orb.y_M);
-          if (d <= effMagnet && d < nearestDist) {
-            nearestDist = d;
-            nearestShip = ship;
-          }
+      for (let s = 0; s < ships.length; s += 1) {
+        const ship = ships[s];
+        if (ship === undefined) continue;
+        const isHarv = orb.kind === 'shoal' && harvesterCheck?.(ship) === true;
+        if (!isHarv && (!canPlayerAttract || ship.faction !== 'player')) continue;
+        const capR = isHarv ? Math.max(effMagnet, 34) : effMagnet;
+        const pos = ship.body.translation();
+        const d = Math.hypot(pos.x - orb.x_M, pos.y - orb.y_M);
+        if (d <= capR && d < nearestDist) {
+          nearestDist = d; nearestShip = ship; nearestIsHarvester = isHarv;
         }
       }
 
@@ -195,7 +225,9 @@ export class SalvageManager {
         const dy = pos.y - orb.y_M;
         const dist = Math.max(nearestDist, 1e-4);
         if (dist <= ORB_PICKUP_RADIUS_M) {
-          if (orb.kind === 'wreck') {
+          if (nearestIsHarvester) {
+            if (onHarvesterPickup?.(nearestShip.id, orb.valueR) !== true) continue;
+          } else if (orb.kind === 'wreck') {
             progression.addSalvageR(orb.valueR, false);
             progression.wreckBuoy = null;
           } else {
