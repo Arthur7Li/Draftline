@@ -42,7 +42,7 @@ const STREAM_INTERVAL_S = 0.25;
 export class CampaignDirector {
   private readonly plan: CampaignWorldPlan;
   private readonly fleets: FleetRecord[];
-  readonly progression = new CampaignProgression();
+  readonly progression: CampaignProgression;
   readonly salvage = new SalvageManager();
   readonly strategy = new CampaignStrategy();
   readonly logistics = new PortLogistics();
@@ -61,10 +61,9 @@ export class CampaignDirector {
 
   constructor(plan: CampaignWorldPlan, host: CampaignWorldHost) {
     this.plan = plan;
-    this.focusX_M = plan.spawnX_M;
-    this.focusY_M = plan.spawnY_M;
-    this.lastDeathX_M = plan.spawnX_M;
-    this.lastDeathY_M = plan.spawnY_M;
+    this.progression = new CampaignProgression(plan.config.playerFaction);
+    this.focusX_M = plan.spawnX_M; this.focusY_M = plan.spawnY_M;
+    this.lastDeathX_M = plan.spawnX_M; this.lastDeathY_M = plan.spawnY_M;
     this.playerBlueprint = lookupBlueprintById(plan.config.starterShipId);
 
     host.setArenaBounds(plan.halfWidth_M, plan.halfHeight_M);
@@ -72,13 +71,11 @@ export class CampaignDirector {
     for (const isl of plan.islands) host.spawnObstacle(isl.x_M, isl.y_M, isl.radius_M);
     this.salvage.initShoals(plan.shoals);
 
-    const flagship = host.spawnShip(
-      this.playerBlueprint, plan.spawnX_M, plan.spawnY_M, plan.spawnRotRad, 'player', false, 1,
-    );
+    const flagship = host.spawnShip(this.playerBlueprint, plan.spawnX_M, plan.spawnY_M, plan.spawnRotRad, 'player', false, 1);
     host.setFlagshipId(flagship.id);
 
     this.fleets = plan.fleets.map((f) => ({
-      id: f.id, name: f.name, faction: f.faction, isElite: f.isElite, tier: f.tier,
+      id: f.id, name: f.name, faction: f.faction, arsenalFaction: f.arsenalFaction, isElite: f.isElite, tier: f.tier,
       waypoints: f.patrolWaypoints, blueprints: f.blueprintIds.map(lookupBlueprintById),
       activeShipIds: [], x_M: f.x_M, y_M: f.y_M, headingRad: f.headingRad,
       wpIndex: Math.min(1, Math.max(0, f.patrolWaypoints.length - 1)),
@@ -86,8 +83,7 @@ export class CampaignDirector {
     }));
     this.progression.setPortCounts(plan.ports.filter((p) => p.faction === 'player').length, plan.ports.length);
     this.activeMutablePorts = host.getMutablePorts();
-    this.reconcile(host);
-    this.updateDockedPort(host);
+    this.reconcile(host); this.updateDockedPort(host);
   }
 
   readonly checkPortTurretHit = (
@@ -269,7 +265,7 @@ export class CampaignDirector {
     const portRes = stepPortCaptureAndDocking(
       mutablePorts, liveShips, flagship, this.progression, dt, simTimeS, () => host.bumpPortRevision(),
       (captured) => {
-        this.fleets.push(createAlliedGarrisonFleet(captured));
+        this.fleets.push(createAlliedGarrisonFleet(captured, this.plan.config.playerFaction));
         this.strategy.onPortCaptured(captured, this.fleets, host.getPorts(), host.getPrng(), this.progression, simTimeS);
       },
       (reclaimed) => this.strategy.onPortReclaimed(reclaimed.id, this.fleets),

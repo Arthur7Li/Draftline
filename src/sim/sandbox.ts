@@ -1,9 +1,12 @@
+import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import {
+  BUILTIN_BLUEPRINTS,
   CORVETTE_MK1_BLUEPRINT,
   FRIGATE_ARTILLERY_BLUEPRINT,
   GUNBOAT_STRIKER_BLUEPRINT,
 } from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
+import type { ArsenalFactionId } from '../schemas/faction';
 import { ARENA_HALF_HEIGHT_M, ARENA_HALF_WIDTH_M } from './constants';
 import type { SeededPrng } from './prng';
 import type { FactionId } from './shipTypes';
@@ -42,24 +45,40 @@ export function respawnSandboxTargets(host: SandboxHost): void {
   spawnEnemySkirmishFlank(host);
 }
 
+function pickWaveBlueprint(faction: ArsenalFactionId | 'mixed', index: number, prng: SeededPrng): ShipBlueprint {
+  const packs = getAvailableFactions();
+  const pack = faction === 'mixed'
+    ? (packs[(index + prng.nextInt(0, Math.max(0, packs.length - 1))) % packs.length] ?? packs[0])
+    : getFactionPack(faction);
+  if (pack === undefined || pack.arenaWaveIds.length === 0) {
+    return WAVE_BLUEPRINTS[index % WAVE_BLUEPRINTS.length] ?? GUNBOAT_STRIKER_BLUEPRINT;
+  }
+  const pool = pack.arenaWaveIds;
+  const chosenId = pool[Math.min(pool.length - 1, Math.floor((index % pool.length) * 0.7 + prng.next() * pool.length * 0.45))];
+  return BUILTIN_BLUEPRINTS.find((b) => b.id === chosenId) ?? GUNBOAT_STRIKER_BLUEPRINT;
+}
+
 export function spawnSkirmishWave(
   host: SandboxHost,
   prng: SeededPrng,
   perSideCount = 4,
+  enemyFaction: ArsenalFactionId | 'mixed' = 'mixed',
+  allyFaction: ArsenalFactionId | 'mixed' = 'mixed',
 ): void {
   const count = Math.max(1, Math.min(24, Math.floor(perSideCount)));
   for (let i = 0; i < count; i += 1) {
-    const bp = WAVE_BLUEPRINTS[i % WAVE_BLUEPRINTS.length] ?? GUNBOAT_STRIKER_BLUEPRINT;
     const orbitSign: 1 | -1 = i % 2 === 0 ? 1 : -1;
 
+    const allyBp = pickWaveBlueprint(allyFaction, i, prng);
     const allyX = prng.nextRange(-125, -80);
     const allyY = prng.nextRange(-75, 75);
-    host.spawnShip(bp, allyX, allyY, prng.nextRange(-0.25, 0.25), 'player', true, orbitSign);
+    host.spawnShip(allyBp, allyX, allyY, prng.nextRange(-0.25, 0.25), 'player', true, orbitSign);
 
+    const enemyBp = pickWaveBlueprint(enemyFaction, i, prng);
     const enemyX = prng.nextRange(80, 125);
     const enemyY = prng.nextRange(-75, 75);
     host.spawnShip(
-      bp,
+      enemyBp,
       enemyX,
       enemyY,
       Math.PI + prng.nextRange(-0.25, 0.25),

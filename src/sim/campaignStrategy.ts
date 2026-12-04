@@ -1,3 +1,5 @@
+import { getFactionPortDoctrine } from '../data/portSpecs';
+import type { ArsenalFactionId } from '../schemas/faction';
 import type { MutablePortRecord } from './arena';
 import { lookupBlueprintById, type FleetRecord } from './campaignBubble';
 import type { CampaignProgression } from './campaignProgression';
@@ -9,14 +11,12 @@ const SCRAMBLE_RADIUS_M = 650;
 const ELITE_HUNT_RADIUS_M = 750;
 const COUNTER_ATTACK_INTERVAL_S = 165;
 
-function selectCounterAttackBlueprints(tier: 1 | 2 | 3, alert: TheaterAlertLevel, prng: SeededPrng) {
+function selectCounterAttackBlueprints(
+  arsenalFaction: ArsenalFactionId, tier: 1 | 2 | 3, alert: TheaterAlertLevel, prng: SeededPrng,
+) {
   const effectiveTier = Math.max(tier, alert) as 1 | 2 | 3;
-  const ids =
-    effectiveTier >= 3
-      ? [prng.next() < 0.5 ? 'nato:aegis_destroyer' : 'nato:zumwalt_rail', 'nato:visby_stealth', 'core:corvette_mk1']
-      : effectiveTier === 2
-        ? ['core:frigate_artillery', 'nato:visby_stealth']
-        : ['core:corvette_mk1', 'core:gunboat_striker'];
+  const rosters = getFactionPortDoctrine(arsenalFaction).counterAttackRosters[effectiveTier];
+  const ids = rosters[Math.floor(prng.next() * rosters.length)] ?? rosters[0] ?? ['core:corvette_mk1'];
   return ids.map(lookupBlueprintById);
 }
 
@@ -115,13 +115,14 @@ export class CampaignStrategy {
     }
     if (origin === null) return false;
 
-    const bps = selectCounterAttackBlueprints(origin.tier, this.getTheaterAlert(), prng);
+    const bps = selectCounterAttackBlueprints(origin.arsenalFaction, origin.tier, this.getTheaterAlert(), prng);
     const id = `counter_attack_${this.nextTaskForceSeq}`;
     this.nextTaskForceSeq += 1;
     fleets.push({
       id,
       name: `${origin.name} Strike Force`,
       faction: 'enemy',
+      arsenalFaction: origin.arsenalFaction,
       isElite: false,
       tier: origin.tier,
       waypoints: [{ x_M: target.x_M, y_M: target.y_M }],

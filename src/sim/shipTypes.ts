@@ -140,6 +140,8 @@ export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
   collider: RAPIER.Collider | null;
   turretAngleRad: number;
   weaponCooldownS: number;
+  burstRemaining: number;
+  burstTimerS: number;
   justRegrewS: number;
 }
 

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { FACTION_METAS, getBlockDef } from '../data/blocks';
 import { getDefaultWeaponGroup, getWeaponGroupMeta } from '../data/weaponGroups';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
@@ -17,26 +16,33 @@ export function DrydockBlockInspector({
   progression,
   onUnlockBlock,
 }: DrydockBlockInspectorProps) {
-  const [previewFactionId, setPreviewFactionId] = useState(editor.activeFaction);
   const inspectedId = inspectedBlockId ?? editor.hoveredPaletteBlockId ?? editor.activeBlockId;
   const def = getBlockDef(inspectedId);
   const isLocked = progression !== null && !progression.unlockedBlockIds.has(def.id);
   const intelPct = progression?.reverseEngProgress.get(def.id) ?? 0;
+  const isRivalTech = progression !== null && def.faction !== progression.playerFaction;
+  const intelGateBlocked = isRivalTech && intelPct < 25;
   const effectiveUnlockC = Math.max(0, Math.ceil(def.unlockCost * (1 - intelPct / 100)));
-  const canAffordUnlock = progression !== null && progression.bankedC >= effectiveUnlockC;
-  const previewFaction = FACTION_METAS.find((f) => f.id === previewFactionId) ?? FACTION_METAS[0];
+  const canAffordUnlock = progression !== null && !intelGateBlocked && progression.bankedC >= effectiveUnlockC;
+  const activeMeta = FACTION_METAS.find((f) => f.id === editor.activeFaction) ?? FACTION_METAS[0];
   const w = def.weapon;
 
   const tags: string[] = [];
   if (def.shape === 'wedge') tags.push('AUTO-FAIR WEDGE');
   if (def.emblem === 'azimuth_pod') tags.push('LATERAL PIVOT');
+  if (def.splashResist > 0) tags.push(`SPLASH -${Math.round(def.splashResist * 100)}%`);
+  if (def.dragMult < 0.95) tags.push(`LOW DRAG ${Math.round((1 - def.dragMult) * 100)}%`);
+  if (def.regrowBonus > 0) tags.push(`REGROW +${Math.round(def.regrowBonus * 100)}%`);
   if (w !== undefined) {
-    if (w.pointDefense) tags.push('CIWS INTERCEPT');
+    if (w.pointDefense) tags.push(w.antiMissileOnly ? 'SAM ANTI-MSL PD' : 'PD INTERCEPT');
     if (w.omniFire) tags.push('360° VLS');
     if (w.fliesOverLand) tags.push('OVER-ISLAND');
     if (w.projectileStyle === 'torpedo') tags.push('SUBMERGED RUN');
+    if (w.projectileStyle === 'hypersonic') tags.push('HYPERSONIC');
     if (w.homingTurnRateRadS > 0) tags.push('HOMING');
-    if (w.projectileStyle === 'rail_slug') tags.push('RAILGUN');
+    if (w.pierceCount > 0) tags.push(`PIERCE x${w.pierceCount}`);
+    if (w.burstCount > 1) tags.push(`BURST x${w.burstCount}`);
+    if (w.sprintSpeedMult > 1) tags.push(`SPRINT x${w.sprintSpeedMult.toFixed(1)}`);
     if (w.salvoCount > 1) tags.push(`SALVO x${w.salvoCount}`);
   }
 
@@ -48,32 +54,33 @@ export function DrydockBlockInspector({
         </div>
         <div className="grid grid-cols-3 gap-1">
           {FACTION_METAS.map((f) => {
-            const active = previewFactionId === f.id;
+            const active = editor.activeFaction === f.id;
+            const hex = `#${f.accentColor.toString(16).padStart(6, '0')}`;
             return (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setPreviewFactionId(f.id)}
+                disabled={!f.available}
+                onClick={() => editor.setActiveFaction(f.id)}
                 className={`cursor-pointer rounded border px-1.5 py-1 text-center text-[10px] font-semibold transition ${
-                  f.available
-                    ? active
-                      ? 'border-sky-400 bg-sky-900/50 text-sky-200'
-                      : 'border-slate-700 bg-slate-900 text-sky-300'
-                    : active
-                      ? 'border-amber-500/70 bg-slate-900 text-amber-300'
-                      : 'border-slate-800 bg-slate-900/60 text-slate-500 hover:text-slate-300'
+                  active
+                    ? 'border-sky-400 bg-slate-900 text-white shadow'
+                    : 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:border-slate-500'
                 }`}
+                style={active ? { borderColor: hex } : undefined}
               >
                 <div>{f.code}</div>
-                <div className="text-[9px] font-normal">{f.available ? 'ACTIVE' : 'M4d'}</div>
+                <div className="text-[9px] font-normal text-slate-400">
+                  {progression?.playerFaction === f.id ? 'YOURS' : f.available ? 'ARSENAL' : 'LOCKED'}
+                </div>
               </button>
             );
           })}
         </div>
-        {previewFaction !== undefined && (
+        {activeMeta !== undefined && (
           <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
-            <span className="font-semibold text-slate-200">{previewFaction.name}:</span>{' '}
-            {previewFaction.doctrineSummary}
+            <span className="font-semibold text-slate-200">{activeMeta.name}:</span>{' '}
+            {activeMeta.doctrineSummary}
           </p>
         )}
       </div>
@@ -156,7 +163,7 @@ export function DrydockBlockInspector({
               onClick={() => onUnlockBlock?.(def.id)}
               className="mt-2 w-full cursor-pointer rounded bg-amber-600 py-1 font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              Unlock via R&D ({effectiveUnlockC} C)
+              {intelGateBlocked ? 'Need >= 25% Rival Combat Intel' : `Unlock via R&D (${effectiveUnlockC} C)`}
             </button>
           </div>
         )}

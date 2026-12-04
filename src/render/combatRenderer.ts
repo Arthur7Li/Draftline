@@ -61,13 +61,44 @@ export class CombatRenderer {
       const ux = p.vx_MS / speed;
       const uy = p.vy_MS / speed;
 
-      if (p.style === 'missile') {
-        g.moveTo(p.x_M - ux * 2.1, p.y_M - uy * 2.1);
-        g.lineTo(p.x_M - ux * 0.7, p.y_M - uy * 0.7);
-        g.stroke({ width: 0.26, color: p.color, alpha: 0.85 });
+      if (p.style === 'missile' || p.style === 'rocket') {
+        const tailLen = p.sprinting ? 3.2 : p.style === 'rocket' ? 1.55 : 2.1;
+        g.moveTo(p.x_M - ux * tailLen, p.y_M - uy * tailLen);
+        g.lineTo(p.x_M - ux * 0.6, p.y_M - uy * 0.6);
+        g.stroke({ width: p.sprinting ? 0.34 : 0.26, color: p.color, alpha: 0.9 });
         g.moveTo(p.x_M - ux * 0.85, p.y_M - uy * 0.85);
         g.lineTo(p.x_M, p.y_M);
         g.stroke({ width: 0.22, color: 0xf8fafc, alpha: 0.98 });
+        continue;
+      }
+
+      if (p.style === 'sam_interceptor') {
+        g.moveTo(p.x_M - ux * 1.9, p.y_M - uy * 1.9);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.2, color: 0x34d399, alpha: 0.9 });
+        g.circle(p.x_M, p.y_M, 0.22);
+        g.fill({ color: 0xfef08a, alpha: 0.95 });
+        continue;
+      }
+
+      if (p.style === 'hypersonic') {
+        g.moveTo(p.x_M - ux * 4.4, p.y_M - uy * 4.4);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.32, color: p.color, alpha: 0.92 });
+        g.moveTo(p.x_M - ux * 1.5 - uy * 0.7, p.y_M - uy * 1.5 + ux * 0.7);
+        g.lineTo(p.x_M, p.y_M);
+        g.lineTo(p.x_M - ux * 1.5 + uy * 0.7, p.y_M - uy * 1.5 - ux * 0.7);
+        g.stroke({ width: 0.16, color: 0xf8fafc, alpha: 0.95 });
+        continue;
+      }
+
+      if (p.style === 'laser_bolt') {
+        g.moveTo(p.x_M - ux * 4.2, p.y_M - uy * 4.2);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.26, color: p.color, alpha: 0.88 });
+        g.moveTo(p.x_M - ux * 3.0, p.y_M - uy * 3.0);
+        g.lineTo(p.x_M, p.y_M);
+        g.stroke({ width: 0.11, color: 0xffffff, alpha: 0.98 });
         continue;
       }
 

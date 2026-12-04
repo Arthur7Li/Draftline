@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getAvailableFactions } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { CombatRenderer } from '../render/combatRenderer';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { Viewport } from '../render/viewport';
 import type { PortDistributionMode, PortType } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import type { World } from '../sim/world';
 import { CampaignMinimap } from './CampaignMinimap';
 import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSnapshot';
@@ -25,6 +27,7 @@ export function Hud({
   onOpenDrydock, onToggleChart, onExitToMenu,
 }: HudProps) {
   const [snap, setSnap] = useState<HudSnapshot>(() => captureHudSnapshot(world, viewport, shipRenderer));
+  const [arenaEnemyFaction, setArenaEnemyFaction] = useState<ArsenalFactionId | 'mixed'>('mixed');
   const refresh = useCallback(() => {
     setSnap(captureHudSnapshot(world, viewport, shipRenderer));
   }, [world, viewport, shipRenderer]);
@@ -36,7 +39,10 @@ export function Hud({
 
   const handleTogglePause = () => { world.enqueueCommand({ type: 'set_paused', paused: !snap.paused }); world.drainCommands(); refresh(); };
   const handleStepOnce = () => { world.enqueueCommand({ type: 'set_paused', paused: true }); world.enqueueCommand({ type: 'step_once' }); world.advanceTick(); refresh(); };
-  const handleSpawnWave = () => { world.enqueueCommand({ type: 'spawn_skirmish_wave', perSideCount: 4 }); world.drainCommands(); refresh(); };
+  const handleSpawnWave = () => {
+    world.enqueueCommand({ type: 'spawn_skirmish_wave', perSideCount: 4, enemyFaction: arenaEnemyFaction });
+    world.drainCommands(); refresh();
+  };
   const handleRepair = () => {
     world.enqueueCommand({ type: snap.mode === 'campaign' ? 'instant_dock_repair' : 'repair_ship' });
     world.drainCommands(); refresh();
@@ -203,6 +209,16 @@ export function Hud({
               <button type="button" onClick={handleRepair} className="cursor-pointer rounded border border-cyan-700/70 bg-cyan-950/60 px-2.5 py-1.5 font-medium text-cyan-200 hover:bg-cyan-900/70">
                 Repair Hull
               </button>
+              <select
+                value={arenaEnemyFaction}
+                onChange={(e) => setArenaEnemyFaction(e.target.value as ArsenalFactionId | 'mixed')}
+                className="col-span-2 cursor-pointer rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[11px] text-orange-200 focus:border-orange-400 focus:outline-none"
+              >
+                <option value="mixed">Wave Opponent: Mixed 3-Faction</option>
+                {getAvailableFactions().map((p) => (
+                  <option key={p.meta.id} value={p.meta.id}>Wave Opponent: {p.meta.code} ({p.meta.name})</option>
+                ))}
+              </select>
             </>
           ) : (
             <button type="button" onClick={onToggleChart} className="col-span-2 cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2.5 py-1.5 font-medium text-sky-200 hover:bg-sky-900/70">

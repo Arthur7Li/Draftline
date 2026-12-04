@@ -1,6 +1,7 @@
 import { BUILTIN_BLUEPRINTS, GUNBOAT_STRIKER_BLUEPRINT } from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignWaypoint } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
@@ -10,6 +11,7 @@ export interface FleetRecord {
   readonly id: string;
   readonly name: string;
   readonly faction: 'player' | 'enemy';
+  readonly arsenalFaction?: ArsenalFactionId;
   readonly isElite: boolean;
   readonly tier: 1 | 2 | 3;
   readonly waypoints: readonly CampaignWaypoint[];

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ArsenalFactionIdSchema, type ArsenalFactionId } from './faction';
+import { NamespacedIdSchema } from './identifiers';
 
 export const GameModeSchema = z.enum(['arena', 'campaign']);
 export type GameMode = z.infer<typeof GameModeSchema>;
@@ -10,11 +11,12 @@ export type DifficultyMode = z.infer<typeof DifficultyModeSchema>;
 export const WorldSizePresetIdSchema = z.enum(['regional', 'theater', 'oceanic', 'massive', 'custom']);
 export type WorldSizePresetId = z.infer<typeof WorldSizePresetIdSchema>;
 
-export const StarterShipIdSchema = z.enum(['core:gunboat_striker', 'core:starter_keel']);
+export const StarterShipIdSchema = NamespacedIdSchema;
 export type StarterShipId = z.infer<typeof StarterShipIdSchema>;
 
 export const CampaignConfigSchema = z.object({
   seed: z.number().int().default(424242),
+  playerFaction: ArsenalFactionIdSchema.default('nato'),
   worldSizePreset: WorldSizePresetIdSchema.default('theater'),
   worldSizeKm: z.number().min(3).max(24).default(8),
   islandScale: z.number().min(0).max(2.5).default(1.0),
@@ -96,6 +98,7 @@ export interface CampaignFleetPlan {
   readonly id: string;
   readonly name: string;
   readonly faction: 'player' | 'enemy';
+  readonly arsenalFaction?: ArsenalFactionId;
   readonly isElite: boolean;
   readonly tier: 1 | 2 | 3;
   readonly blueprintIds: readonly string[];

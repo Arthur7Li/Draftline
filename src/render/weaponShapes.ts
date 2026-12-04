@@ -13,19 +13,62 @@ export function drawBlockEmblem(
   faction?: FactionId,
 ): void {
   if (def.category === 'core') {
-    const coreColor = faction === 'enemy' ? 0xf87171 : 0x38bdf8;
+    const coreColor = def.emblem === 'soviet_core'
+      ? (faction === 'enemy' ? 0xf87171 : 0xfb923c)
+      : def.emblem === 'pacific_core'
+        ? (faction === 'enemy' ? 0xf87171 : 0x10b981)
+        : (faction === 'enemy' ? 0xf87171 : 0x38bdf8);
     const o = inset * 0.72;
     const s = inset * 0.34;
-    if (def.emblem === 'aegis_core') {
+    if (def.emblem === 'aegis_core' || def.emblem === 'soviet_core') {
       g.poly([
         cx - s, cy - o, cx + s, cy - o, cx + o, cy - s, cx + o, cy + s,
         cx + s, cy + o, cx - s, cy + o, cx - o, cy + s, cx - o, cy - s,
       ]);
       g.stroke({ width: 0.08, color: coreColor, alpha: 0.85 });
+    } else if (def.emblem === 'pacific_core') {
+      g.poly([cx - s, cy - o, cx + s, cy - o, cx + o, cy, cx + s, cy + o, cx - s, cy + o, cx - o, cy]);
+      g.stroke({ width: 0.08, color: coreColor, alpha: 0.9 });
     }
     const d = inset * 0.44;
     g.poly([cx, cy - d, cx + d, cy, cx, cy + d, cx - d, cy]);
     g.fill({ color: coreColor, alpha: 0.94 });
+    return;
+  }
+
+  if (def.emblem === 'era_bricks') {
+    for (const sy of [-0.42, 0, 0.42] as const) {
+      g.rect(cx - inset * 0.56, cy + inset * sy - inset * 0.13, inset * 1.12, inset * 0.24);
+    }
+    g.fill({ color: 0xfb923c, alpha: 0.25 });
+    g.stroke({ width: 0.06, color: 0xfb923c, alpha: 0.85 });
+    return;
+  }
+
+  if (def.emblem === 'nuclear_core') {
+    g.circle(cx, cy, inset * 0.62);
+    g.fill({ color: 0x090d16, alpha: 0.8 });
+    g.stroke({ width: 0.09, color: 0xfacc15, alpha: 0.92 });
+    g.circle(cx, cy, inset * 0.26);
+    g.fill({ color: 0xfacc15, alpha: 0.9 });
+    return;
+  }
+
+  if (def.emblem === 'repair_cross') {
+    const r = inset * 0.55;
+    const t = inset * 0.18;
+    g.rect(cx - t, cy - r, t * 2, r * 2);
+    g.rect(cx - r, cy - t, r * 2, t * 2);
+    g.fill({ color: 0x34d399, alpha: 0.88 });
+    return;
+  }
+
+  if (def.emblem === 'trimaran_vane') {
+    const r = inset * 0.58;
+    g.moveTo(cx - r * 0.6, cy - r * 0.7);
+    g.lineTo(cx + r * 0.7, cy);
+    g.lineTo(cx - r * 0.6, cy + r * 0.7);
+    g.stroke({ width: 0.08, color: 0x2dd4bf, alpha: 0.78 });
     return;
   }
 
@@ -87,11 +130,11 @@ export function drawBlockEmblem(
   }
 }
 
-/** Draws static turret deck ring or flush 2x2 VLS hatch base. */
+/** Draws static turret deck ring or flush VLS / UVLS / missile rack / rocket pod bases. */
 export function drawWeaponBase(g: Graphics, def: BlockDef, cx: number, cy: number, inset: number): void {
   const w = def.weapon;
   if (w === undefined) return;
-  if (w.mountStyle === 'vls_hatch') {
+  if (w.mountStyle === 'vls_hatch' || w.mountStyle === 'uvls_cell') {
     const cell = inset * 0.36;
     const gap = inset * 0.14;
     for (const sx of [-1, 1] as const) {
@@ -103,15 +146,19 @@ export function drawWeaponBase(g: Graphics, def: BlockDef, cx: number, cy: numbe
     }
     g.fill({ color: 0x0f172a, alpha: 0.92 });
     g.stroke({ width: 0.07, color: w.color, alpha: 0.92 });
+    if (w.mountStyle === 'uvls_cell') {
+      g.circle(cx, cy, inset * 0.24);
+      g.fill({ color: w.color, alpha: 0.72 });
+    }
     return;
   }
-  const ringR = inset * (w.mountStyle === 'railgun' ? 0.62 : 0.52);
+  const ringR = inset * (w.mountStyle === 'railgun' || w.mountStyle === 'twin_gun' ? 0.62 : 0.52);
   g.circle(cx, cy, ringR);
   g.fill({ color: 0x0f172a, alpha: 0.88 });
   g.stroke({ width: 0.08, color: w.color, alpha: 0.9 });
 }
 
-/** Draws rotating weapon silhouette (CIWS dome, stealth 5" cupola, twin railgun, 3x torpedo rack). */
+/** Draws rotating weapon silhouette (CIWS, single/twin guns, railguns, rocket pods, missile racks, lasers). */
 export function drawTurretBarrel(
   g: Graphics,
   def: BlockDef,
@@ -121,7 +168,7 @@ export function drawTurretBarrel(
   alpha = 0.98,
 ): void {
   const w = def.weapon;
-  if (w === undefined || w.mountStyle === 'vls_hatch') return;
+  if (w === undefined || w.mountStyle === 'vls_hatch' || w.mountStyle === 'uvls_cell') return;
   const cos = Math.cos(turretAngleRad);
   const sin = Math.sin(turretAngleRad);
   const px = -sin;
@@ -137,26 +184,50 @@ export function drawTurretBarrel(
     return;
   }
 
-  if (w.mountStyle === 'railgun') {
-    const off = 0.16;
+  if (w.mountStyle === 'laser_lens') {
+    g.circle(cx, cy, 0.36);
+    g.fill({ color: 0x0f172a, alpha });
+    g.stroke({ width: 0.1, color: w.color, alpha });
+    g.moveTo(cx + cos * 0.1, cy + sin * 0.1);
+    g.lineTo(cx + cos * len, cy + sin * len);
+    g.stroke({ width: 0.18, color: w.color, alpha });
+    g.circle(cx + cos * 0.3, cy + sin * 0.3, 0.18);
+    g.fill({ color: 0xffffff, alpha });
+    return;
+  }
+
+  if (w.mountStyle === 'railgun' || w.mountStyle === 'twin_gun') {
+    const isRail = w.mountStyle === 'railgun';
+    const off = isRail ? 0.16 : 0.15;
     for (const side of [-1, 1] as const) {
       const sx = px * off * side;
       const sy = py * off * side;
       g.moveTo(cx + sx + cos * 0.12, cy + sy + sin * 0.12);
       g.lineTo(cx + sx + cos * len, cy + sy + sin * len);
     }
-    g.stroke({ width: 0.13, color: 0x67e8f9, alpha });
+    g.stroke({ width: isRail ? 0.13 : w.splashRadius_M >= 2.8 ? 0.18 : 0.12, color: isRail ? 0x67e8f9 : w.color, alpha });
     return;
   }
 
-  if (w.mountStyle === 'torpedo_tubes') {
-    for (const side of [-1, 0, 1] as const) {
+  if (w.mountStyle === 'rocket_pod') {
+    g.circle(cx, cy, 0.44);
+    g.fill({ color: 0x1e293b, alpha });
+    g.stroke({ width: 0.1, color: w.color, alpha });
+    g.moveTo(cx + cos * 0.05, cy + sin * 0.05);
+    g.lineTo(cx + cos * (len * 0.72), cy + sin * (len * 0.72));
+    g.stroke({ width: 0.28, color: w.color, alpha: alpha * 0.85 });
+    return;
+  }
+
+  if (w.mountStyle === 'torpedo_tubes' || w.mountStyle === 'missile_rack') {
+    const rails = w.mountStyle === 'torpedo_tubes' ? [-1, 0, 1] : [-1, 1];
+    for (const side of rails) {
       const sx = px * 0.2 * side;
       const sy = py * 0.2 * side;
       g.moveTo(cx + sx - cos * 0.35, cy + sy - sin * 0.35);
-      g.lineTo(cx + sx + cos * 0.55, cy + sy + sin * 0.55);
+      g.lineTo(cx + sx + cos * 0.58, cy + sy + sin * 0.58);
     }
-    g.stroke({ width: 0.12, color: w.color, alpha });
+    g.stroke({ width: w.mountStyle === 'missile_rack' ? 0.18 : 0.12, color: w.color, alpha });
     return;
   }
 

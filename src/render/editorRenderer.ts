@@ -1,7 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { getBlockDef } from '../data/blocks';
 import { getWeaponGroupMeta, resolveBlockWeaponGroup } from '../data/weaponGroups';
-import type { WeaponGroup } from '../schemas/blueprint';
+import { isCoreBlockId, type WeaponGroup } from '../schemas/blueprint';
 import { BlueprintEditor, DRY_MAX_GX, DRY_MAX_GY } from '../sim/blueprintEditor';
 import { CELL_SIZE_M } from '../sim/constants';
 import { drawArrow, drawBlockGeometry, drawTurretBarrel } from './vectorShapes';
@@ -105,7 +105,7 @@ export class EditorRenderer {
       const cx = b.gx * CELL_SIZE_M;
       const cy = b.gy * CELL_SIZE_M;
       const disconnected = analysis.disconnectedCoords.has(key);
-      const stroke = disconnected ? 0xf59e0b : b.blockId === 'core:command' ? 0x67e8f9 : def.strokeColor;
+      const stroke = disconnected ? 0xf59e0b : isCoreBlockId(b.blockId) ? 0x67e8f9 : def.strokeColor;
       drawBlockGeometry(g, def, b.rotation, cx, cy, halfM, 0.96, stroke, disconnected ? 0.18 : 0.1, { faction: 'player' });
       if (def.category === 'turret') {
         drawTurretBarrel(g, def, cx, cy, b.rotation * (Math.PI * 0.5), 0.96);

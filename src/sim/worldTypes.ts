@@ -172,6 +172,7 @@ export interface ReadonlyActiveCaptureView {
 }
 
 export interface ReadonlyCampaignProgressionView {
+  readonly playerFaction: ArsenalFactionId;
   readonly bankedC: number;
   readonly unbankedR: number;
   readonly cargoCapR: number;

@@ -1,29 +1,13 @@
-import { getBlockDef, getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
+import { getBlockDef, getFactionPack, getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
 import type { BlockRotation, PaletteGroup } from '../schemas/block';
-import type { BlueprintBlock, ShipBlueprint, WeaponGroup } from '../schemas/blueprint';
+import { isCoreBlockId, type BlueprintBlock, type ShipBlueprint, type WeaponGroup } from '../schemas/blueprint';
 import type { ArsenalFactionId } from '../schemas/faction';
 import {
-  applyWeaponGroupEdit,
-  blueprintSnapshotsEqual,
-  buildClipboardFromSelection,
-  computeDrydockPreview,
-  computeSmartBlockRotation,
-  DRY_MAX_GX,
-  DRY_MAX_GY,
-  findConnectedCluster,
-  flipStampBlocksMirrorY,
-  isInGridBounds,
-  mirrorRotationAcrossSpine,
-  rotateStampBlocks,
-  type PreviewGhostBlock,
-  type StampBlock,
+  applyWeaponGroupEdit, blueprintSnapshotsEqual, buildClipboardFromSelection, computeDrydockPreview,
+  computeSmartBlockRotation, DRY_MAX_GX, DRY_MAX_GY, findConnectedCluster, flipStampBlocksMirrorY,
+  isInGridBounds, mirrorRotationAcrossSpine, rotateStampBlocks, type PreviewGhostBlock, type StampBlock,
 } from './blueprintStamp';
-import {
-  analyzeBlueprint,
-  buildValidatedBlueprint,
-  sanitizeSlugId,
-  type BlueprintAnalysis,
-} from './blueprintStats';
+import { analyzeBlueprint, buildValidatedBlueprint, sanitizeSlugId, type BlueprintAnalysis } from './blueprintStats';
 import { packGridCoord } from './shipTypes';
 
 export { DRY_MAX_GX, DRY_MAX_GY, type PreviewGhostBlock, type StampBlock };
@@ -59,10 +43,15 @@ export class BlueprintEditor {
   revision = 1;
 
   constructor(initial: ShipBlueprint) {
-    this.shipId = initial.id;
-    this.shipName = initial.name;
-    this.applySnapshot(initial.blocks);
+    this.shipId = initial.id; this.shipName = initial.name;
+    this.applySnapshot(initial.blocks); this.syncFactionFromCore();
     this.analysis = analyzeBlueprint(this.cells);
+  }
+  private syncFactionFromCore(): void {
+    const core = this.cells.get(packGridCoord(0, 0));
+    if (core === undefined) return;
+    const f = getBlockDef(core.blockId).faction;
+    if (f !== this.activeFaction) this.setActiveFaction(f, false);
   }
 
   subscribe(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -84,7 +73,8 @@ export class BlueprintEditor {
       if (b !== undefined) this.cells.set(packGridCoord(b.gx, b.gy), { ...b });
     }
     if (!this.cells.has(packGridCoord(0, 0))) {
-      this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 });
+      const coreId = getFactionPack(this.activeFaction).coreBlockId;
+      this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: coreId, rotation: 0 });
     }
   }
 
@@ -103,7 +93,26 @@ export class BlueprintEditor {
   loadBlueprint(bp: ShipBlueprint): void {
     this.shipId = bp.id; this.shipName = bp.name; this.undoStack = []; this.redoStack = [];
     this.strokeSnapshot = null; this.selection.clear(); this.stampActive = false;
-    this.applySnapshot(bp.blocks); this.emitChange(true);
+    this.applySnapshot(bp.blocks); this.syncFactionFromCore(); this.emitChange(true);
+  }
+  setActiveFaction(faction: ArsenalFactionId, emit = true): void {
+    this.activeFaction = faction;
+    const list = getFactionPaletteBlocks(faction, this.activeGroup);
+    const fallback = list[0] ?? getFactionPaletteBlocks(faction)[0];
+    if (fallback !== undefined && !list.some((d) => d.id === this.activeBlockId)) {
+      this.activeBlockId = fallback.id;
+      this.manualRotOverride = false;
+    }
+    this.stampActive = false;
+    if (emit) this.emitChange(false);
+  }
+  setCoreBlock(coreBlockId: string): boolean {
+    if (!isCoreBlockId(coreBlockId)) return false;
+    const cur = this.cells.get(packGridCoord(0, 0));
+    if (cur?.blockId === coreBlockId) return false;
+    this.beginStroke();
+    this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: coreBlockId, rotation: 0 });
+    this.emitChange(true); this.commitStroke(); return true;
   }
   setActiveBlock(blockId: string): void {
     const def = getBlockDef(blockId);
@@ -160,15 +169,13 @@ export class BlueprintEditor {
     if (this.clipboard.length === 0) return false;
     this.clipboard = flipStampBlocksMirrorY(this.clipboard); this.stampActive = true; this.emitChange(false); return true;
   }
-
   beginStroke(): void { if (this.strokeSnapshot === null) this.strokeSnapshot = this.captureSnapshot(); }
   commitStroke(): boolean {
     if (this.strokeSnapshot === null) return false;
     if (!blueprintSnapshotsEqual(this.strokeSnapshot, this.captureSnapshot())) {
       this.undoStack.push(this.strokeSnapshot);
       if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
-      this.redoStack = [];
-      this.strokeSnapshot = null; return true;
+      this.redoStack = []; this.strokeSnapshot = null; return true;
     }
     this.strokeSnapshot = null; return false;
   }
@@ -187,9 +194,7 @@ export class BlueprintEditor {
   }
   private setCellRaw(gx: number, gy: number, blockId: string, rotation: BlockRotation, fireGroup?: WeaponGroup): boolean {
     if ((gx === 0 && gy === 0) || !isInGridBounds(gx, gy)) return false;
-    this.cells.set(packGridCoord(gx, gy), {
-      gx, gy, blockId, rotation, ...(fireGroup !== undefined ? { fireGroup } : {}),
-    });
+    this.cells.set(packGridCoord(gx, gy), { gx, gy, blockId, rotation, ...(fireGroup !== undefined ? { fireGroup } : {}) });
     return true;
   }
   private applyMirroredPlacement(gx: number, gy: number, blockId: string, rot: BlockRotation, fireGroup?: WeaponGroup): number {
@@ -204,58 +209,51 @@ export class BlueprintEditor {
     this.beginStroke();
     const changed = applyWeaponGroupEdit(this.cells, gx, gy, target, this.mirrorSymmetry, this.selection);
     if (changed) this.emitChange(false);
-    this.commitStroke();
-    return changed;
+    this.commitStroke(); return changed;
   }
   cycleWeaponGroupAt(gx: number, gy: number): boolean { return this.editWeaponGroup(gx, gy, 'cycle'); }
   setWeaponGroupAt(gx: number, gy: number, group: WeaponGroup): boolean { return this.editWeaponGroup(gx, gy, group); }
 
   paintCell(gx: number, gy: number): boolean {
     const changed = this.applyMirroredPlacement(gx, gy, this.activeBlockId, this.resolvePlacementRotation(gx, gy)) > 0;
-    if (changed) this.emitChange(true);
-    return changed;
+    if (changed) this.emitChange(true); return changed;
   }
   eraseCell(gx: number, gy: number): boolean {
     let changed = !(gx === 0 && gy === 0) && this.cells.delete(packGridCoord(gx, gy));
     if (this.mirrorSymmetry && gy !== 0) changed = this.cells.delete(packGridCoord(gx, -gy)) || changed;
-    if (changed) this.emitChange(true);
-    return changed;
+    if (changed) this.emitChange(true); return changed;
   }
   fillRect(ax: number, ay: number, bx: number, by: number): number {
-    this.beginStroke();
-    let placed = 0;
+    this.beginStroke(); let placed = 0;
     for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x += 1) {
       for (let y = Math.min(ay, by); y <= Math.max(ay, by); y += 1) {
         placed += this.applyMirroredPlacement(x, y, this.activeBlockId, this.resolvePlacementRotation(x, y));
       }
     }
-    if (placed > 0) this.emitChange(true);
-    this.commitStroke(); return placed;
+    if (placed > 0) this.emitChange(true); this.commitStroke(); return placed;
   }
   eraseRect(ax: number, ay: number, bx: number, by: number): number {
-    this.beginStroke();
-    let removed = 0;
+    this.beginStroke(); let removed = 0;
     for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x += 1) {
       for (let y = Math.min(ay, by); y <= Math.max(ay, by); y += 1) {
         if (!(x === 0 && y === 0) && this.cells.delete(packGridCoord(x, y))) removed += 1;
         if (this.mirrorSymmetry && y !== 0 && this.cells.delete(packGridCoord(x, -y))) removed += 1;
       }
     }
-    if (removed > 0) this.emitChange(true);
-    this.commitStroke(); return removed;
+    if (removed > 0) this.emitChange(true); this.commitStroke(); return removed;
   }
   pickCell(gx: number, gy: number): boolean {
     const b = this.cells.get(packGridCoord(gx, gy));
-    if (b === undefined || b.blockId === 'core:command') return false;
+    if (b === undefined || isCoreBlockId(b.blockId)) return false;
     const def = getBlockDef(b.blockId);
+    if (def.faction !== this.activeFaction) this.activeFaction = def.faction;
     if (def.paletteGroup !== undefined) this.activeGroup = def.paletteGroup;
     this.activeBlockId = b.blockId; this.brushRotation = b.rotation;
     this.manualRotOverride = true; this.stampActive = false; this.emitChange(false); return true;
   }
   selectRect(ax: number, ay: number, bx: number, by: number, additive = false): void {
     if (!additive) this.selection.clear();
-    const minX = Math.min(ax, bx); const maxX = Math.max(ax, bx);
-    const minY = Math.min(ay, by); const maxY = Math.max(ay, by);
+    const minX = Math.min(ax, bx); const maxX = Math.max(ax, bx); const minY = Math.min(ay, by); const maxY = Math.max(ay, by);
     for (const [key, b] of this.cells.entries()) {
       if (!(b.gx === 0 && b.gy === 0) && b.gx >= minX && b.gx <= maxX && b.gy >= minY && b.gy <= maxY) this.selection.add(key);
     }

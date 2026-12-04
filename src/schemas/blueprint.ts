@@ -21,6 +21,10 @@ export const BlueprintBlockSchema = z.object({
 
 export type BlueprintBlock = z.infer<typeof BlueprintBlockSchema>;
 
+export function isCoreBlockId(blockId: string): boolean {
+  return blockId.endsWith(':command');
+}
+
 export const ShipBlueprintSchema = z
   .object({
     id: NamespacedIdSchema,
@@ -46,7 +50,7 @@ export const ShipBlueprintSchema = z
       }
       seen.add(key);
 
-      if (b.blockId === 'core:command') {
+      if (isCoreBlockId(b.blockId)) {
         coreCount += 1;
         if (b.gx !== 0 || b.gy !== 0) {
           ctx.addIssue({
@@ -62,7 +66,7 @@ export const ShipBlueprintSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['blocks'],
-        message: `Blueprint must contain exactly 1 "core:command" block, found ${coreCount}`,
+        message: `Blueprint must contain exactly 1 command core block (*:command), found ${coreCount}`,
       });
     }
   });

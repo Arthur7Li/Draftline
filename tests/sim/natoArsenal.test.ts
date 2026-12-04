@@ -32,11 +32,11 @@ describe('M4a.5 3-Faction Registry, Faction 1 NATO Arsenal & Ordnance Mechanics'
       expect(() => FactionMetaSchema.parse(meta)).not.toThrow();
     }
     expect(FACTION_METAS.find((f) => f.id === 'nato')?.available).toBe(true);
-    expect(FACTION_METAS.find((f) => f.id === 'soviet')?.available).toBe(false);
-    expect(FACTION_METAS.find((f) => f.id === 'east_asia')?.available).toBe(false);
+    expect(FACTION_METAS.find((f) => f.id === 'soviet')?.available).toBe(true);
+    expect(FACTION_METAS.find((f) => f.id === 'east_asia')?.available).toBe(true);
 
     const natoPalette = getFactionPaletteBlocks('nato');
-    expect(natoPalette.length).toBe(17); // + core:command = 18 blocks total
+    expect(natoPalette.length).toBe(25); // + core:command = 26 blocks total
     expect(getBlockDef('core:command').emblem).toBe('aegis_core');
 
     for (const grp of PALETTE_GROUPS) {

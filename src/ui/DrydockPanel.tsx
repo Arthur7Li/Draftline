@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
+import { getAvailableFactions, getFactionBlueprints, getFactionPack, getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
 import { BUILTIN_BLUEPRINTS } from '../data/blueprints';
+import { formatDrydockBlockTag } from '../data/weaponGroups';
 import type { EditorController } from '../input/editorController';
-import type { BlockDef } from '../schemas/block';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { AdmiraltyUpgradeId } from '../schemas/campaign';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
@@ -23,19 +23,6 @@ interface DrydockPanelProps {
   readonly onSpawnShip: (bp: ShipBlueprint, faction: FactionId) => void;
   readonly onCancelDrydock: () => void;
   readonly onResetView: () => void;
-}
-
-function formatBlockChipTag(def: BlockDef, locked: boolean, effectiveC: number, intelPct: number): string {
-  if (locked) return intelPct > 0 ? `Locked • ${effectiveC} C (${intelPct}%)` : `Locked • ${effectiveC} C`;
-  if (def.thrustKN > 0) return `${def.thrustKN} kN • ${def.pointCost} P`;
-  const w = def.weapon;
-  if (w !== undefined) {
-    if (w.pointDefense) return `CIWS Auto • ${def.pointCost} P`;
-    if (w.projectileStyle === 'missile') return `VLS ×${w.salvoCount} • ${def.pointCost} P`;
-    if (w.projectileStyle === 'torpedo') return `Torp ×${w.salvoCount} • ${def.pointCost} P`;
-    return `${w.damage} dmg • ${def.pointCost} P`;
-  }
-  return `${def.massT}t • ${def.maxHp} HP • ${def.pointCost} P`;
 }
 
 export function DrydockPanel({
@@ -76,7 +63,7 @@ export function DrydockPanel({
   };
 
   const handleLoadSelect = (value: string) => {
-    const bp = value.startsWith('builtin:') ? BUILTIN_BLUEPRINTS[Number(value.slice(8))]
+    const bp = value.startsWith('builtin:') ? BUILTIN_BLUEPRINTS.find((b) => b.id === value.slice(8))
       : value.startsWith('hangar:') ? hangar[Number(value.slice(7))] : undefined;
     if (bp !== undefined) { setInspectedLockedId(null); editor.loadBlueprint(bp); }
   };
@@ -114,7 +101,7 @@ export function DrydockPanel({
       <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 shadow-xl backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded bg-sky-500/20 border border-sky-500/40 px-2 py-1 font-semibold text-sky-300">
-            DRYDOCK // M4c
+            DRYDOCK // M4d
           </span>
           <input
             type="text" value={editor.shipName} onChange={(e) => editor.setShipName(e.target.value)}
@@ -125,9 +112,24 @@ export function DrydockPanel({
             className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 focus:border-sky-400 focus:outline-none"
           >
             <option value="">Load Preset / Hangar...</option>
-            {BUILTIN_BLUEPRINTS.map((bp, idx) => <option key={bp.id} value={`builtin:${idx}`}>Preset: {bp.name} ({bp.blocks.length})</option>)}
-            {hangar.map((bp, idx) => <option key={bp.id} value={`hangar:${idx}`}>Hangar: {bp.name} ({bp.blocks.length})</option>)}
+            {getAvailableFactions().map((pack) => (
+              <optgroup key={pack.meta.id} label={`${pack.meta.code} — ${pack.meta.name}`}>
+                {getFactionBlueprints(pack.meta.id, BUILTIN_BLUEPRINTS).map((bp) => (
+                  <option key={bp.id} value={`builtin:${bp.id}`}>{bp.name} ({bp.blocks.length})</option>
+                ))}
+              </optgroup>
+            ))}
+            {hangar.length > 0 && (
+              <optgroup label="Saved Hangar">
+                {hangar.map((bp, idx) => <option key={bp.id} value={`hangar:${idx}`}>{bp.name} ({bp.blocks.length})</option>)}
+              </optgroup>
+            )}
           </select>
+          {(progression === null || progression.playerFaction === editor.activeFaction) && (
+            <button type="button" onClick={() => editor.setCoreBlock(getFactionPack(editor.activeFaction).coreBlockId)} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700">
+              Use {getFactionPack(editor.activeFaction).meta.code} Core
+            </button>
+          )}
           <button
             type="button"
             onClick={() => { setHangar(saveBlueprintToHangar(editor.buildLaunchBlueprint())); flashToast(`Saved "${editor.shipName}" to Hangar`); }}
@@ -256,7 +258,7 @@ export function DrydockPanel({
                 />
                 <div>
                   <div className="font-semibold"><span className={locked ? 'text-amber-400' : 'text-sky-400'}>[{idx + 1}]</span> {def.name}</div>
-                  <div className="text-[10px] text-slate-400">{formatBlockChipTag(def, locked, effectiveC, intelPct)}</div>
+                  <div className="text-[10px] text-slate-400">{formatDrydockBlockTag(def, locked, effectiveC, intelPct)}</div>
                 </div>
               </button>
             );

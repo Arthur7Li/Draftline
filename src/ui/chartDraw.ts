@@ -1,3 +1,4 @@
+import { getFactionPack } from '../data/blocks';
 import type { ReadonlyCameraView } from '../render/viewport';
 import type { PortType } from '../schemas/campaign';
 import type { ReadonlyShipView } from '../sim/shipTypes';
@@ -98,6 +99,8 @@ export function drawChartCanvas(canvas: HTMLCanvasElement, props: ChartDrawInput
     ctx.fillStyle = `${col}26`; ctx.fill();
     ctx.strokeStyle = isSelected ? '#ffffff' : col;
     ctx.lineWidth = isSelected ? 2 : port.isHomePort ? 1.8 : 1.1; ctx.stroke();
+    ctx.fillStyle = `#${getFactionPack(port.arsenalFaction).meta.accentColor.toString(16).padStart(6, '0')}`;
+    ctx.beginPath(); ctx.arc(px, py, isExpanded ? 1.8 : 1.2, 0, Math.PI * 2); ctx.fill();
     if (isExpanded && (view.zoom >= 1.4 || port.isHomePort || port.faction === 'player' || isSelected)) {
       ctx.fillStyle = isSelected ? '#ffffff' : '#cbd5e1'; ctx.font = '10px monospace';
       ctx.fillText(`${port.name} T${port.tier}`, px + 7, py + 3);

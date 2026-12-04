@@ -30,6 +30,12 @@ export const BlockEmblemSchema = z.enum([
   'citadel_hex',
   'gas_turbine',
   'azimuth_pod',
+  'soviet_core',
+  'pacific_core',
+  'era_bricks',
+  'nuclear_core',
+  'repair_cross',
+  'trimaran_vane',
 ]);
 export type BlockEmblem = z.infer<typeof BlockEmblemSchema>;
 
@@ -40,6 +46,11 @@ export const WeaponMountStyleSchema = z.enum([
   'railgun',
   'vls_hatch',
   'torpedo_tubes',
+  'twin_gun',
+  'rocket_pod',
+  'missile_rack',
+  'uvls_cell',
+  'laser_lens',
 ]);
 export type WeaponMountStyle = z.infer<typeof WeaponMountStyleSchema>;
 
@@ -50,6 +61,10 @@ export const ProjectileStyleSchema = z.enum([
   'rail_slug',
   'missile',
   'torpedo',
+  'rocket',
+  'sam_interceptor',
+  'hypersonic',
+  'laser_bolt',
 ]);
 export type ProjectileStyle = z.infer<typeof ProjectileStyleSchema>;
 
@@ -66,8 +81,14 @@ export const WeaponSpecSchema = z.object({
   color: z.number().int().nonnegative(),
   mountStyle: WeaponMountStyleSchema.default('autocannon'),
   projectileStyle: ProjectileStyleSchema.default('tracer'),
-  salvoCount: z.number().int().min(1).max(6).default(1),
+  salvoCount: z.number().int().min(1).max(8).default(1),
   salvoSpreadRad: z.number().nonnegative().default(0),
+  burstCount: z.number().int().min(1).max(8).default(1),
+  burstIntervalS: z.number().nonnegative().default(0),
+  pierceCount: z.number().int().min(0).max(3).default(0),
+  sprintRange_M: z.number().positive().optional(),
+  sprintSpeedMult: z.number().min(1).max(3).default(1),
+  antiMissileOnly: z.boolean().default(false),
   omniFire: z.boolean().default(false),
   fliesOverLand: z.boolean().default(false),
   homingTurnRateRadS: z.number().nonnegative().default(0),
@@ -88,6 +109,9 @@ export const BlockDefSchema = z.object({
   massT: z.number().positive(),
   maxHp: z.number().positive(),
   thrustKN: z.number().nonnegative().default(0),
+  splashResist: z.number().min(0).max(0.75).default(0),
+  dragMult: z.number().min(0.5).max(1.5).default(1.0),
+  regrowBonus: z.number().min(0).max(0.35).default(0),
   fillColor: z.number().int().nonnegative(),
   strokeColor: z.number().int().nonnegative(),
   faction: ArsenalFactionIdSchema.default('nato'),

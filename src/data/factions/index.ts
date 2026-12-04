@@ -1,6 +1,12 @@
 import type { BlockDef, PaletteGroup } from '../../schemas/block';
-import { FactionMetaSchema, type ArsenalFactionId, type FactionMeta } from '../../schemas/faction';
-import { NATO_BLOCKS } from './nato';
+import type { ShipBlueprint } from '../../schemas/blueprint';
+import type { ArsenalFactionId, FactionMeta } from '../../schemas/faction';
+import { EAST_ASIA_PACK } from './eastAsiaPack';
+import { NATO_PACK } from './natoPack';
+import { SOVIET_PACK } from './sovietPack';
+import type { FactionPack } from './types';
+
+export type { FactionPack, FactionPortDoctrine, HomeCitadelStyle, HomePortLayoutSpec, HomeTurretMountSpec } from './types';
 
 export const PALETTE_GROUPS: readonly { readonly id: PaletteGroup; readonly label: string }[] = [
   { id: 'structure', label: 'Hull & Armor' },
@@ -9,45 +15,43 @@ export const PALETTE_GROUPS: readonly { readonly id: PaletteGroup; readonly labe
   { id: 'missiles', label: 'Missiles & Torps' },
 ];
 
-export const FACTION_METAS: readonly FactionMeta[] = [
-  FactionMetaSchema.parse({
-    id: 'nato',
-    code: 'TF-1 NATO',
-    name: 'Atlantic Alliance',
-    subtitle: 'Western / NATO Naval Systems',
-    doctrineSummary: 'Chined stealth hulls, Mk 41 omni-VLS Harpoons, Phalanx CIWS point defense, and BAE 32MJ railgun precision.',
-    available: true,
-    accentColor: 0x38bdf8,
-  }),
-  FactionMetaSchema.parse({
-    id: 'soviet',
-    code: 'RF-2 NORTHERN',
-    name: 'Northern Red Fleet',
-    subtitle: 'Soviet / Russian Naval Systems',
-    doctrineSummary: 'Campaign M4c+: Heavy casemate armor, AK-630 rotary CIWS, twin AK-130 artillery, and P-700 Granit supersonic salvos.',
-    available: false,
-    accentColor: 0xef4444,
-  }),
-  FactionMetaSchema.parse({
-    id: 'east_asia',
-    code: 'PF-3 PACIFIC',
-    name: 'Pacific Combine',
-    subtitle: 'East Asian Naval Systems (CN / JP / KR)',
-    doctrineSummary: 'Campaign M4c+: Integrated stealth masts, Type 1130 11-barrel CIWS, dual-purpose UVLS cells, and agile hybrid drives.',
-    available: false,
-    accentColor: 0x10b981,
-  }),
+/**
+ * Central extensible registry of all playable naval factions.
+ * Adding Faction #4+ or M4e runtime mod packs only appends a FactionPack here.
+ */
+export const FACTION_PACKS: readonly FactionPack[] = [
+  NATO_PACK,
+  SOVIET_PACK,
+  EAST_ASIA_PACK,
 ];
 
-/**
- * Unified block catalog across all factions.
- * Expanding Campaign Faction 2 (Soviet) or Faction 3 (East Asia) simply spreads their pack here.
- */
-export const ALL_BLOCKS: readonly BlockDef[] = [...NATO_BLOCKS];
+export const FACTION_METAS: readonly FactionMeta[] = FACTION_PACKS.map((p) => p.meta);
+
+const FACTION_PACK_MAP: ReadonlyMap<ArsenalFactionId, FactionPack> = new Map(
+  FACTION_PACKS.map((p) => [p.meta.id, p]),
+);
+
+const HARVESTER_BLUEPRINT_IDS: ReadonlySet<string> = new Set(
+  FACTION_PACKS.map((p) => p.harvesterBlueprintId),
+);
+
+export const ALL_BLOCKS: readonly BlockDef[] = FACTION_PACKS.flatMap((p) => p.blocks);
 
 export const CORE_BLOCKS: Readonly<Record<string, BlockDef>> = Object.fromEntries(
   ALL_BLOCKS.map((def) => [def.id, def]),
 );
+
+export function getFactionPack(factionId: ArsenalFactionId): FactionPack {
+  return FACTION_PACK_MAP.get(factionId) ?? NATO_PACK;
+}
+
+export function getAvailableFactions(): readonly FactionPack[] {
+  return FACTION_PACKS.filter((p) => p.meta.available);
+}
+
+export function isHarvesterBlueprintId(blueprintId: string): boolean {
+  return HARVESTER_BLUEPRINT_IDS.has(blueprintId);
+}
 
 export function getBlockDef(blockId: string): BlockDef {
   const def = CORE_BLOCKS[blockId];
@@ -67,4 +71,35 @@ export function getFactionPaletteBlocks(
       def.paletteGroup !== undefined &&
       (group === undefined || def.paletteGroup === group),
   );
+}
+
+export function getFactionBlueprints(
+  faction: ArsenalFactionId,
+  allBlueprints: readonly ShipBlueprint[],
+): readonly ShipBlueprint[] {
+  const pack = getFactionPack(faction);
+  const byId = new Map(allBlueprints.map((bp) => [bp.id, bp]));
+  const ids = faction === 'nato'
+    ? ['core:starter_keel', 'core:gunboat_striker', 'core:corvette_mk1', 'core:frigate_artillery', ...pack.blueprints.map((b) => b.id)]
+    : pack.blueprints.map((b) => b.id);
+  const out: ShipBlueprint[] = [];
+  for (const id of ids) {
+    const bp = byId.get(id);
+    if (bp !== undefined) out.push(bp);
+  }
+  return out;
+}
+
+export function getFactionStarterBlueprints(
+  faction: ArsenalFactionId,
+  allBlueprints: readonly ShipBlueprint[],
+): readonly ShipBlueprint[] {
+  const pack = getFactionPack(faction);
+  const byId = new Map(allBlueprints.map((bp) => [bp.id, bp]));
+  const out: ShipBlueprint[] = [];
+  for (const id of pack.starterShipIds) {
+    const bp = byId.get(id);
+    if (bp !== undefined) out.push(bp);
+  }
+  return out;
 }

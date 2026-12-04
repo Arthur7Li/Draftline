@@ -3,8 +3,14 @@ export {
   ALL_BLOCKS,
   CORE_BLOCKS,
   FACTION_METAS,
+  FACTION_PACKS,
+  getAvailableFactions,
   getBlockDef,
+  getFactionBlueprints,
+  getFactionPack,
   getFactionPaletteBlocks,
+  getFactionStarterBlueprints,
+  isHarvesterBlueprintId,
   PALETTE_GROUPS,
 } from './factions/index';
 

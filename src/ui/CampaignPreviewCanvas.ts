@@ -1,3 +1,4 @@
+import { getFactionPack } from '../data/blocks';
 import type { CampaignWorldPlan } from '../schemas/campaign';
 
 /** Renders deterministic live Tactical Theater preview for the Campaign Setup Screen. */
@@ -88,6 +89,7 @@ export function drawCampaignPreview(canvas: HTMLCanvasElement, plan: CampaignWor
     if (port === undefined) continue;
     const [px, py] = toPx(port.x_M, port.y_M);
     const color = port.faction === 'player' ? '#38bdf8' : port.faction === 'neutral' ? '#f59e0b' : '#ef4444';
+    const docHex = `#${getFactionPack(port.arsenalFaction).meta.accentColor.toString(16).padStart(6, '0')}`;
     const r = Math.max(4, port.radius_M * scale);
     ctx.beginPath();
     if (port.portType === 'defense') ctx.rect(px - r, py - r, r * 2, r * 2);
@@ -107,8 +109,8 @@ export function drawCampaignPreview(canvas: HTMLCanvasElement, plan: CampaignWor
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(px, py, port.isHomePort ? 3.2 : 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = color;
+    ctx.arc(px, py, port.isHomePort ? 3.2 : 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = docHex;
     ctx.fill();
   }
 }

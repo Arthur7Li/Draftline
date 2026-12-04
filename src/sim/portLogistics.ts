@@ -1,3 +1,4 @@
+import { isHarvesterBlueprintId } from '../data/blocks';
 import { getFactionPortDoctrine, getPortTypeSpec } from '../data/portSpecs';
 import { DEFAULT_PORT_PRIORITY_ORDER, type PortDistributionMode, type PortType } from '../schemas/campaign';
 import type { MutablePortRecord } from './arena';
@@ -46,7 +47,7 @@ export class PortLogistics {
     }
   }
 
-  readonly isHarvesterShip = (ship: Ship): boolean => ship.aiMem.isCivilian && ship.blueprint.id === 'nato:salvage_tender';
+  readonly isHarvesterShip = (ship: Ship): boolean => ship.aiMem.isCivilian && isHarvesterBlueprintId(ship.blueprint.id);
 
   tryPickupOrbForHarvester(fleets: readonly FleetRecord[], shipId: number, valueR: number): boolean {
     for (let i = 0; i < fleets.length; i += 1) {

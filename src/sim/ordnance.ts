@@ -29,11 +29,16 @@ export interface InternalProjectile {
   interceptable: boolean;
   projectileHp: number;
   surfaced: boolean;
+  pierceRemaining: number;
+  sprintRange_M: number | undefined;
+  sprintSpeedMult: number;
+  sprinting: boolean;
 }
 
 const INTERCEPT_RADIUS_KINETIC = 1.75;
 const INTERCEPT_RADIUS_HE = 2.3;
 const INTERCEPT_RADIUS_TORPEDO = 1.65;
+const INTERCEPT_RADIUS_SAM = 2.6;
 
 export function wrapAngleSigned(rad: number): number {
   let a = (rad + Math.PI) % (Math.PI * 2);
@@ -46,15 +51,15 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * Steers homing missiles and acoustic torpedoes toward opposing ship world CoM
- * after a brief launch-clear delay, respecting optional seeker range & forward FOV cone.
+ * Steers homing missiles, acoustic torpedoes, and defensive SAM interceptors after a brief launch delay.
  */
 export function steerHomingProjectile(
   proj: InternalProjectile,
   dt: number,
   ships: readonly Ship[],
+  projectiles?: readonly InternalProjectile[],
 ): void {
-  if (proj.homingTurnRateRadS <= 0 || proj.ageS < 0.12) return;
+  if (proj.homingTurnRateRadS <= 0 || proj.ageS < (proj.style === 'sam_interceptor' ? 0.04 : 0.12)) return;
   const speed = Math.hypot(proj.vx_MS, proj.vy_MS);
   if (speed < 1e-3) return;
   const curAngle = Math.atan2(proj.vy_MS, proj.vx_MS);
@@ -65,22 +70,39 @@ export function steerHomingProjectile(
   let ty = 0;
   let found = false;
 
-  for (let i = 0; i < ships.length; i += 1) {
-    const s = ships[i];
-    if (s === undefined || s.faction === proj.faction) continue;
-    const com = s.body.worldCom();
-    const dx = com.x - proj.x_M;
-    const dy = com.y - proj.y_M;
-    const dSq = dx * dx + dy * dy;
-    if (dSq >= bestDistSq) continue;
-    if (proj.homingFovRad !== undefined) {
-      const offAngle = Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle));
-      if (offAngle > proj.homingFovRad) continue;
+  if (proj.style === 'sam_interceptor' && projectiles !== undefined) {
+    for (let i = 0; i < projectiles.length; i += 1) {
+      const t = projectiles[i];
+      if (t === undefined || !t.interceptable || !t.surfaced || t.projectileHp <= 0 || t.faction === proj.faction) {
+        continue;
+      }
+      const dx = t.x_M - proj.x_M;
+      const dy = t.y_M - proj.y_M;
+      const dSq = dx * dx + dy * dy;
+      if (dSq >= bestDistSq) continue;
+      bestDistSq = dSq;
+      tx = t.x_M;
+      ty = t.y_M;
+      found = true;
     }
-    bestDistSq = dSq;
-    tx = com.x;
-    ty = com.y;
-    found = true;
+  } else {
+    for (let i = 0; i < ships.length; i += 1) {
+      const s = ships[i];
+      if (s === undefined || s.faction === proj.faction) continue;
+      const com = s.body.worldCom();
+      const dx = com.x - proj.x_M;
+      const dy = com.y - proj.y_M;
+      const dSq = dx * dx + dy * dy;
+      if (dSq >= bestDistSq) continue;
+      if (proj.homingFovRad !== undefined) {
+        const offAngle = Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle));
+        if (offAngle > proj.homingFovRad) continue;
+      }
+      bestDistSq = dSq;
+      tx = com.x;
+      ty = com.y;
+      found = true;
+    }
   }
   if (!found) return;
 
@@ -90,6 +112,26 @@ export function steerHomingProjectile(
   const nextAngle = curAngle + clamp(err, -maxStep, maxStep);
   proj.vx_MS = Math.cos(nextAngle) * speed;
   proj.vy_MS = Math.sin(nextAngle) * speed;
+}
+
+/** Boosts two-stage ramjet missiles into supersonic terminal sprint within sprintRange_M of an opposing ship. */
+export function updateMissileSprint(proj: InternalProjectile, ships: readonly Ship[]): void {
+  if (proj.sprinting || proj.sprintRange_M === undefined || proj.sprintSpeedMult <= 1) return;
+  const rSq = proj.sprintRange_M * proj.sprintRange_M;
+  for (let i = 0; i < ships.length; i += 1) {
+    const s = ships[i];
+    if (s === undefined || s.faction === proj.faction) continue;
+    const com = s.body.worldCom();
+    const dx = com.x - proj.x_M;
+    const dy = com.y - proj.y_M;
+    if (dx * dx + dy * dy <= rSq) {
+      proj.sprinting = true;
+      proj.vx_MS *= proj.sprintSpeedMult;
+      proj.vy_MS *= proj.sprintSpeedMult;
+      proj.homingTurnRateRadS *= 1.25;
+      return;
+    }
+  }
 }
 
 /** Latches a submerged torpedo permanently to surfaced once within TORPEDO_SURFACE_RANGE_M of an enemy ship. */
@@ -175,13 +217,16 @@ export function tryInterceptOrdnance(
   projectiles: readonly InternalProjectile[],
   friendlyFire: boolean,
 ): { readonly hx: number; readonly hy: number; readonly destroySelf: boolean } | null {
-  if (proj.style === 'missile') return null;
+  if (proj.style === 'missile' || proj.style === 'hypersonic') return null;
   const isTorpedo = proj.style === 'torpedo';
-  const r = isTorpedo
-    ? INTERCEPT_RADIUS_TORPEDO
-    : proj.splashRadius_M > 0
-      ? INTERCEPT_RADIUS_HE
-      : INTERCEPT_RADIUS_KINETIC;
+  const isSam = proj.style === 'sam_interceptor';
+  const r = isSam
+    ? INTERCEPT_RADIUS_SAM
+    : isTorpedo
+      ? INTERCEPT_RADIUS_TORPEDO
+      : proj.splashRadius_M > 0
+        ? INTERCEPT_RADIUS_HE
+        : INTERCEPT_RADIUS_KINETIC;
   const rSq = r * r;
 
   for (let i = 0; i < projectiles.length; i += 1) {
@@ -220,9 +265,20 @@ export function tryInterceptOrdnance(
         interceptHitOut.destroySelf = proj.projectileHp <= 0;
         return interceptHitOut;
       }
+      const hx = target.x_M + target.vx_MS * dt * t;
+      const hy = target.y_M + target.vy_MS * dt * t;
       target.projectileHp -= proj.damage;
-      interceptHitOut.hx = target.x_M + target.vx_MS * dt * t;
-      interceptHitOut.hy = target.y_M + target.vy_MS * dt * t;
+      if (isSam && proj.splashRadius_M > 0) {
+        const flakSq = proj.splashRadius_M * proj.splashRadius_M;
+        for (let k = 0; k < projectiles.length; k += 1) {
+          const near = projectiles[k];
+          if (near === undefined || near === target || !near.interceptable || !near.surfaced || near.projectileHp <= 0) continue;
+          if (!friendlyFire && near.faction === proj.faction) continue;
+          if ((near.x_M - hx) ** 2 + (near.y_M - hy) ** 2 <= flakSq) near.projectileHp -= proj.damage * 0.7;
+        }
+      }
+      interceptHitOut.hx = hx;
+      interceptHitOut.hy = hy;
       interceptHitOut.destroySelf = true;
       return interceptHitOut;
     }

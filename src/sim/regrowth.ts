@@ -103,12 +103,12 @@ export function stepShipRegrowth(
   }
 
   let hasDamagedAlive = false;
+  let regrowBonus = 0;
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
-    if (slot !== undefined && slot.alive && slot.hp < slot.def.maxHp) {
-      hasDamagedAlive = true;
-      break;
-    }
+    if (slot === undefined || !slot.alive) continue;
+    if (slot.hp < slot.def.maxHp) hasDamagedAlive = true;
+    regrowBonus += slot.def.regrowBonus;
   }
 
   if (host.getAliveCount() >= slots.length && !hasDamagedAlive) {
@@ -122,12 +122,13 @@ export function stepShipRegrowth(
     if (timers.cooldownS > 0) return false;
   }
 
+  const effDt = dt * (1 + Math.min(0.8, regrowBonus));
   let repairedAlive = false;
   if (hasDamagedAlive) {
     for (let i = 0; i < slots.length; i += 1) {
       const slot = slots[i];
       if (slot !== undefined && slot.alive && slot.hp < slot.def.maxHp) {
-        slot.hp = Math.min(slot.def.maxHp, slot.hp + slot.def.maxHp * 0.25 * dt);
+        slot.hp = Math.min(slot.def.maxHp, slot.hp + slot.def.maxHp * 0.25 * effDt);
         if (slot.hp >= slot.def.maxHp) slot.justRegrewS = 0.25;
         repairedAlive = true;
       }
@@ -136,7 +137,7 @@ export function stepShipRegrowth(
   }
 
   let regrewAny = false;
-  timers.stepTimerS += dt;
+  timers.stepTimerS += effDt;
   while (timers.stepTimerS >= REGROW_STEP_S && host.getAliveCount() < slots.length) {
     const nextIndex = findNextRegrowSlot(host);
     if (nextIndex < 0) {

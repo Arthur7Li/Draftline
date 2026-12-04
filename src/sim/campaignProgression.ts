@@ -1,6 +1,7 @@
 import { ALL_BLOCKS, getBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { DEFAULT_PORT_PRIORITY_ORDER, type AdmiraltyUpgradeId, type DifficultyMode } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import { computeBlueprintPoints, findLockedBlockIds } from './blueprintStats';
 import type {
   ReadonlyAdmiraltyUpgradeView,
@@ -58,10 +59,13 @@ export class CampaignProgression {
   wreckBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null = null;
   bankingBeam: ReadonlyBankingBeamView | null = null;
 
-  constructor() {
+  readonly playerFaction: ArsenalFactionId;
+
+  constructor(playerFaction: ArsenalFactionId = 'nato') {
+    this.playerFaction = playerFaction;
     for (let i = 0; i < ALL_BLOCKS.length; i += 1) {
       const def = ALL_BLOCKS[i];
-      if (def !== undefined && def.unlockCost === 0) {
+      if (def !== undefined && def.unlockCost === 0 && def.faction === playerFaction) {
         this.unlockedBlockIds.add(def.id);
       }
     }
@@ -80,23 +84,17 @@ export class CampaignProgression {
   getUnlockedIds(): ReadonlySet<string> { return this.unlockedBlockIds; }
   isBlockUnlocked(blockId: string): boolean { return this.unlockedBlockIds.has(blockId); }
   getIntelPct(blockId: string): number { return this.reverseEngProgress.get(blockId) ?? 0; }
-  setPortCounts(controlled: number, total: number): void {
-    this.portsControlled = controlled;
-    this.totalPorts = total;
-  }
+  setPortCounts(controlled: number, total: number): void { this.portsControlled = controlled; this.totalPorts = total; }
 
   pushToast(text: string, tone: ReadonlyCampaignToast['tone'], simTimeS: number): void {
     this.toasts.push({ id: this.nextToastId, text, tone, simTimeS });
     this.nextToastId += 1;
     if (this.toasts.length > 4) this.toasts.shift();
   }
-
   stepToasts(simTimeS: number): void {
     for (let i = this.toasts.length - 1; i >= 0; i -= 1) {
       const t = this.toasts[i];
-      if (t !== undefined && simTimeS - t.simTimeS > TOAST_TTL_S) {
-        this.toasts.splice(i, 1);
-      }
+      if (t !== undefined && simTimeS - t.simTimeS > TOAST_TTL_S) this.toasts.splice(i, 1);
     }
   }
 
@@ -179,8 +177,14 @@ export class CampaignProgression {
     return Math.max(0, Math.ceil(def.unlockCost * (1 - intel / 100)));
   }
 
-  unlockBlock(blockId: string, simTimeS: number): boolean {
+  canPurchaseBlockUnlock(blockId: string): boolean {
     if (this.unlockedBlockIds.has(blockId)) return false;
+    const def = getBlockDef(blockId);
+    return def.faction === this.playerFaction || (this.reverseEngProgress.get(blockId) ?? 0) >= 25;
+  }
+
+  unlockBlock(blockId: string, simTimeS: number): boolean {
+    if (!this.canPurchaseBlockUnlock(blockId)) return false;
     const def = getBlockDef(blockId);
     const cost = this.getEffectiveUnlockCost(blockId);
     if (!this.spendCredits(cost)) return false;
@@ -265,6 +269,7 @@ export class CampaignProgression {
       },
     ];
     return {
+      playerFaction: this.playerFaction,
       bankedC: this.bankedC,
       unbankedR: this.unbankedR,
       cargoCapR: this.getCargoCapR(),

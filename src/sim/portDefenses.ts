@@ -166,14 +166,16 @@ export function stepPortDefenses(
 
       let aimX: number | null = null;
       let aimY: number | null = null;
-      if (weapon.projectileStyle !== 'missile') {
+      const isAntiShipOrdnance =
+        weapon.projectileStyle === 'missile' || weapon.projectileStyle === 'hypersonic' || weapon.projectileStyle === 'torpedo';
+      if (!isAntiShipOrdnance) {
         const threat = findNearestThreatOrdnance(wx, wy, 0, 0, portFaction, maxRangeM, weapon.muzzleSpeed_MS, activeProjectiles, obstacles);
         if (threat !== null && (!friendlyFire || !isLineOfFireBlockedByAlly(wx, wy, threat.aimX, threat.aimY, -1, portFaction, ships, 6.0))) {
           aimX = threat.aimX;
           aimY = threat.aimY;
         }
       }
-      if (aimX === null && (!weapon.pointDefense || port.portType === 'defense')) {
+      if (aimX === null && !weapon.antiMissileOnly && (!weapon.pointDefense || port.portType === 'defense')) {
         const shipAim = findLeadShipAim(
           wx, wy, maxRangeM * 0.96, weapon.muzzleSpeed_MS, portFaction, weapon.fliesOverLand, friendlyFire, ships, obstacles,
         );
@@ -189,7 +191,7 @@ export function stepPortDefenses(
 
       const count = weapon.salvoCount;
       const spreadStep = count > 1 ? weapon.salvoSpreadRad / (count - 1) : 0;
-      const projColor = weapon.projectileStyle === 'missile' ? 0xf59e0b : portFaction === 'player' ? 0x67e8f9 : 0xf87171;
+      const projColor = isAntiShipOrdnance ? 0xf59e0b : portFaction === 'player' ? 0x67e8f9 : 0xf87171;
       for (let k = 0; k < count; k += 1) {
         const spread = (count > 1 ? -weapon.salvoSpreadRad * 0.5 + k * spreadStep : 0) + prng.nextRange(-weapon.spreadRad, weapon.spreadRad);
         const fireAngle = (weapon.omniFire ? desiredAngle : turret.aimRad) + spread;
@@ -213,6 +215,9 @@ export function stepPortDefenses(
           pointDefense: weapon.pointDefense,
           interceptable: weapon.interceptable,
           projectileHp: weapon.projectileHp,
+          pierceCount: weapon.pierceCount,
+          sprintRange_M: weapon.sprintRange_M,
+          sprintSpeedMult: weapon.sprintSpeedMult,
         });
       }
       turret.cooldownS = weapon.cooldownS;

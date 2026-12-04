@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getAvailableFactions } from '../data/blocks';
 import type { DifficultyMode } from '../schemas/campaign';
 
 interface MainMenuProps {
@@ -21,7 +22,7 @@ export function MainMenu({ onSelectCampaign, onStartArena }: MainMenuProps) {
               </p>
             </div>
             <span className="rounded border border-sky-500/40 bg-sky-950/60 px-3 py-1 text-xs font-semibold text-sky-200">
-              ACTIVE ARSENAL: TF-1 NATO
+              ARSENALS: {getAvailableFactions().map((p) => p.meta.code).join(' • ')}
             </span>
           </div>
         </header>
@@ -32,14 +33,14 @@ export function MainMenu({ onSelectCampaign, onStartArena }: MainMenuProps) {
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold text-sky-300">CAMPAIGN MODE</h2>
                 <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
-                  M4b + M4c
+                  M4d • 3 FACTIONS
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Start from an Allied Home Harbor in a small gunboat across a procedurally generated sea theater. Explore archipelagos, dock at Naval Ports, battle sector garrisons & roaming Elite Agents, and customize your flagship in Drydock.
+                Start from your chosen faction&apos;s Home Harbor across a procedurally generated sea theater. Explore archipelagos, capture specialized Naval Ports, reverse-engineer rival hardware, and customize your flagship in Drydock.
               </p>
               <ul className="mt-3 space-y-1 text-[11px] text-slate-400">
-                <li>• World Seed, Theater Size (1.6 – 4.2 km) & Environment Generator</li>
+                <li>• 3 Asymmetric Factions, World Seed & Theater Size (3 – 24 km)</li>
                 <li>• Casual (Normal) & Hardcore (Realistic • Friendly Fire ON)</li>
                 <li>• Live Tactical Chart (M), Port Repair Aura & Re-Possession (Tab)</li>
               </ul>

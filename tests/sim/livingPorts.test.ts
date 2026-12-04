@@ -28,7 +28,9 @@ describe('M4c (Part 4) Grounded Port Logistics Network, Defense Ports & Living W
     expect(types.has('shipyard')).toBe(true);
     expect(planA.ports[0]?.portType).toBe('home');
     expect(planA.ports[1]?.portType).toBe('trade');
-    expect(planA.ports.every((p) => p.arsenalFaction === 'nato')).toBe(true);
+    expect(planA.ports[0]?.arsenalFaction).toBe('nato');
+    expect(planA.ports[1]?.arsenalFaction).toBe('nato');
+    expect(new Set(planA.ports.map((p) => p.arsenalFaction)).size).toBeGreaterThanOrEqual(2);
     expect(planA.shoals.some((s) => s.id === 'shoal_starter')).toBe(true);
   });
 

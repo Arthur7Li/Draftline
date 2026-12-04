@@ -1,5 +1,6 @@
-import { getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs';
+import { getFactionPortDoctrine, getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs';
 import type { CampaignWaypoint } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import type { MutablePortRecord } from './arena';
 import { lookupBlueprintById, type FleetRecord } from './campaignBubble';
 import type { CampaignProgression } from './campaignProgression';
@@ -7,15 +8,20 @@ import { resetPortTurretsOnCapture } from './portDefenses';
 import type { Ship } from './ship';
 import type { ReadonlyActiveCaptureView, ReadonlyPortView } from './worldTypes';
 
-export function createAlliedGarrisonFleet(captured: MutablePortRecord): FleetRecord {
+export function createAlliedGarrisonFleet(
+  captured: MutablePortRecord,
+  playerFaction: ArsenalFactionId = 'nato',
+): FleetRecord {
   const r = captured.radius_M + 54;
   const wp: CampaignWaypoint[] = [0, 1, 2, 3].map((k) => ({
     x_M: Math.round(captured.x_M + Math.cos(k * Math.PI * 0.5) * r),
     y_M: Math.round(captured.y_M + Math.sin(k * Math.PI * 0.5) * r),
   }));
+  const patrolBpId = getFactionPortDoctrine(playerFaction).alliedPatrolBlueprintId;
   return {
-    id: `allied_garrison_${captured.id}`, name: `${captured.name} Guard`, faction: 'player', isElite: false,
-    tier: captured.tier, waypoints: wp, blueprints: [lookupBlueprintById('core:gunboat_striker')],
+    id: `allied_garrison_${captured.id}`, name: `${captured.name} Guard`, faction: 'player',
+    arsenalFaction: playerFaction, isElite: false,
+    tier: captured.tier, waypoints: wp, blueprints: [lookupBlueprintById(patrolBpId)],
     activeShipIds: [], wpIndex: 1, x_M: wp[0]?.x_M ?? captured.x_M + 80, y_M: wp[0]?.y_M ?? captured.y_M,
     headingRad: 0, state: 'dormant', respawnTimerS: 0, missionType: 'patrol', flagshipAlive: false, flagshipShipId: null,
   };
@@ -84,7 +90,7 @@ export function stepPortCaptureAndDocking(
     let alliesInside = 0;
     let flagshipInside = false;
     let enemiesDefending = 0;
-    let hasEnemyTaskForceFlagship = false;
+    let claimingTaskForceFaction: ArsenalFactionId | null = null;
     const capR = port.radius_M + 10;
     const defR = port.radius_M + 85;
     for (let s = 0; s < ships.length; s += 1) {
@@ -97,17 +103,20 @@ export function stepPortCaptureAndDocking(
         if (flagship !== null && ship.id === flagship.id) flagshipInside = true;
       } else if (ship.faction === 'enemy') {
         if (d <= defR) enemiesDefending += 1;
-        if (d <= capR + 8 && ship.aiMem.isTaskForceFlagship) hasEnemyTaskForceFlagship = true;
+        if (d <= capR + 8 && ship.aiMem.isTaskForceFlagship) {
+          claimingTaskForceFaction = ship.slots[0]?.def.faction ?? port.arsenalFaction;
+        }
       }
     }
 
     if (port.faction === 'player') {
-      if (!port.isHomePort && hasEnemyTaskForceFlagship) {
+      if (!port.isHomePort && claimingTaskForceFaction !== null) {
         if (alliesInside === 0) {
           port.captureProgress = Math.max(0, port.captureProgress - dt / PORT_RECLAIM_DURATION_S);
           if (port.captureState !== 'contested') { port.captureState = 'contested'; bumpPortRevision(); }
           if (port.captureProgress <= 0) {
             port.faction = 'enemy';
+            port.arsenalFaction = claimingTaskForceFaction;
             port.captureState = 'secure';
             port.buildProgress = 0;
             port.buildBlueprintId = null;
@@ -146,6 +155,7 @@ export function stepPortCaptureAndDocking(
 
         if (port.captureProgress >= 1) {
           port.faction = 'player';
+          port.arsenalFaction = progression.playerFaction;
           port.captureProgress = 1;
           port.captureState = 'secure';
           port.buildProgress = 0;

@@ -89,10 +89,11 @@ export class Ship {
       const def = getBlockDef(block.blockId);
       const slot: ShipSlot = {
         index, gx: block.gx, gy: block.gy, localX_M: block.gx * CELL_SIZE_M, localY_M: block.gy * CELL_SIZE_M,
-        distFromCore: Math.hypot(block.gx, block.gy), wettedAreaFactor: def.shape === 'wedge' ? 0.5 : 1.0,
+        distFromCore: Math.hypot(block.gx, block.gy), wettedAreaFactor: (def.shape === 'wedge' ? 0.5 : 1.0) * def.dragMult,
         def, rotation: block.rotation, fireGroup: resolveBlockWeaponGroup(def, block.fireGroup),
         neighbors: [-1, -1, -1, -1], alive: false, hp: def.maxHp, collider: null,
-        thrustRatio: 0, gimbalRad: 0, turretAngleRad: block.rotation * (Math.PI * 0.5), weaponCooldownS: 0, justRegrewS: 0,
+        thrustRatio: 0, gimbalRad: 0, turretAngleRad: block.rotation * (Math.PI * 0.5),
+        weaponCooldownS: 0, burstRemaining: 0, burstTimerS: 0, justRegrewS: 0,
       };
       this.coordToSlot.set(packGridCoord(block.gx, block.gy), index);
       return slot;
@@ -158,6 +159,8 @@ export class Ship {
     slot.alive = true;
     slot.hp = slot.def.maxHp;
     slot.weaponCooldownS = 0;
+    slot.burstRemaining = 0;
+    slot.burstTimerS = 0;
     slot.turretAngleRad = slot.rotation * (Math.PI * 0.5);
     this.aliveCount += 1;
     this.hullRevision += 1;
@@ -177,6 +180,8 @@ export class Ship {
     slot.thrustRatio = 0;
     slot.gimbalRad = 0;
     slot.weaponCooldownS = 0;
+    slot.burstRemaining = 0;
+    slot.burstTimerS = 0;
     slot.justRegrewS = 0;
     this.aliveCount -= 1;
     this.hullRevision += 1;

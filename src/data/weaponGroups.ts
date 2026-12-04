@@ -71,9 +71,9 @@ export function getWeaponGroupMeta(group: WeaponGroup): WeaponGroupMeta {
 export function getDefaultWeaponGroup(def: BlockDef): WeaponGroup {
   const w = def.weapon;
   if (w === undefined) return 1;
-  if (w.pointDefense) return 'auto';
-  if (w.projectileStyle === 'missile') return 2;
-  if (w.projectileStyle === 'torpedo') return 3;
+  if (w.pointDefense || w.projectileStyle === 'sam_interceptor') return 'auto';
+  if (w.projectileStyle === 'missile' || w.projectileStyle === 'hypersonic') return 2;
+  if (w.projectileStyle === 'torpedo' || w.projectileStyle === 'rocket') return 3;
   return 1;
 }
 
@@ -94,4 +94,23 @@ export function weaponGroupToBit(group: WeaponGroup): number {
   if (group === 2) return 2;
   if (group === 3) return 4;
   return 0;
+}
+
+export function formatDrydockBlockTag(def: BlockDef, locked: boolean, effectiveC: number, intelPct: number): string {
+  if (locked) {
+    return intelPct > 0 ? `Locked • ${effectiveC} C (${intelPct}%)` : `Locked • ${effectiveC} C`;
+  }
+  if (def.thrustKN > 0) return `${def.thrustKN} kN • ${def.pointCost} P`;
+  const w = def.weapon;
+  if (w !== undefined) {
+    if (w.projectileStyle === 'sam_interceptor') return `SAM PD ×${w.burstCount} • ${def.pointCost} P`;
+    if (w.pointDefense) return `${w.projectileStyle === 'laser_bolt' ? 'Laser PD' : 'CIWS Auto'} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'hypersonic') return `Hypersonic • ${def.pointCost} P`;
+    if (w.projectileStyle === 'missile') return `Msl ×${w.salvoCount} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'rocket') return `Rkt ×${w.burstCount} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'torpedo') return `Torp ×${w.salvoCount} • ${def.pointCost} P`;
+    const mult = w.burstCount > 1 ? `×${w.burstCount}` : w.salvoCount > 1 ? `×${w.salvoCount}` : '';
+    return `${w.damage}${mult} dmg • ${def.pointCost} P`;
+  }
+  return `${def.massT}t • ${def.maxHp} HP • ${def.pointCost} P`;
 }

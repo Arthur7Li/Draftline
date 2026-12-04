@@ -92,10 +92,11 @@ export function collectExplosionSplashHits(
       const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
       const dist = Math.hypot(sx - hx, sy - hy);
       if (dist < splashRadius_M) {
+        const resist = slot.def.splashResist;
         outShipHits.push({
           shipId: ship.id,
           slotIndex: i,
-          damage: projDamage * (1 - dist / splashRadius_M) * SPLASH_DAMAGE_FACTOR,
+          damage: projDamage * (1 - dist / splashRadius_M) * SPLASH_DAMAGE_FACTOR * (1 - resist),
         });
       }
     }

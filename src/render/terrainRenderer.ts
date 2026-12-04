@@ -1,4 +1,5 @@
 import type { Graphics } from 'pixi.js';
+import { getHomePortLayout } from '../data/portSpecs';
 import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView } from '../sim/worldTypes';
 import { drawArenaPerimeter } from './vectorShapes';
 
@@ -92,21 +93,27 @@ export function drawDynamicPorts(
         g.stroke({ width: 0.7, color: port.faction === 'player' ? 0x67e8f9 : 0xf87171, alpha: 0.9 });
       }
     } else {
-      drawPolygonPts(g, port.x_M, port.y_M, 34, 6);
+      const style = getHomePortLayout(port.arsenalFaction).citadelStyle;
+      const sides = style === 'soviet_bastion' ? 8 : 6;
+      const spokeCount = style === 'pacific_hex' ? 3 : 6;
+      const outerR = style === 'soviet_bastion' ? 36 : style === 'pacific_hex' ? 33 : 34;
+      const rot = style === 'soviet_bastion' ? Math.PI * 0.125 : 0;
+      const hubAccent = style === 'soviet_bastion' ? 0xf87171 : style === 'pacific_hex' ? 0x10b981 : 0x67e8f9;
+      drawPolygonPts(g, port.x_M, port.y_M, outerR, sides, rot);
       g.stroke({ width: 0.45, color, alpha: 0.55 });
-      drawPolygonPts(g, port.x_M, port.y_M, rCore, 6);
-      g.fill({ color: 0x0f172a, alpha: 0.94 });
+      drawPolygonPts(g, port.x_M, port.y_M, rCore, sides, rot);
+      g.fill({ color: style === 'soviet_bastion' ? 0x1c1215 : 0x0f172a, alpha: 0.94 });
       g.stroke({ width: 0.5, color, alpha: 0.98 });
-      drawPolygonPts(g, port.x_M, port.y_M, rCore * 0.55, 6, Math.PI / 6);
-      g.stroke({ width: 0.3, color: 0x67e8f9, alpha: 0.72 });
-      for (let p = 0; p < 6; p += 1) {
-        const a = (p / 6) * Math.PI * 2;
+      drawPolygonPts(g, port.x_M, port.y_M, rCore * 0.55, sides, rot + Math.PI / sides);
+      g.stroke({ width: 0.3, color: hubAccent, alpha: 0.72 });
+      for (let p = 0; p < spokeCount; p += 1) {
+        const a = (p / spokeCount) * Math.PI * 2;
         g.moveTo(port.x_M + Math.cos(a) * (rCore + 1.5), port.y_M + Math.sin(a) * (rCore + 1.5));
-        g.lineTo(port.x_M + Math.cos(a) * 35.5, port.y_M + Math.sin(a) * 35.5);
+        g.lineTo(port.x_M + Math.cos(a) * (outerR + 1.5), port.y_M + Math.sin(a) * (outerR + 1.5));
       }
       g.stroke({ width: 0.65, color, alpha: 0.78 });
       g.circle(port.x_M, port.y_M, 3.6);
-      g.fill({ color: 0x67e8f9, alpha: 0.95 });
+      g.fill({ color: hubAccent, alpha: 0.95 });
     }
 
     // Tier indicator pips (1-3 dots below port hub)

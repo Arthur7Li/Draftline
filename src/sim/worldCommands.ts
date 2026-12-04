@@ -69,7 +69,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       break;
     }
     case 'spawn_skirmish_wave': {
-      spawnSkirmishWave(host, host.getPrng(), cmd.perSideCount ?? 4);
+      spawnSkirmishWave(host, host.getPrng(), cmd.perSideCount ?? 4, cmd.enemyFaction, cmd.allyFaction);
       break;
     }
     case 'set_flagship_ai': {

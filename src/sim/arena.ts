@@ -29,7 +29,7 @@ export interface MutablePortRecord {
   radius_M: number;
   faction: PortFactionId;
   readonly portType: PortType;
-  readonly arsenalFaction: ArsenalFactionId;
+  arsenalFaction: ArsenalFactionId;
   tier: 1 | 2 | 3;
   readonly isHomePort: boolean;
   captureProgress: number;

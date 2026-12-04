@@ -1,7 +1,7 @@
 import { DIR_DX, DIR_DY, getBlockDef, getSolidFaces, OPPOSITE_DIR } from '../data/blocks';
 import { cycleWeaponGroup, resolveBlockWeaponGroup } from '../data/weaponGroups';
 import type { BlockRotation, BlockShape } from '../schemas/block';
-import type { BlueprintBlock, WeaponGroup } from '../schemas/blueprint';
+import { isCoreBlockId, type BlueprintBlock, type WeaponGroup } from '../schemas/blueprint';
 import { packGridCoord } from './shipTypes';
 
 export const DRY_MAX_GX = 32;
@@ -230,7 +230,7 @@ export function findConnectedCluster(
   const result = new Set<number>();
   const startKey = packGridCoord(gx, gy);
   const start = cells.get(startKey);
-  if (start === undefined || start.blockId === 'core:command') return result;
+  if (start === undefined || isCoreBlockId(start.blockId)) return result;
   const queue: BlueprintBlock[] = [start];
   result.add(startKey);
   for (let i = 0; i < queue.length; i += 1) {

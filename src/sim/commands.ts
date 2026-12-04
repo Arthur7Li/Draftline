@@ -1,5 +1,6 @@
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { AdmiraltyUpgradeId, PortDistributionMode, PortType } from '../schemas/campaign';
+import type { ArsenalFactionId } from '../schemas/faction';
 import type { FactionId } from './shipTypes';
 
 export type SimCommand =
@@ -16,7 +17,12 @@ export type SimCommand =
     }
   | { readonly type: 'repair_ship' }
   | { readonly type: 'respawn_targets' }
-  | { readonly type: 'spawn_skirmish_wave'; readonly perSideCount?: number }
+  | {
+      readonly type: 'spawn_skirmish_wave';
+      readonly perSideCount?: number;
+      readonly enemyFaction?: ArsenalFactionId | 'mixed';
+      readonly allyFaction?: ArsenalFactionId | 'mixed';
+    }
   | { readonly type: 'set_flagship_ai'; readonly enabled: boolean }
   | { readonly type: 'replace_flagship'; readonly blueprint: ShipBlueprint }
   | { readonly type: 'update_flagship_bindings'; readonly blueprint: ShipBlueprint }

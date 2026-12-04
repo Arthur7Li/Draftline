@@ -1,5 +1,6 @@
 import type { BlockRotation } from '../schemas/block';
 import { ShipBlueprintSchema, type BlueprintBlock, type ShipBlueprint } from '../schemas/blueprint';
+import { FACTION_PACKS } from './factions/index';
 import { AEGIS_DESTROYER_BLUEPRINT, SALVAGE_TENDER_BLUEPRINT, VISBY_STEALTH_BLUEPRINT, ZUMWALT_RAIL_BLUEPRINT } from './factions/natoBlueprints';
 
 export { AEGIS_DESTROYER_BLUEPRINT, SALVAGE_TENDER_BLUEPRINT, VISBY_STEALTH_BLUEPRINT, ZUMWALT_RAIL_BLUEPRINT };
@@ -283,13 +284,10 @@ export const BARE_CORE_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse({
 
 export const BUILTIN_BLUEPRINTS: readonly ShipBlueprint[] = [
   STARTER_KEEL_BLUEPRINT,
-  SALVAGE_TENDER_BLUEPRINT,
   GUNBOAT_STRIKER_BLUEPRINT,
-  VISBY_STEALTH_BLUEPRINT,
   CORVETTE_MK1_BLUEPRINT,
-  ZUMWALT_RAIL_BLUEPRINT,
   FRIGATE_ARTILLERY_BLUEPRINT,
-  AEGIS_DESTROYER_BLUEPRINT,
+  ...FACTION_PACKS.flatMap((pack) => pack.blueprints),
   TARGET_BARGE_BLUEPRINT,
   BARE_CORE_BLUEPRINT,
 ];

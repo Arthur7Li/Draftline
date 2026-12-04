@@ -1,3 +1,4 @@
+import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import { getHomePortLayout } from '../data/portSpecs';
 import {
   CampaignConfigSchema,
@@ -14,19 +15,8 @@ import {
 import { SeededPrng } from './prng';
 import { SpatialCircleGrid } from './spatialObstacles';
 
-const PORT_NAMES: readonly string[] = [
-  'Bravo Outpost', 'Kestrel Anchorage', 'Trident Cay', 'Ironclad Cove',
-  'Vanguard Reef', 'Corsair Sound', 'Bastion Atoll', 'Sentinel Haven',
-  'Meridian Point', 'Polaris Base', 'Sovereign Shoal', 'Valkyrie Pier',
-  'Aegis Berth', 'Tempest Dock', 'Redoubt Isle', 'Horizon Quay',
-  'Dreadnought Bay', 'Siren Harbor', 'Harpoon Point', 'Atlas Anchorage',
-  'Scylla Reach', 'Osprey Strait', 'Citadel Shoal', 'Halcyon Basin',
-];
-
-const ELITE_NAMES: readonly string[] = [
-  'TF Vanguard Agent', 'Apex Rail Hunter', 'Aegis Hunter-Killer', 'Stealth Raider Alpha',
-  'Task Force Nemesis', 'Trident Enforcer', 'Iron Horizon Elite', 'Phantom Strike Grp',
-  'Tempest Spearhead', 'Redline Interceptor', 'Blackwater Flotilla', 'Monarch Hunter Grp',
+const FALLBACK_PORTS: readonly string[] = [
+  'Bravo Outpost', 'Kestrel Anchorage', 'Trident Cay', 'Ironclad Cove', 'Vanguard Reef', 'Corsair Sound',
 ];
 
 function isClearOfPortsAndBounds(
@@ -57,31 +47,20 @@ function isClearOfLocal(x: number, y: number, radius: number, items: readonly Ca
   return true;
 }
 
-function selectGarrisonBlueprints(tier: 1 | 2 | 3, prng: SeededPrng): readonly string[] {
-  if (tier === 1) return ['core:gunboat_striker', 'core:gunboat_striker'];
-  if (tier === 2) {
-    return prng.next() < 0.5 ? ['core:corvette_mk1', 'nato:visby_stealth'] : ['core:frigate_artillery', 'core:gunboat_striker'];
-  }
-  return prng.next() < 0.5 ? ['nato:zumwalt_rail', 'core:corvette_mk1'] : ['nato:aegis_destroyer', 'nato:visby_stealth'];
+function pickRoster(rosters: readonly (readonly string[])[], prng: SeededPrng): readonly string[] {
+  return rosters[Math.floor(prng.next() * rosters.length)] ?? rosters[0] ?? ['core:gunboat_striker'];
 }
 
-function selectEliteBlueprints(tier: 1 | 2 | 3, prng: SeededPrng): readonly string[] {
-  if (tier === 1) return ['nato:visby_stealth', 'core:gunboat_striker'];
-  if (tier === 2) return ['nato:zumwalt_rail', 'nato:visby_stealth'];
-  return prng.next() < 0.5
-    ? ['nato:aegis_destroyer', 'nato:visby_stealth', 'core:corvette_mk1']
-    : ['nato:zumwalt_rail', 'core:frigate_artillery', 'nato:visby_stealth'];
-}
-
-function formatPortName(index: number): string {
-  const base = PORT_NAMES[index % PORT_NAMES.length] ?? `Sector Port ${index + 1}`;
-  const cycle = Math.floor(index / PORT_NAMES.length);
+function formatPoolName(pool: readonly string[], index: number, fallbackPrefix: string): string {
+  const list = pool.length > 0 ? pool : FALLBACK_PORTS;
+  const base = list[index % list.length] ?? `${fallbackPrefix} ${index + 1}`;
+  const cycle = Math.floor(index / list.length);
   return cycle === 0 ? base : `${base} ${cycle === 1 ? 'II' : cycle === 2 ? 'III' : cycle + 1}`;
 }
 
 /**
  * Pure deterministic procedural Campaign theater generator (3-24 km scale):
- * radial Naval Ports, O(1)-checked archipelago chains, Resource Shoals, and roaming Elite Agents.
+ * radial Naval Ports across angular Rival Faction Sectors, archipelago chains, Shoals & Elite Agents.
  */
 export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): CampaignWorldPlan {
   const config = CampaignConfigSchema.parse(rawConfig);
@@ -89,17 +68,30 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
   const half = Math.round(config.worldSizeKm * 500);
   const areaScale = Math.pow(config.worldSizeKm / 8, 1.45);
 
-  // 1. Naval Ports (Home Citadel anchored at (0, 0) + Poisson-spaced radial ports)
-  const homeRadius = getHomePortLayout('nato').baseRadius_M;
+  const playerPack = getFactionPack(config.playerFaction);
+  const available = getAvailableFactions();
+  const rivalPacks = available.filter((p) => p.meta.id !== playerPack.meta.id);
+  const sectorPool = rivalPacks.length > 0 ? rivalPacks : [playerPack];
+  const sectorPhase = prng.nextRange(0, Math.PI * 2);
+  const pickSectorPack = (x: number, y: number) => {
+    const normAngle = (((Math.atan2(y, x) - sectorPhase) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const idx = Math.floor((normAngle / (Math.PI * 2)) * sectorPool.length) % sectorPool.length;
+    return sectorPool[idx] ?? playerPack;
+  };
+
+  // 1. Naval Ports (Player Home Citadel at (0, 0) + Starter Trade Hub + Rival Faction Sectors)
+  const homeRadius = getHomePortLayout(playerPack.meta.id).baseRadius_M;
   const ports: CampaignPortPlan[] = [{
-    id: 'port_home', name: 'Alpha Home Harbor', x_M: 0, y_M: 0,
-    radius_M: homeRadius, faction: 'player', portType: 'home', arsenalFaction: 'nato', tier: 1, isHomePort: true,
+    id: 'port_home', name: playerPack.meta.homePortName, x_M: 0, y_M: 0,
+    radius_M: homeRadius, faction: 'player', portType: 'home', arsenalFaction: playerPack.meta.id, tier: 1, isHomePort: true,
   }];
 
   const earlyTypes: readonly PortType[] = ['shipyard', 'defense', 'trade'];
   const extraPorts = Math.max(3, Math.min(48, Math.round(11 * areaScale * config.portScale)));
   const portMargin = Math.min(260, Math.round(half * 0.1));
   const baseMinSpacing = Math.max(340, Math.min(720, half * 0.2));
+  const sectorPortCount = new Map<string, number>();
+
   for (let pIdx = 0; pIdx < extraPorts; pIdx += 1) {
     let minSpacing = baseMinSpacing;
     for (let attempt = 0; attempt < 90; attempt += 1) {
@@ -127,15 +119,18 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
             : tier === 3
               ? (roll < 0.4 ? 'defense' : roll < 0.75 ? 'shipyard' : 'trade')
               : (roll < 0.36 ? 'trade' : roll < 0.68 ? 'defense' : 'shipyard');
+      const portPack = pIdx === 0 ? playerPack : pickSectorPack(x, y);
+      const nameSeq = sectorPortCount.get(portPack.meta.id) ?? 0;
+      sectorPortCount.set(portPack.meta.id, nameSeq + 1);
       ports.push({
         id: `port_${pIdx + 1}`,
-        name: formatPortName(pIdx),
+        name: formatPoolName(portPack.meta.portNamePool, nameSeq, 'Sector Port'),
         x_M: Math.round(x),
         y_M: Math.round(y),
         radius_M: tier === 1 ? 44 : tier === 2 ? 48 : 54,
         faction,
         portType,
-        arsenalFaction: 'nato',
+        arsenalFaction: portPack.meta.id,
         tier,
         isHomePort: false,
       });
@@ -214,11 +209,11 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
     }
   }
 
-  // 4. Fleets: Allied Home Escort + Port Garrisons + Roaming Elite "Agents"
+  // 4. Fleets: Allied Home Escort + Sector Port Garrisons + Roaming Elite "Agents"
   const homePatrolR = homeRadius + 44;
   const fleets: CampaignFleetPlan[] = [{
-    id: 'fleet_home_guard', name: 'Alpha Harbor Patrol', faction: 'player', isElite: false, tier: 1,
-    blueprintIds: ['core:gunboat_striker'], x_M: homePatrolR, y_M: 0, headingRad: Math.PI * 0.5,
+    id: 'fleet_home_guard', name: `${playerPack.meta.homePortName} Guard`, faction: 'player', arsenalFaction: playerPack.meta.id, isElite: false, tier: 1,
+    blueprintIds: [playerPack.portDoctrine.alliedPatrolBlueprintId], x_M: homePatrolR, y_M: 0, headingRad: Math.PI * 0.5,
     patrolWaypoints: [
       { x_M: homePatrolR, y_M: 0 }, { x_M: 0, y_M: homePatrolR },
       { x_M: -homePatrolR, y_M: 0 }, { x_M: 0, y_M: -homePatrolR },
@@ -236,10 +231,11 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
       wp.push({ x_M: Math.round(port.x_M + Math.cos(a) * orbitR), y_M: Math.round(port.y_M + Math.sin(a) * orbitR) });
     }
     const start = wp[0] ?? { x_M: port.x_M + orbitR, y_M: port.y_M };
+    const pDoc = getFactionPack(port.arsenalFaction).portDoctrine;
     fleets.push({
       id: `garrison_${port.id}`, name: `${port.name} Guard`, faction: port.faction === 'player' ? 'player' : 'enemy',
-      isElite: false, tier: port.tier,
-      blueprintIds: port.faction === 'player' ? ['core:gunboat_striker'] : selectGarrisonBlueprints(port.tier, prng),
+      arsenalFaction: port.arsenalFaction, isElite: false, tier: port.tier,
+      blueprintIds: port.faction === 'player' ? [playerPack.portDoctrine.alliedPatrolBlueprintId] : pickRoster(pDoc.garrisonRosters[port.tier], prng),
       x_M: start.x_M, y_M: start.y_M, headingRad: offsetAngle + Math.PI * 0.5, patrolWaypoints: wp,
     });
   }
@@ -258,11 +254,12 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
     const spawnPt = waypoints[0] ?? { x_M: half * 0.6, y_M: 0 };
     const rNorm = Math.hypot(spawnPt.x_M, spawnPt.y_M) / half;
     const tier: 1 | 2 | 3 = rNorm < 0.44 ? 1 : rNorm < 0.68 ? 2 : 3;
+    const elitePack = pickSectorPack(spawnPt.x_M, spawnPt.y_M);
     fleets.push({
       id: `elite_agent_${e + 1}`,
-      name: ELITE_NAMES[e % ELITE_NAMES.length] ?? `Elite Agent ${e + 1}`,
-      faction: 'enemy', isElite: true, tier,
-      blueprintIds: selectEliteBlueprints(tier, prng),
+      name: formatPoolName(elitePack.meta.eliteNamePool, e, 'Elite Agent'),
+      faction: 'enemy', arsenalFaction: elitePack.meta.id, isElite: true, tier,
+      blueprintIds: pickRoster(elitePack.portDoctrine.eliteRosters[tier], prng),
       x_M: spawnPt.x_M, y_M: spawnPt.y_M, headingRad: baseAngle + Math.PI * 0.5, patrolWaypoints: waypoints,
     });
   }

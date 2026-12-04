@@ -108,6 +108,7 @@ export class AppSession {
   };
 
   startCampaign = (config: CampaignConfig): void => {
+    this.editor.setActiveFaction(config.playerFaction);
     this.launchWorld(new World({
       mode: 'campaign',
       difficulty: config.difficulty,

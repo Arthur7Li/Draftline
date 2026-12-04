@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getAvailableFactions, getFactionPack, getFactionStarterBlueprints } from '../data/blocks';
+import { BUILTIN_BLUEPRINTS } from '../data/blueprints';
 import {
   DEFAULT_CAMPAIGN_CONFIG,
   WORLD_SIZE_PRESETS,
   type CampaignConfig,
   type DifficultyMode,
-  type StarterShipId,
   type WorldSizePresetId,
 } from '../schemas/campaign';
 import { generateCampaignWorld } from '../sim/campaignGenerator';
@@ -56,6 +57,8 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
 
   const eliteCount = plan.fleets.filter((f) => f.isElite).length;
   const areaKm2 = Math.round(config.worldSizeKm * config.worldSizeKm);
+  const availableFactions = getAvailableFactions();
+  const starterBps = getFactionStarterBlueprints(config.playerFaction, BUILTIN_BLUEPRINTS);
 
   return (
     <div className="pointer-events-auto fixed inset-0 flex items-center justify-center overflow-y-auto bg-slate-950/92 p-4 font-mono text-slate-100">
@@ -158,6 +161,35 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </div>
 
               <div>
+                <div className="mb-1 text-[11px] font-semibold text-slate-300">PLAYABLE FACTION DOCTRINE</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {availableFactions.map((pack) => {
+                    const active = config.playerFaction === pack.meta.id;
+                    const hex = `#${pack.meta.accentColor.toString(16).padStart(6, '0')}`;
+                    return (
+                      <button
+                        key={pack.meta.id}
+                        type="button"
+                        onClick={() => setConfig((c) => ({
+                          ...c,
+                          playerFaction: pack.meta.id,
+                          starterShipId: getFactionPack(pack.meta.id).starterShipIds[0] ?? c.starterShipId,
+                        }))}
+                        className={`cursor-pointer rounded border p-1.5 text-left transition ${
+                          active ? 'bg-slate-900 text-white shadow' : 'border-slate-700 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                        }`}
+                        style={active ? { borderColor: hex } : undefined}
+                      >
+                        <div className="text-[11px] font-bold" style={{ color: hex }}>{pack.meta.code}</div>
+                        <div className="text-[10px] font-semibold text-slate-200">{pack.meta.name}</div>
+                        <div className="text-[9px] text-slate-400">{pack.meta.playstyleTags.slice(0, 2).join(' • ')}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <div className="mb-1 text-[11px] font-semibold text-slate-300">DIFFICULTY & PROGRESSION RULES</div>
                 <div className="grid grid-cols-2 gap-2">
                   {([
@@ -186,21 +218,18 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               <div>
                 <div className="mb-1 text-[11px] font-semibold text-slate-300">STARTER GUNBOAT (260 P BUDGET)</div>
                 <div className="grid grid-cols-2 gap-2">
-                  {([
-                    ['core:gunboat_striker', 'Gunboat Striker (25 blk)'],
-                    ['core:starter_keel', 'Starter Keel (15 blk)'],
-                  ] as readonly [StarterShipId, string][]).map(([id, label]) => (
+                  {starterBps.map((bp) => (
                     <button
-                      key={id}
+                      key={bp.id}
                       type="button"
-                      onClick={() => setConfig((c) => ({ ...c, starterShipId: id }))}
+                      onClick={() => setConfig((c) => ({ ...c, starterShipId: bp.id }))}
                       className={`cursor-pointer rounded border px-2.5 py-1.5 text-xs font-medium ${
-                        config.starterShipId === id
+                        config.starterShipId === bp.id
                           ? 'border-sky-400 bg-sky-900/60 text-sky-200'
                           : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      {label}
+                      {bp.name} ({bp.blocks.length} blk)
                     </button>
                   ))}
                 </div>
