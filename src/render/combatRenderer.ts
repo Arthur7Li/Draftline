@@ -45,8 +45,12 @@ export class CombatRenderer {
 
     for (let i = 0; i < state.ships.length; i += 1) {
       const s = state.ships[i];
-      if (s === undefined || !s.isTaskForceFlagship) continue;
+      if (s === undefined || (!s.isTaskForceFlagship && !s.isGrandArmada)) continue;
       const pulse = 0.6 + 0.35 * Math.sin(state.simTimeS * 6);
+      if (s.isGrandArmada) {
+        g.circle(s.x_M, s.y_M, 16.5);
+        g.stroke({ width: 0.42, color: 0xfacc15, alpha: pulse });
+      }
       g.circle(s.x_M, s.y_M, 13.5);
       g.stroke({ width: 0.32, color: 0xef4444, alpha: pulse });
       g.circle(s.x_M, s.y_M, 11.2);

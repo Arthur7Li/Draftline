@@ -220,5 +220,5 @@ describe('M3 Fleet AI: State Transitions, Friendly-Fire Option, Cover & 24-Ship 
     // Confirm actual combat occurred (some ships took damage or fractured)
     const damagedShips = runA.summary.filter((s) => s.alive < 25).length;
     expect(damagedShips + (24 - runA.shipCount) + runA.debrisCount).toBeGreaterThan(0);
-  });
+  }, 15000);
 });

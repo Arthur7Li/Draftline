@@ -133,7 +133,17 @@ export function drawChartCanvas(canvas: HTMLCanvasElement, props: ChartDrawInput
     const b = props.fleetBlips[i];
     if (b === undefined) continue;
     const [fx, fy] = toPx(b.x_M, b.y_M);
-    if (b.missionType === 'counter_attack' || b.missionType === 'assault') {
+    if (b.isGrandArmada) {
+      if (b.targetX_M !== null && b.targetY_M !== null) {
+        const [tx, ty] = toPx(b.targetX_M, b.targetY_M);
+        ctx.save(); ctx.setLineDash([5, 3]); ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+        ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
+      }
+      const r = isExpanded ? 7.2 : 4.8;
+      ctx.fillStyle = '#ef4444'; ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(fx, fy - r); ctx.lineTo(fx + r, fy); ctx.lineTo(fx, fy + r); ctx.lineTo(fx - r, fy); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else if (b.missionType === 'counter_attack' || b.missionType === 'assault') {
       if (b.targetX_M !== null && b.targetY_M !== null) {
         const [tx, ty] = toPx(b.targetX_M, b.targetY_M);
         ctx.save(); ctx.setLineDash([4, 3]);

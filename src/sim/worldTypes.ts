@@ -1,3 +1,4 @@
+import type { CampaignSave } from '../schemas/campaignSave';
 import type {
   AdmiraltyUpgradeId,
   CampaignConfig,
@@ -22,6 +23,7 @@ export interface WorldOptions {
   /** Default false (same-faction pass-through). Set true for Hardcore/Realistic Mode. */
   readonly friendlyFire?: boolean;
   readonly campaign?: CampaignConfig;
+  readonly campaignSave?: CampaignSave;
 }
 
 export interface ReadonlyPortTurretView {
@@ -81,11 +83,33 @@ export type FleetMissionType =
   | 'patrol'
   | 'scramble'
   | 'counter_attack'
+  | 'grand_armada'
   | 'harvester'
   | 'convoy'
   | 'reinforce'
   | 'assault';
 export type TheaterAlertLevel = 0 | 1 | 2 | 3;
+export type CampaignVictoryPhase = 'expanding' | 'grand_armada' | 'victory';
+
+export interface ReadonlyGrandArmadaEntry {
+  readonly fleetId: string;
+  readonly name: string;
+  readonly arsenalFaction: ArsenalFactionId;
+  readonly alive: boolean;
+  readonly x_M: number;
+  readonly y_M: number;
+}
+
+export interface ReadonlyCampaignVictoryView {
+  readonly phase: CampaignVictoryPhase;
+  readonly dismissed: boolean;
+  readonly portControlRatio: number;
+  readonly triggerThreshold: number;
+  readonly portsNeededForFinale: number;
+  readonly armadas: readonly ReadonlyGrandArmadaEntry[];
+  readonly enemyShipsSunk: number;
+  readonly elitesSunk: number;
+}
 
 export interface ReadonlySkirmishBlipView {
   readonly id: number;
@@ -117,6 +141,7 @@ export interface ReadonlyFleetBlipView {
   readonly targetX_M: number | null;
   readonly targetY_M: number | null;
   readonly active: boolean;
+  readonly isGrandArmada?: boolean;
   readonly shipCount: number;
 }
 
@@ -193,6 +218,7 @@ export interface ReadonlyCampaignProgressionView {
   readonly upgrades: readonly ReadonlyAdmiraltyUpgradeView[];
   readonly wreckBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null;
   readonly bankingBeam: ReadonlyBankingBeamView | null;
+  readonly victory: ReadonlyCampaignVictoryView;
   readonly toasts: readonly ReadonlyCampaignToast[];
 }
 

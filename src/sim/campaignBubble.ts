@@ -13,6 +13,7 @@ export interface FleetRecord {
   readonly faction: 'player' | 'enemy';
   readonly arsenalFaction?: ArsenalFactionId;
   readonly isElite: boolean;
+  readonly isGrandArmada?: boolean;
   readonly tier: 1 | 2 | 3;
   readonly waypoints: readonly CampaignWaypoint[];
   blueprints: ShipBlueprint[];
@@ -85,11 +86,12 @@ export function stepFleetRecords(
         const dy = ty - f.y_M;
         const dist = Math.hypot(dx, dy);
         const speed = f.missionType === 'counter_attack' ? 15
-          : f.isElite ? 14
-            : f.missionType === 'reinforce' ? 13
-              : f.missionType === 'scramble' || f.missionType === 'assault' ? 12
-                : f.missionType === 'harvester' ? 11
-                  : f.missionType === 'convoy' ? 10 : 8;
+          : f.missionType === 'grand_armada' ? 13
+            : f.isElite ? 14
+              : f.missionType === 'reinforce' ? 13
+                : f.missionType === 'scramble' || f.missionType === 'assault' ? 12
+                  : f.missionType === 'harvester' ? 11
+                    : f.missionType === 'convoy' ? 10 : 8;
         if (dist < 18) {
           if (f.targetX_M === undefined && f.waypoints.length > 0) f.wpIndex = (f.wpIndex + 1) % f.waypoints.length;
         } else {
@@ -202,7 +204,7 @@ export function reconcileActiveBubble(
     for (let bIdx = 0; bIdx < f.blueprints.length; bIdx += 1) {
       const bp = f.blueprints[bIdx];
       if (bp === undefined) continue;
-      if (bIdx === 0 && f.missionType === 'counter_attack' && !f.flagshipAlive) continue;
+      if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && !f.flagshipAlive) continue;
       const offset = (bIdx - (f.blueprints.length - 1) * 0.5) * 26;
       let sx = f.x_M - Math.sin(f.headingRad) * offset;
       let sy = f.y_M + Math.cos(f.headingRad) * offset;
@@ -212,8 +214,9 @@ export function reconcileActiveBubble(
       if (bIdx === 0 && (f.missionType === 'harvester' || f.missionType === 'convoy')) {
         ship.aiMem.isCivilian = true;
       }
-      if (bIdx === 0 && f.missionType === 'counter_attack' && f.flagshipAlive) {
+      if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && f.flagshipAlive) {
         ship.aiMem.isTaskForceFlagship = true;
+        if (f.isGrandArmada) ship.aiMem.isGrandArmada = true;
         f.flagshipShipId = ship.id;
       }
       if (tx !== undefined && ty !== undefined) {
@@ -234,7 +237,7 @@ export function fillFleetBlipViews(fleets: readonly FleetRecord[], out: Readonly
     out.push({
       id: f.id, name: f.name, faction: f.faction, isElite: f.isElite, missionType: f.missionType, tier: f.tier,
       x_M: f.x_M, y_M: f.y_M, targetX_M: f.targetX_M ?? null, targetY_M: f.targetY_M ?? null,
-      active: f.state === 'active',
+      active: f.state === 'active', isGrandArmada: Boolean(f.isGrandArmada),
       shipCount: f.state === 'active' ? f.activeShipIds.length : f.blueprints.length,
     });
   }

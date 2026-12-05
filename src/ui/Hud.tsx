@@ -1,33 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getAvailableFactions } from '../data/blocks';
+import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { CombatRenderer } from '../render/combatRenderer';
 import type { ShipRenderer } from '../render/shipRenderer';
 import type { Viewport } from '../render/viewport';
 import type { PortDistributionMode, PortType } from '../schemas/campaign';
+import type { CampaignSave } from '../schemas/campaignSave';
 import type { ArsenalFactionId } from '../schemas/faction';
 import type { World } from '../sim/world';
 import { CampaignMinimap } from './CampaignMinimap';
+import { CampaignSavesModal } from './CampaignSavesModal';
+import { CampaignObjectiveBar, CampaignVictoryModal } from './CampaignVictoryModal';
 import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSnapshot';
 import { HudWeaponGroups } from './HudWeaponGroups';
 
 interface HudProps {
-  readonly world: World;
-  readonly viewport: Viewport;
-  readonly shipRenderer: ShipRenderer;
-  readonly combatRenderer: CombatRenderer;
-  readonly chartOpen: boolean;
-  readonly onOpenDrydock: () => void;
-  readonly onToggleChart: () => void;
-  readonly onExitToMenu: () => void;
+  readonly world: World; readonly viewport: Viewport; readonly shipRenderer: ShipRenderer; readonly combatRenderer: CombatRenderer;
+  readonly chartOpen: boolean; readonly onOpenDrydock: () => void; readonly onToggleChart: () => void; readonly onExitToMenu: () => void;
+  readonly onSaveCampaign: (slotId: string, slotName: string) => CampaignSave | null;
+  readonly onLoadCampaign: (save: CampaignSave) => void;
 }
 
 export function Hud({
-  world, viewport, shipRenderer, combatRenderer, chartOpen,
-  onOpenDrydock, onToggleChart, onExitToMenu,
+  world, viewport, shipRenderer, combatRenderer, chartOpen, onOpenDrydock, onToggleChart, onExitToMenu, onSaveCampaign, onLoadCampaign,
 }: HudProps) {
   const [snap, setSnap] = useState<HudSnapshot>(() => captureHudSnapshot(world, viewport, shipRenderer));
   const [arenaEnemyFaction, setArenaEnemyFaction] = useState<ArsenalFactionId | 'mixed'>('mixed');
+  const [showSaves, setShowSaves] = useState(false);
   const refresh = useCallback(() => {
     setSnap(captureHudSnapshot(world, viewport, shipRenderer));
   }, [world, viewport, shipRenderer]);
@@ -115,17 +114,17 @@ export function Hud({
         </dl>
 
         {isCampaign && prog !== null && (
-          <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-0.5 rounded border border-slate-800 bg-slate-900/75 px-2 py-1.5 font-mono text-[11px]">
-            <div>
-              <span className="text-slate-400">Banked </span>
-              <span className="font-bold text-amber-300">{prog.bankedC} C</span>
-              {prog.portNetwork.playerTradeRateCPerMin > 0 && (
-                <span className="ml-1 text-[10px] text-emerald-300">(+{prog.portNetwork.playerTradeRateCPerMin}/m)</span>
-              )}
+          <div className="mt-2 space-y-1.5">
+            <CampaignObjectiveBar victory={prog.victory} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} />
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 rounded border border-slate-800 bg-slate-900/75 px-2 py-1.5 font-mono text-[11px]">
+              <div>
+                <span className="text-slate-400">Banked </span><span className="font-bold text-amber-300">{prog.bankedC} C</span>
+                {prog.portNetwork.playerTradeRateCPerMin > 0 && <span className="ml-1 text-[10px] text-emerald-300">(+{prog.portNetwork.playerTradeRateCPerMin}/m)</span>}
+              </div>
+              <div className="text-right"><span className="text-slate-400">Hold </span><span className="font-bold text-cyan-300">{prog.unbankedR}/{prog.cargoCapR} R</span></div>
+              <div><span className="text-slate-400">Budget </span><span className="font-semibold text-sky-200">{prog.pCap} P</span></div>
+              <div className="text-right"><span className="text-slate-400">Ports </span><span className="text-emerald-300">{prog.portsControlled}/{prog.totalPorts}</span> <span className="text-slate-500">• Esc {prog.activeEscorts}/{prog.maxEscorts}</span></div>
             </div>
-            <div className="text-right"><span className="text-slate-400">Hold </span><span className="font-bold text-cyan-300">{prog.unbankedR}/{prog.cargoCapR} R</span></div>
-            <div><span className="text-slate-400">Budget </span><span className="font-semibold text-sky-200">{prog.pCap} P</span></div>
-            <div className="text-right"><span className="text-slate-400">Ports </span><span className="text-emerald-300">{prog.portsControlled}/{prog.totalPorts}</span> <span className="text-slate-500">• Esc {prog.activeEscorts}/{prog.maxEscorts}</span></div>
           </div>
         )}
 
@@ -221,9 +220,14 @@ export function Hud({
               </select>
             </>
           ) : (
-            <button type="button" onClick={onToggleChart} className="col-span-2 cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2.5 py-1.5 font-medium text-sky-200 hover:bg-sky-900/70">
-              {chartOpen ? 'Hide World Chart (M)' : 'World Chart (M)'}
-            </button>
+            <>
+              <button type="button" onClick={onToggleChart} className="cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2.5 py-1.5 font-medium text-sky-200 hover:bg-sky-900/70">
+                {chartOpen ? 'Hide Chart (M)' : 'World Chart (M)'}
+              </button>
+              <button type="button" onClick={() => setShowSaves(true)} className="cursor-pointer rounded border border-emerald-700/70 bg-emerald-950/60 px-2.5 py-1.5 font-medium text-emerald-200 hover:bg-emerald-900/70">
+                Saves
+              </button>
+            </>
           )}
           <button type="button" onClick={handleTogglePilot} className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${pilotAi ? 'border-violet-600/70 bg-violet-950/60 text-violet-200 hover:bg-violet-900/70' : 'border-slate-600 bg-slate-800/80 text-slate-200 hover:bg-slate-700'}`}>
             Pilot: {pilotAi ? 'AI (G)' : 'Manual (G)'}
@@ -261,23 +265,22 @@ export function Hud({
 
       {isCampaign && prog !== null && (
         <CampaignMinimap
-          bounds={snap.state.arenaBounds}
-          obstacles={snap.state.obstacles}
-          ports={snap.state.ports}
-          shoals={snap.state.shoals}
-          ships={snap.state.ships}
-          fleetBlips={snap.state.fleetBlips}
-          skirmishBlips={snap.state.skirmishBlips}
-          flagship={snap.state.flagship}
-          wreckBuoy={prog.wreckBuoy}
-          theaterAlert={prog.theaterAlert}
-          portNetwork={prog.portNetwork}
-          camera={snap.camera}
-          expanded={chartOpen}
-          onToggleExpanded={onToggleChart}
-          onFastTransitPort={handleFastTransit}
-          onSetTradeTaxShare={handleSetTradeTaxShare}
-          onSetPortUpgradePolicy={handleSetPortUpgradePolicy}
+          bounds={snap.state.arenaBounds} obstacles={snap.state.obstacles} ports={snap.state.ports} shoals={snap.state.shoals}
+          ships={snap.state.ships} fleetBlips={snap.state.fleetBlips} skirmishBlips={snap.state.skirmishBlips}
+          flagship={snap.state.flagship} wreckBuoy={prog.wreckBuoy} theaterAlert={prog.theaterAlert} portNetwork={prog.portNetwork}
+          camera={snap.camera} expanded={chartOpen} onToggleExpanded={onToggleChart} onFastTransitPort={handleFastTransit}
+          onSetTradeTaxShare={handleSetTradeTaxShare} onSetPortUpgradePolicy={handleSetPortUpgradePolicy}
+        />
+      )}
+      {isCampaign && showSaves && (
+        <CampaignSavesModal mode="ingame" onSaveToSlot={onSaveCampaign} onLoadSave={onLoadCampaign} onClose={() => setShowSaves(false)} />
+      )}
+      {isCampaign && prog !== null && prog.victory.phase === 'victory' && !prog.victory.dismissed && (
+        <CampaignVictoryModal
+          victory={prog.victory} factionName={getFactionPack(prog.playerFaction).meta.name}
+          portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} bankedC={prog.bankedC} simTimeS={snap.simTimeS}
+          onContinueSandbox={() => { world.enqueueCommand({ type: 'dismiss_victory' }); world.drainCommands(); refresh(); }}
+          onOpenSaves={() => setShowSaves(true)} onExitToMenu={onExitToMenu}
         />
       )}
     </div>

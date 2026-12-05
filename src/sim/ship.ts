@@ -114,7 +114,8 @@ export class Ship {
       massT: 0, inertiaTM2: 0, localComX_M: 0, localComY_M: 0, worldComX_M: x_M, worldComY_M: y_M,
       aimWorldX_M: this.aimWorldX_M, aimWorldY_M: this.aimWorldY_M, fireGroupsMask: this.fireGroupsMask,
       aiControlled: this.aiControlled, isElite: this.isElite, aiState: this.aiState,
-      aiRole: this.aiMem.role, aiEvading: this.aiMem.evading, isTaskForceFlagship: this.aiMem.isTaskForceFlagship,
+      aiRole: this.aiMem.role, aiEvading: this.aiMem.evading,
+      isTaskForceFlagship: this.aiMem.isTaskForceFlagship, isGrandArmada: this.aiMem.isGrandArmada,
       aiTargetId: this.aiTargetId, aliveCount: this.aliveCount, totalCount: this.slots.length,
       regrowCooldownS: 0, isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
     };
@@ -271,7 +272,8 @@ export class Ship {
     this.view.aimWorldX_M = this.aimWorldX_M; this.view.aimWorldY_M = this.aimWorldY_M;
     this.view.fireGroupsMask = this.fireGroupsMask; this.view.aiControlled = this.aiControlled; this.view.isElite = this.isElite;
     this.view.aiState = this.aiState; this.view.aiRole = this.aiMem.role; this.view.aiEvading = this.aiMem.evading;
-    this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship; this.view.aiTargetId = this.aiTargetId;
+    this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship; this.view.isGrandArmada = this.aiMem.isGrandArmada;
+    this.view.aiTargetId = this.aiTargetId;
     this.view.aliveCount = this.aliveCount; this.view.regrowCooldownS = this.regrowth.cooldownS;
     this.view.isReconstructing = this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
     this.view.hullRevision = this.hullRevision;

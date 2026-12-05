@@ -36,6 +36,26 @@ export class PortLogistics {
   getEnemyTreasuryC(): number { return this.treasury.enemyTreasuryC; }
   addAlliedTreasuryForTest(amountC: number): void { this.treasury.alliedTreasuryC += Math.max(0, amountC); }
 
+  exportState() {
+    return {
+      playerTaxShare: this.playerTaxShare, distributionMode: this.distributionMode,
+      priorityOrder: [...this.priorityOrder], alliedTreasuryC: this.treasury.alliedTreasuryC,
+      enemyTreasuryC: this.treasury.enemyTreasuryC, nextFleetSeq: this.nextFleetSeq,
+    };
+  }
+
+  importState(s: {
+    readonly playerTaxShare: number; readonly distributionMode: PortDistributionMode;
+    readonly priorityOrder: readonly PortType[]; readonly alliedTreasuryC: number;
+    readonly enemyTreasuryC: number; readonly nextFleetSeq: number;
+  }): void {
+    this.setPlayerTaxShare(s.playerTaxShare);
+    this.setUpgradePolicy(s.distributionMode, s.priorityOrder);
+    this.treasury.alliedTreasuryC = s.alliedTreasuryC;
+    this.treasury.enemyTreasuryC = s.enemyTreasuryC;
+    this.nextFleetSeq = s.nextFleetSeq;
+  }
+
   setPlayerTaxShare(share: number): void {
     this.playerTaxShare = Math.max(0, Math.min(0.9, Math.round(share * 100) / 100));
   }

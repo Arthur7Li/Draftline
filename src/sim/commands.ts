@@ -36,4 +36,5 @@ export type SimCommand =
   | { readonly type: 'fast_transit_port'; readonly portId: string }
   | { readonly type: 'bank_salvage_now' }
   | { readonly type: 'set_trade_tax_share'; readonly share: number }
-  | { readonly type: 'set_port_upgrade_policy'; readonly distributionMode: PortDistributionMode; readonly priorityOrder?: readonly PortType[] };
+  | { readonly type: 'set_port_upgrade_policy'; readonly distributionMode: PortDistributionMode; readonly priorityOrder?: readonly PortType[] }
+  | { readonly type: 'dismiss_victory' };

@@ -2,6 +2,7 @@ import { getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs'
 import type { BlockDef } from '../schemas/block';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { AdmiraltyUpgradeId, CampaignWorldPlan } from '../schemas/campaign';
+import type { CampaignSave } from '../schemas/campaignSave';
 import type { MutablePortRecord } from './arena';
 import { computeBlueprintPoints } from './blueprintStats';
 import {
@@ -10,7 +11,9 @@ import {
 } from './campaignBubble';
 import { createAlliedGarrisonFleet, findNearestAlliedPort, isEnemyWithinRadius, stepPortCaptureAndDocking } from './campaignPorts';
 import { CampaignProgression, type RefitValidation } from './campaignProgression';
+import { hydrateCampaignSave } from './campaignSave';
 import { CampaignStrategy } from './campaignStrategy';
+import { CampaignVictoryTracker } from './campaignVictory';
 import type { InternalProjectile } from './ordnance';
 import { hitPortTurretAlongSegment, stepPortDefenses } from './portDefenses';
 import { PortEcosystem } from './portEcosystem';
@@ -47,6 +50,7 @@ export class CampaignDirector {
   readonly strategy = new CampaignStrategy();
   readonly logistics = new PortLogistics();
   readonly ecosystem = new PortEcosystem();
+  readonly victory = new CampaignVictoryTracker();
   private readonly escortShipIds: number[] = [];
   private activeMutablePorts: readonly MutablePortRecord[] = [];
   private worldFriendlyFire = false;
@@ -59,7 +63,7 @@ export class CampaignDirector {
   private lastDeathY_M: number;
   private streamTimerS = 0;
 
-  constructor(plan: CampaignWorldPlan, host: CampaignWorldHost) {
+  constructor(plan: CampaignWorldPlan, host: CampaignWorldHost, save?: CampaignSave) {
     this.plan = plan;
     this.progression = new CampaignProgression(plan.config.playerFaction);
     this.focusX_M = plan.spawnX_M; this.focusY_M = plan.spawnY_M;
@@ -71,18 +75,20 @@ export class CampaignDirector {
     for (const isl of plan.islands) host.spawnObstacle(isl.x_M, isl.y_M, isl.radius_M);
     this.salvage.initShoals(plan.shoals);
 
-    const flagship = host.spawnShip(this.playerBlueprint, plan.spawnX_M, plan.spawnY_M, plan.spawnRotRad, 'player', false, 1);
-    host.setFlagshipId(flagship.id);
-
-    this.fleets = plan.fleets.map((f) => ({
-      id: f.id, name: f.name, faction: f.faction, arsenalFaction: f.arsenalFaction, isElite: f.isElite, tier: f.tier,
-      waypoints: f.patrolWaypoints, blueprints: f.blueprintIds.map(lookupBlueprintById),
-      activeShipIds: [], x_M: f.x_M, y_M: f.y_M, headingRad: f.headingRad,
-      wpIndex: Math.min(1, Math.max(0, f.patrolWaypoints.length - 1)),
-      state: 'dormant', respawnTimerS: 0, missionType: 'patrol', flagshipAlive: false, flagshipShipId: null,
-    }));
-    this.progression.setPortCounts(plan.ports.filter((p) => p.faction === 'player').length, plan.ports.length);
-    this.activeMutablePorts = host.getMutablePorts();
+    if (save !== undefined) {
+      this.fleets = []; this.activeMutablePorts = host.getMutablePorts(); this.fleets.push(...hydrateCampaignSave(save, this, host));
+    } else {
+      const flagship = host.spawnShip(this.playerBlueprint, plan.spawnX_M, plan.spawnY_M, plan.spawnRotRad, 'player', false, 1);
+      host.setFlagshipId(flagship.id);
+      this.fleets = plan.fleets.map((f) => ({
+        id: f.id, name: f.name, faction: f.faction, arsenalFaction: f.arsenalFaction, isElite: f.isElite, tier: f.tier,
+        waypoints: f.patrolWaypoints, blueprints: f.blueprintIds.map(lookupBlueprintById), activeShipIds: [],
+        x_M: f.x_M, y_M: f.y_M, headingRad: f.headingRad, wpIndex: Math.min(1, Math.max(0, f.patrolWaypoints.length - 1)),
+        state: 'dormant', respawnTimerS: 0, missionType: 'patrol', flagshipAlive: false, flagshipShipId: null,
+      }));
+      this.progression.setPortCounts(plan.ports.filter((p) => p.faction === 'player').length, plan.ports.length);
+      this.activeMutablePorts = host.getMutablePorts();
+    }
     this.reconcile(host); this.updateDockedPort(host);
   }
 
@@ -96,6 +102,10 @@ export class CampaignDirector {
   getActiveCapturePort(): ReadonlyActiveCaptureView | null { return this.activeCapturePort; }
   getActiveEscortCount(): number { return this.escortShipIds.length; }
   getFleets(): readonly FleetRecord[] { return this.fleets; }
+  getEscortShipIds(): readonly number[] { return this.escortShipIds; }
+  setEscortShipIds(ids: readonly number[]): void { this.escortShipIds.length = 0; this.escortShipIds.push(...ids); }
+  setFocus(x_M: number, y_M: number): void { this.focusX_M = x_M; this.focusY_M = y_M; }
+  getLastDeathCoords(): { readonly x: number; readonly y: number } { return { x: this.lastDeathX_M, y: this.lastDeathY_M }; }
 
   getSpawnCoords(host: CampaignWorldHost): { readonly x_M: number; readonly y_M: number; readonly rotRad: number; readonly blueprint: ShipBlueprint } {
     const portPos = findNearestAlliedPort(host.getPorts(), this.lastDeathX_M, this.lastDeathY_M);
@@ -155,6 +165,7 @@ export class CampaignDirector {
         }
       }
       this.strategy.onEnemyCoreKilled(ship, this.fleets, this.progression, simTimeS);
+      this.victory.onEnemyCoreKilled(ship, this.fleets, this.progression, simTimeS);
     }
   }
 
@@ -194,26 +205,21 @@ export class CampaignDirector {
     if (flagship === null || port === undefined) return false;
     const pos = flagship.body.translation();
     if (isEnemyWithinRadius(host.getShips(), pos.x, pos.y, 220)) {
-      this.progression.pushToast('Cannot Fast-Transit while enemy is within 220 m!', 'warn', simTimeS);
-      return false;
+      this.progression.pushToast('Cannot Fast-Transit while enemy is within 220 m!', 'warn', simTimeS); return false;
     }
     flagship.body.setTranslation({ x: port.x_M, y: port.y_M }, true);
     flagship.body.setLinvel({ x: 0, y: 0 }, true); flagship.body.setAngvel(0, true);
-    const ships = host.getShips();
-    let eIdx = 0;
+    const ships = host.getShips(); let eIdx = 0;
     for (let i = 0; i < ships.length; i += 1) {
       const s = ships[i];
       if (s !== undefined && this.escortShipIds.includes(s.id)) {
-        const a = (eIdx / Math.max(1, this.escortShipIds.length)) * Math.PI * 2;
+        const a = (eIdx++ / Math.max(1, this.escortShipIds.length)) * Math.PI * 2;
         s.body.setTranslation({ x: port.x_M + Math.cos(a) * 26, y: port.y_M + Math.sin(a) * 26 }, true);
         s.body.setLinvel({ x: 0, y: 0 }, true); s.body.setAngvel(0, true);
-        eIdx += 1;
       }
     }
-    this.focusX_M = port.x_M; this.focusY_M = port.y_M;
-    this.updateDockedPort(host); this.reconcile(host);
-    this.progression.pushToast(`FAST-TRANSIT: ${port.name}`, 'info', simTimeS);
-    return true;
+    this.focusX_M = port.x_M; this.focusY_M = port.y_M; this.updateDockedPort(host); this.reconcile(host);
+    this.progression.pushToast(`FAST-TRANSIT: ${port.name}`, 'info', simTimeS); return true;
   }
 
   buyUpgrade(id: AdmiraltyUpgradeId, simTimeS: number): boolean { return this.progression.buyUpgrade(id, simTimeS); }
@@ -264,28 +270,18 @@ export class CampaignDirector {
 
     const portRes = stepPortCaptureAndDocking(
       mutablePorts, liveShips, flagship, this.progression, dt, simTimeS, () => host.bumpPortRevision(),
-      (captured) => {
-        this.fleets.push(createAlliedGarrisonFleet(captured, this.plan.config.playerFaction));
-        this.strategy.onPortCaptured(captured, this.fleets, host.getPorts(), host.getPrng(), this.progression, simTimeS);
-      },
+      (captured) => { this.fleets.push(createAlliedGarrisonFleet(captured, this.plan.config.playerFaction)); this.strategy.onPortCaptured(captured, this.fleets, host.getPorts(), host.getPrng(), this.progression, simTimeS); },
       (reclaimed) => this.strategy.onPortReclaimed(reclaimed.id, this.fleets),
     );
-    this.dockedPortName = portRes.dockedPortName;
-    this.activeCapturePort = portRes.activeCapturePort;
-
+    this.dockedPortName = portRes.dockedPortName; this.activeCapturePort = portRes.activeCapturePort;
     const prng = host.getPrng();
-    if (spawnProjectile !== undefined) {
-      stepPortDefenses(mutablePorts, liveShips, activeProjectiles, obstacles, this.focusX_M, this.focusY_M, dt, prng, friendlyFire, spawnProjectile);
-    }
-    this.salvage.step(
-      dt, prng, this.focusX_M, this.focusY_M, liveShips, this.progression,
-      this.logistics.isHarvesterShip, (shipId, val) => this.logistics.tryPickupOrbForHarvester(this.fleets, shipId, val),
-    );
+    if (spawnProjectile !== undefined) stepPortDefenses(mutablePorts, liveShips, activeProjectiles, obstacles, this.focusX_M, this.focusY_M, dt, prng, friendlyFire, spawnProjectile);
+    this.salvage.step(dt, prng, this.focusX_M, this.focusY_M, liveShips, this.progression, this.logistics.isHarvesterShip, (shipId, val) => this.logistics.tryPickupOrbForHarvester(this.fleets, shipId, val));
     this.logistics.step(dt, simTimeS, mutablePorts, this.fleets, this.salvage, this.progression, prng, (id) => host.removeShip(id), () => host.bumpPortRevision());
     this.ecosystem.step(dt, mutablePorts, this.fleets, this.focusX_M, this.focusY_M, prng);
     this.strategy.step(dt, this.fleets, host.getPorts(), flagship?.body.translation() ?? null, this.progression.getPCap(), prng, this.progression, simTimeS);
+    this.victory.step(mutablePorts, this.fleets, this.plan.config.playerFaction, this.plan.halfWidth_M, this.plan.halfHeight_M, this.progression, simTimeS);
     stepFleetRecords(this.fleets, liveShips, this.focusX_M, this.focusY_M, dt);
-
     this.streamTimerS -= dt;
     if (this.streamTimerS <= 0) { this.streamTimerS = STREAM_INTERVAL_S; this.reconcile(host); }
   }

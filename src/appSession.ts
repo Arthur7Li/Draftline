@@ -5,13 +5,17 @@ import { CombatRenderer } from './render/combatRenderer';
 import { EditorRenderer } from './render/editorRenderer';
 import { ShipRenderer } from './render/shipRenderer';
 import { Viewport } from './render/viewport';
+import { getActiveModIds } from './mods/modLoader';
 import type { ShipBlueprint } from './schemas/blueprint';
 import type { CampaignConfig, DifficultyMode } from './schemas/campaign';
+import type { CampaignSave } from './schemas/campaignSave';
 import { BlueprintEditor } from './sim/blueprintEditor';
 import { blueprintSnapshotsEqual, blueprintStructureEqual } from './sim/blueprintStamp';
 import { FIXED_DT, MAX_FRAME_DELTA_S } from './sim/constants';
 import type { FactionId } from './sim/shipTypes';
+import type { CampaignVictoryPhase } from './sim/worldTypes';
 import { World } from './sim/world';
+import { saveCampaignSlot } from './ui/campaignSaveStorage';
 import { loadWorkingDraft } from './ui/hangarStorage';
 
 export type AppScreen = 'menu' | 'campaign_setup' | 'playing' | 'drydock';
@@ -43,6 +47,9 @@ export class AppSession {
   private savedSkirmishCam = { x: 0, y: 0, ppm: 10, follow: true };
   private savedDrydockCam = { x: 0, y: 0, ppm: 24 };
   private accumulatorS = 0;
+  private lastAutosaveDocked = false;
+  private lastAutosavePorts = 0;
+  private lastAutosaveVictoryPhase: CampaignVictoryPhase = 'expanding';
   private readonly listeners = new Set<() => void>();
 
   constructor(viewport: Viewport) {
@@ -81,49 +88,33 @@ export class AppSession {
   }
 
   private hideAllWorldLayers(): void {
-    this.shipRenderer.setVisible(false);
-    this.combatRenderer.setVisible(false);
-    this.editorRenderer.setVisible(false);
-    this.viewport.setGridVisible(false);
+    this.shipRenderer.setVisible(false); this.combatRenderer.setVisible(false);
+    this.editorRenderer.setVisible(false); this.viewport.setGridVisible(false);
   }
-
-  openCampaignSetup = (): void => {
-    this.screen = 'campaign_setup';
-    this.emit();
-  };
-
+  openCampaignSetup = (): void => { this.screen = 'campaign_setup'; this.emit(); };
   backToMenu = (): void => {
-    this.inputController.setEnabled(false);
-    this.editorController.setEnabled(false);
-    this.inputController.setWorld(null);
-    if (this.world !== null) {
-      this.world.dispose();
-      this.world = null;
-    }
-    this.shipRenderer.resetCaches();
-    this.hideAllWorldLayers();
-    this.chartOpen = false;
-    this.screen = 'menu';
-    this.emit();
+    this.quickAutosave(); this.inputController.setEnabled(false); this.editorController.setEnabled(false); this.inputController.setWorld(null);
+    if (this.world !== null) { this.world.dispose(); this.world = null; }
+    this.shipRenderer.resetCaches(); this.hideAllWorldLayers(); this.chartOpen = false; this.screen = 'menu'; this.emit();
   };
-
   startCampaign = (config: CampaignConfig): void => {
     this.editor.setActiveFaction(config.playerFaction);
-    this.launchWorld(new World({
-      mode: 'campaign',
-      difficulty: config.difficulty,
-      friendlyFire: config.difficulty === 'hardcore',
-      campaign: config,
-    }), 9);
+    this.launchWorld(new World({ mode: 'campaign', difficulty: config.difficulty, friendlyFire: config.difficulty === 'hardcore', campaign: config }), 9);
   };
-
+  loadCampaignSave = (save: CampaignSave): void => {
+    this.editor.setActiveFaction(save.campaignConfig.playerFaction); this.launchWorld(new World({ campaignSave: save }), 9);
+  };
+  saveCampaignToSlot = (slotId: string, slotName: string): CampaignSave | null => {
+    if (this.world === null || this.world.getState().mode !== 'campaign') return null;
+    const save = this.world.exportCampaignSave(slotId, slotName, getActiveModIds());
+    if (save !== null) saveCampaignSlot(save);
+    return save;
+  };
+  private quickAutosave(): void {
+    if (this.world !== null && this.world.getState().mode === 'campaign') this.saveCampaignToSlot('autosave', 'Quick Autosave');
+  }
   startArena = (difficulty: DifficultyMode): void => {
-    this.launchWorld(new World({
-      sandbox: true,
-      mode: 'arena',
-      difficulty,
-      friendlyFire: difficulty === 'hardcore',
-    }), 10);
+    this.launchWorld(new World({ sandbox: true, mode: 'arena', difficulty, friendlyFire: difficulty === 'hardcore' }), 10);
   };
 
   private launchWorld(nextWorld: World, initialPpm: number): void {
@@ -143,6 +134,10 @@ export class AppSession {
     this.viewport.setCamera(pos?.x ?? 0, pos?.y ?? 0, initialPpm, true);
     if (flagship !== null) this.editor.loadBlueprint(flagship.blueprint);
     this.hadFlagship = flagship !== null;
+    const st = nextWorld.getState();
+    this.lastAutosaveDocked = st.dockedPortName !== null;
+    this.lastAutosavePorts = st.progression?.portsControlled ?? 0;
+    this.lastAutosaveVictoryPhase = st.progression?.victory.phase ?? 'expanding';
 
     this.inputController.setWorld(nextWorld);
     this.editorController.setEnabled(false);
@@ -215,18 +210,14 @@ export class AppSession {
 
     if (launchBp !== null && structureSame && !exactSame) {
       this.world.enqueueCommand({ type: 'update_flagship_bindings', blueprint: launchBp });
-      this.world.drainCommands();
-      this.world.setPaused(false);
+      this.world.drainCommands(); this.world.setPaused(false);
       this.viewport.setCamera(this.savedSkirmishCam.x, this.savedSkirmishCam.y, this.savedSkirmishCam.ppm, this.savedSkirmishCam.follow);
+      this.quickAutosave();
     } else if (launchBp !== null && !structureSame) {
-      if (liveFlagship !== null) {
-        this.world.enqueueCommand({ type: 'replace_flagship', blueprint: launchBp });
-      } else {
-        this.world.enqueueCommand({ type: 'respawn_flagship', blueprint: launchBp });
-      }
-      this.world.drainCommands();
-      this.world.setPaused(false);
+      this.world.enqueueCommand({ type: liveFlagship !== null ? 'replace_flagship' : 'respawn_flagship', blueprint: launchBp });
+      this.world.drainCommands(); this.world.setPaused(false);
       this.viewport.setCamera(this.savedSkirmishCam.x, this.savedSkirmishCam.y, this.savedSkirmishCam.ppm, true);
+      this.quickAutosave();
     } else {
       this.world.setPaused(launchBp !== null ? false : this.wasPausedBeforeDrydock);
       this.viewport.setCamera(this.savedSkirmishCam.x, this.savedSkirmishCam.y, this.savedSkirmishCam.ppm, this.savedSkirmishCam.follow);
@@ -259,6 +250,17 @@ export class AppSession {
       if (this.hadFlagship && !hasFlagship) this.viewport.setFollowEnabled(false);
       this.hadFlagship = hasFlagship;
       if (state.flagship !== null) this.viewport.updateFollowTarget(state.flagship.x_M, state.flagship.y_M);
+      if (state.mode === 'campaign' && state.progression !== null) {
+        const dockedNow = state.dockedPortName !== null;
+        const portsNow = state.progression.portsControlled;
+        const victoryNow = state.progression.victory.phase;
+        if ((dockedNow && !this.lastAutosaveDocked) || portsNow > this.lastAutosavePorts || (victoryNow === 'victory' && this.lastAutosaveVictoryPhase !== 'victory')) {
+          this.quickAutosave();
+        }
+        this.lastAutosaveDocked = dockedNow;
+        this.lastAutosavePorts = portsNow;
+        this.lastAutosaveVictoryPhase = victoryNow;
+      }
       this.shipRenderer.render(state);
       this.combatRenderer.render(state);
       this.viewport.render(state);
@@ -270,12 +272,7 @@ export class AppSession {
   }
 
   destroy(): void {
-    this.editorController.destroy();
-    this.inputController.destroy();
-    this.editorRenderer.destroy();
-    this.combatRenderer.destroy();
-    this.shipRenderer.destroy();
-    this.viewport.destroy();
-    this.world?.dispose();
+    this.editorController.destroy(); this.inputController.destroy(); this.editorRenderer.destroy();
+    this.combatRenderer.destroy(); this.shipRenderer.destroy(); this.viewport.destroy(); this.world?.dispose();
   }
 }

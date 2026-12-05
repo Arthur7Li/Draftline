@@ -153,5 +153,9 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       host.getCampaignDirector()?.logistics.setUpgradePolicy(cmd.distributionMode, cmd.priorityOrder);
       break;
     }
+    case 'dismiss_victory': {
+      host.getCampaignDirector()?.victory.dismissVictory();
+      break;
+    }
   }
 }

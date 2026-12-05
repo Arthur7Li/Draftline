@@ -15,6 +15,7 @@ export interface ShipAiMemory {
   evading: boolean;
   isEscort: boolean;
   isTaskForceFlagship: boolean;
+  isGrandArmada: boolean;
   isCivilian: boolean;
   navStuckTimerS: number;
   unstuckTimerS: number;
@@ -29,6 +30,7 @@ export function createShipAiMemory(): ShipAiMemory {
     evading: false,
     isEscort: false,
     isTaskForceFlagship: false,
+    isGrandArmada: false,
     isCivilian: false,
     navStuckTimerS: 0,
     unstuckTimerS: 0,
@@ -83,6 +85,7 @@ export interface ReadonlyShipView {
   readonly aiRole: AiRole;
   readonly aiEvading: boolean;
   readonly isTaskForceFlagship: boolean;
+  readonly isGrandArmada: boolean;
   readonly aiTargetId: number | null;
   readonly aliveCount: number;
   readonly totalCount: number;
@@ -119,6 +122,7 @@ export interface MutableShipView {
   aiRole: AiRole;
   aiEvading: boolean;
   isTaskForceFlagship: boolean;
+  isGrandArmada: boolean;
   aiTargetId: number | null;
   aliveCount: number;
   totalCount: number;

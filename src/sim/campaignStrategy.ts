@@ -38,6 +38,14 @@ export class CampaignStrategy {
     return 0;
   }
 
+  exportState() {
+    return { capturedPortCount: this.capturedPortCount, eliteKills: this.eliteKills, nextTaskForceSeq: this.nextTaskForceSeq };
+  }
+
+  importState(s: { readonly capturedPortCount: number; readonly eliteKills: number; readonly nextTaskForceSeq: number }): void {
+    this.capturedPortCount = s.capturedPortCount; this.eliteKills = s.eliteKills; this.nextTaskForceSeq = s.nextTaskForceSeq;
+  }
+
   onPortCaptured(
     capturedPort: MutablePortRecord,
     fleets: FleetRecord[],

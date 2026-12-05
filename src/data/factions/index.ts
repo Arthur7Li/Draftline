@@ -15,46 +15,76 @@ export const PALETTE_GROUPS: readonly { readonly id: PaletteGroup; readonly labe
   { id: 'missiles', label: 'Missiles & Torps' },
 ];
 
-/**
- * Central extensible registry of all playable naval factions.
- * Adding Faction #4+ or M4e runtime mod packs only appends a FactionPack here.
- */
-export const FACTION_PACKS: readonly FactionPack[] = [
+/** Immutable baseline packs restored whenever runtime mods are cleared. */
+export const BASE_FACTION_PACKS: readonly FactionPack[] = [
   NATO_PACK,
   SOVIET_PACK,
   EAST_ASIA_PACK,
 ];
 
-export const FACTION_METAS: readonly FactionMeta[] = FACTION_PACKS.map((p) => p.meta);
+const mutableFactionPacks: FactionPack[] = [...BASE_FACTION_PACKS];
+const mutableFactionMetas: FactionMeta[] = BASE_FACTION_PACKS.map((p) => p.meta);
+const mutableAllBlocks: BlockDef[] = BASE_FACTION_PACKS.flatMap((p) => p.blocks);
+const mutableCoreBlocks: Record<string, BlockDef> = Object.fromEntries(mutableAllBlocks.map((d) => [d.id, d]));
+const mutablePackMap = new Map<ArsenalFactionId, FactionPack>(BASE_FACTION_PACKS.map((p) => [p.meta.id, p]));
+const mutableHarvesterIds = new Set<string>(BASE_FACTION_PACKS.map((p) => p.harvesterBlueprintId));
+let registryRevision = 1;
 
-const FACTION_PACK_MAP: ReadonlyMap<ArsenalFactionId, FactionPack> = new Map(
-  FACTION_PACKS.map((p) => [p.meta.id, p]),
-);
+export const FACTION_PACKS: readonly FactionPack[] = mutableFactionPacks;
+export const FACTION_METAS: readonly FactionMeta[] = mutableFactionMetas;
+export const ALL_BLOCKS: readonly BlockDef[] = mutableAllBlocks;
+export const CORE_BLOCKS: Readonly<Record<string, BlockDef>> = mutableCoreBlocks;
 
-const HARVESTER_BLUEPRINT_IDS: ReadonlySet<string> = new Set(
-  FACTION_PACKS.map((p) => p.harvesterBlueprintId),
-);
+export function getRegistryRevision(): number {
+  return registryRevision;
+}
 
-export const ALL_BLOCKS: readonly BlockDef[] = FACTION_PACKS.flatMap((p) => p.blocks);
+/** Atomically replaces active faction packs & blocks in-place for M4e runtime mod overlays. */
+export function applyRuntimeFactionOverlay(
+  packs: readonly FactionPack[],
+  blocks: readonly BlockDef[],
+): number {
+  mutableFactionPacks.splice(0, mutableFactionPacks.length, ...packs);
+  mutableFactionMetas.splice(0, mutableFactionMetas.length, ...packs.map((p) => p.meta));
+  mutableAllBlocks.splice(0, mutableAllBlocks.length, ...blocks);
 
-export const CORE_BLOCKS: Readonly<Record<string, BlockDef>> = Object.fromEntries(
-  ALL_BLOCKS.map((def) => [def.id, def]),
-);
+  for (const key of Object.keys(mutableCoreBlocks)) delete mutableCoreBlocks[key];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const def = blocks[i];
+    if (def !== undefined) mutableCoreBlocks[def.id] = def;
+  }
+
+  mutablePackMap.clear();
+  mutableHarvesterIds.clear();
+  for (let i = 0; i < packs.length; i += 1) {
+    const p = packs[i];
+    if (p !== undefined) {
+      mutablePackMap.set(p.meta.id, p);
+      mutableHarvesterIds.add(p.harvesterBlueprintId);
+    }
+  }
+  registryRevision += 1;
+  return registryRevision;
+}
+
+export function resetBaseFactionRegistry(): number {
+  return applyRuntimeFactionOverlay(BASE_FACTION_PACKS, BASE_FACTION_PACKS.flatMap((p) => p.blocks));
+}
 
 export function getFactionPack(factionId: ArsenalFactionId): FactionPack {
-  return FACTION_PACK_MAP.get(factionId) ?? NATO_PACK;
+  return mutablePackMap.get(factionId) ?? NATO_PACK;
 }
 
 export function getAvailableFactions(): readonly FactionPack[] {
-  return FACTION_PACKS.filter((p) => p.meta.available);
+  return mutableFactionPacks.filter((p) => p.meta.available);
 }
 
 export function isHarvesterBlueprintId(blueprintId: string): boolean {
-  return HARVESTER_BLUEPRINT_IDS.has(blueprintId);
+  return mutableHarvesterIds.has(blueprintId);
 }
 
 export function getBlockDef(blockId: string): BlockDef {
-  const def = CORE_BLOCKS[blockId];
+  const def = mutableCoreBlocks[blockId];
   if (def === undefined) {
     throw new Error(`Unknown block definition "${blockId}"`);
   }
@@ -65,7 +95,7 @@ export function getFactionPaletteBlocks(
   faction: ArsenalFactionId,
   group?: PaletteGroup,
 ): readonly BlockDef[] {
-  return ALL_BLOCKS.filter(
+  return mutableAllBlocks.filter(
     (def) =>
       def.faction === faction &&
       def.paletteGroup !== undefined &&
@@ -77,15 +107,14 @@ export function getFactionBlueprints(
   faction: ArsenalFactionId,
   allBlueprints: readonly ShipBlueprint[],
 ): readonly ShipBlueprint[] {
-  const pack = getFactionPack(faction);
-  const byId = new Map(allBlueprints.map((bp) => [bp.id, bp]));
-  const ids = faction === 'nato'
-    ? ['core:starter_keel', 'core:gunboat_striker', 'core:corvette_mk1', 'core:frigate_artillery', ...pack.blueprints.map((b) => b.id)]
-    : pack.blueprints.map((b) => b.id);
   const out: ShipBlueprint[] = [];
-  for (const id of ids) {
-    const bp = byId.get(id);
-    if (bp !== undefined) out.push(bp);
+  for (let i = 0; i < allBlueprints.length; i += 1) {
+    const bp = allBlueprints[i];
+    if (bp === undefined || bp.id === 'core:target_barge' || bp.id === 'core:bare_core') continue;
+    const core = bp.blocks.find((blk) => blk.gx === 0 && blk.gy === 0);
+    if (core === undefined) continue;
+    const coreDef = mutableCoreBlocks[core.blockId];
+    if (coreDef?.faction === faction) out.push(bp);
   }
   return out;
 }

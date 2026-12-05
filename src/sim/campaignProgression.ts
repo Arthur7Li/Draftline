@@ -4,21 +4,17 @@ import { DEFAULT_PORT_PRIORITY_ORDER, type AdmiraltyUpgradeId, type DifficultyMo
 import type { ArsenalFactionId } from '../schemas/faction';
 import { computeBlueprintPoints, findLockedBlockIds } from './blueprintStats';
 import type {
-  ReadonlyAdmiraltyUpgradeView,
-  ReadonlyBankingBeamView,
-  ReadonlyCampaignProgressionView,
-  ReadonlyCampaignToast,
-  ReadonlyPortNetworkView,
-  TheaterAlertLevel,
+  ReadonlyAdmiraltyUpgradeView, ReadonlyBankingBeamView, ReadonlyCampaignProgressionView,
+  ReadonlyCampaignToast, ReadonlyCampaignVictoryView, ReadonlyPortNetworkView, TheaterAlertLevel,
 } from './worldTypes';
 
 const DEFAULT_PORT_NETWORK: ReadonlyPortNetworkView = {
-  playerTaxShare: 0.5,
-  distributionMode: 'priority',
-  priorityOrder: DEFAULT_PORT_PRIORITY_ORDER,
-  alliedTreasuryC: 0,
-  playerTradeRateCPerMin: 0,
-  treasuryRateCPerMin: 0,
+  playerTaxShare: 0.5, distributionMode: 'priority', priorityOrder: DEFAULT_PORT_PRIORITY_ORDER,
+  alliedTreasuryC: 0, playerTradeRateCPerMin: 0, treasuryRateCPerMin: 0,
+};
+const DEFAULT_VICTORY_VIEW: ReadonlyCampaignVictoryView = {
+  phase: 'expanding', dismissed: false, portControlRatio: 0, triggerThreshold: 0.6,
+  portsNeededForFinale: 1, armadas: [], enemyShipsSunk: 0, elitesSunk: 0,
 };
 
 const P_CAP_RANKS: readonly number[] = [260, 420, 650, 950, 1350, 1900, 2700, 3800, 5000];
@@ -82,6 +78,28 @@ export class CampaignProgression {
   getMaxEscorts(): number { return this.levels.escorts; }
   getPortLogisticsBonus(): number { return Math.min(1.0, Math.max(0, this.portsControlled - 1) * 0.1); }
   getUnlockedIds(): ReadonlySet<string> { return this.unlockedBlockIds; }
+  getPortsControlled(): number { return this.portsControlled; }
+  getTotalPorts(): number { return this.totalPorts; }
+
+  exportState() {
+    return {
+      bankedC: this.bankedC, unbankedR: this.unbankedR, levels: { ...this.levels },
+      unlockedBlockIds: Array.from(this.unlockedBlockIds),
+      reverseEng: Array.from(this.reverseEngProgress.entries()), wreckBuoy: this.wreckBuoy,
+    };
+  }
+
+  importState(s: ReturnType<CampaignProgression['exportState']>): void {
+    this.bankedC = s.bankedC; this.unbankedR = s.unbankedR;
+    this.levels.pCap = s.levels.pCap; this.levels.repair = s.levels.repair;
+    this.levels.salvage = s.levels.salvage; this.levels.escorts = s.levels.escorts;
+    this.unlockedBlockIds.clear();
+    for (const id of s.unlockedBlockIds) this.unlockedBlockIds.add(id);
+    this.reverseEngProgress.clear();
+    for (const [id, pct] of s.reverseEng) this.reverseEngProgress.set(id, pct);
+    this.wreckBuoy = s.wreckBuoy;
+    if (s.wreckBuoy !== null) this.wreckBuoy = { ...s.wreckBuoy };
+  }
   isBlockUnlocked(blockId: string): boolean { return this.unlockedBlockIds.has(blockId); }
   getIntelPct(blockId: string): number { return this.reverseEngProgress.get(blockId) ?? 0; }
   setPortCounts(controlled: number, total: number): void { this.portsControlled = controlled; this.totalPorts = total; }
@@ -248,49 +266,21 @@ export class CampaignProgression {
     activeEscorts: number,
     theaterAlert: TheaterAlertLevel = 0,
     portNetwork: ReadonlyPortNetworkView = DEFAULT_PORT_NETWORK,
+    victory: ReadonlyCampaignVictoryView = DEFAULT_VICTORY_VIEW,
   ): ReadonlyCampaignProgressionView {
     const upgrades: ReadonlyAdmiraltyUpgradeView[] = [
-      {
-        id: 'pCap', label: 'Flagship P-Cap', level: this.levels.pCap, maxLevel: P_CAP_RANKS.length,
-        summary: `${this.getRankTitle()} (${this.getPCap()} P)`, nextCostC: this.getNextUpgradeCost('pCap'),
-      },
-      {
-        id: 'repair', label: 'Slipway Repair', level: this.levels.repair, maxLevel: REPAIR_COSTS.length + 1,
-        summary: `${Math.round(this.getRepairRateMult() * 100)}% Regrow Speed`, nextCostC: this.getNextUpgradeCost('repair'),
-      },
-      {
-        id: 'salvage', label: 'Salvage Array', level: this.levels.salvage, maxLevel: SALVAGE_COSTS.length + 1,
-        summary: `${this.getMagnetRadiusM().toFixed(0)}m Tractor • +${Math.round((this.getSalvageYieldMult() - 1) * 100)}% Yield`,
-        nextCostC: this.getNextUpgradeCost('salvage'),
-      },
-      {
-        id: 'escorts', label: 'Escort Fleet', level: this.levels.escorts, maxLevel: ESCORT_COSTS.length + 1,
-        summary: `${activeEscorts}/${this.getMaxEscorts()} Active Wingmen`, nextCostC: this.getNextUpgradeCost('escorts'),
-      },
+      { id: 'pCap', label: 'Flagship P-Cap', level: this.levels.pCap, maxLevel: P_CAP_RANKS.length, summary: `${this.getRankTitle()} (${this.getPCap()} P)`, nextCostC: this.getNextUpgradeCost('pCap') },
+      { id: 'repair', label: 'Slipway Repair', level: this.levels.repair, maxLevel: REPAIR_COSTS.length + 1, summary: `${Math.round(this.getRepairRateMult() * 100)}% Regrow Speed`, nextCostC: this.getNextUpgradeCost('repair') },
+      { id: 'salvage', label: 'Salvage Array', level: this.levels.salvage, maxLevel: SALVAGE_COSTS.length + 1, summary: `${this.getMagnetRadiusM().toFixed(0)}m Tractor • +${Math.round((this.getSalvageYieldMult() - 1) * 100)}% Yield`, nextCostC: this.getNextUpgradeCost('salvage') },
+      { id: 'escorts', label: 'Escort Fleet', level: this.levels.escorts, maxLevel: ESCORT_COSTS.length + 1, summary: `${activeEscorts}/${this.getMaxEscorts()} Active Wingmen`, nextCostC: this.getNextUpgradeCost('escorts') },
     ];
     return {
-      playerFaction: this.playerFaction,
-      bankedC: this.bankedC,
-      unbankedR: this.unbankedR,
-      cargoCapR: this.getCargoCapR(),
-      pCap: this.getPCap(),
-      rankTitle: this.getRankTitle(),
-      magnetRadius_M: this.getMagnetRadiusM(),
-      salvageYieldMult: this.getSalvageYieldMult(),
-      repairRateMult: this.getRepairRateMult(),
-      portLogisticsBonus: this.getPortLogisticsBonus(),
-      maxEscorts: this.getMaxEscorts(),
-      activeEscorts,
-      portsControlled: this.portsControlled,
-      totalPorts: this.totalPorts,
-      theaterAlert,
-      portNetwork,
-      unlockedBlockIds: new Set(this.unlockedBlockIds),
-      reverseEngProgress: new Map(this.reverseEngProgress),
-      upgrades,
-      wreckBuoy: this.wreckBuoy,
-      bankingBeam: this.bankingBeam,
-      toasts: this.toasts.slice(),
+      playerFaction: this.playerFaction, bankedC: this.bankedC, unbankedR: this.unbankedR, cargoCapR: this.getCargoCapR(),
+      pCap: this.getPCap(), rankTitle: this.getRankTitle(), magnetRadius_M: this.getMagnetRadiusM(), salvageYieldMult: this.getSalvageYieldMult(),
+      repairRateMult: this.getRepairRateMult(), portLogisticsBonus: this.getPortLogisticsBonus(), maxEscorts: this.getMaxEscorts(),
+      activeEscorts, portsControlled: this.portsControlled, totalPorts: this.totalPorts, theaterAlert, portNetwork, victory,
+      unlockedBlockIds: new Set(this.unlockedBlockIds), reverseEngProgress: new Map(this.reverseEngProgress),
+      upgrades, wreckBuoy: this.wreckBuoy, bankingBeam: this.bankingBeam, toasts: this.toasts.slice(),
     };
   }
 }

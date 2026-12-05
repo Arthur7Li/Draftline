@@ -15,6 +15,14 @@ export class SeededPrng {
     return this.initialSeed;
   }
 
+  getState(): number {
+    return this.state;
+  }
+
+  setState(state: number): void {
+    this.state = state >>> 0;
+  }
+
   /** Returns a deterministic float in [0, 1). */
   next(): number {
     this.state = (this.state + 0x6d2b79f5) | 0;

@@ -8,6 +8,7 @@ import { CampaignSetupScreen } from './ui/CampaignSetupScreen';
 import { DrydockPanel } from './ui/DrydockPanel';
 import { Hud } from './ui/Hud';
 import { MainMenu } from './ui/MainMenu';
+import { syncActiveModsFromStorage } from './ui/modStorage';
 
 function AppRoot({ session }: { readonly session: AppSession }) {
   const [snap, setSnap] = useState<SessionSnapshot>(() => session.getSnapshot());
@@ -17,6 +18,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
     return (
       <MainMenu
         onSelectCampaign={session.openCampaignSetup}
+        onLoadCampaign={session.loadCampaignSave}
         onStartArena={session.startArena}
       />
     );
@@ -53,6 +55,8 @@ function AppRoot({ session }: { readonly session: AppSession }) {
       onOpenDrydock={session.enterDrydock}
       onToggleChart={session.toggleChart}
       onExitToMenu={session.backToMenu}
+      onSaveCampaign={session.saveCampaignToSlot}
+      onLoadCampaign={session.loadCampaignSave}
     />
   );
 }
@@ -65,6 +69,7 @@ async function bootstrap(): Promise<void> {
   }
 
   await initRapier();
+  syncActiveModsFromStorage();
   const viewport = await Viewport.create(viewportContainer);
   const session = new AppSession(viewport);
   const hudRoot = createRoot(hudContainer);

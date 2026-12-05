@@ -67,6 +67,19 @@ export class SalvageManager {
 
   getShoals(): readonly InternalShoal[] { return this.shoals; }
 
+  exportShoalReserves(): Array<[string, number]> {
+    return this.shoals.map((s) => [s.id, s.reserveR]);
+  }
+
+  importShoalReserves(entries: readonly (readonly [string, number])[]): void {
+    const map = new Map(entries);
+    for (let i = 0; i < this.shoals.length; i += 1) {
+      const s = this.shoals[i];
+      const saved = s !== undefined ? map.get(s.id) : undefined;
+      if (s !== undefined && saved !== undefined) s.reserveR = Math.max(0, Math.min(s.maxReserveR, saved));
+    }
+  }
+
   harvestShoalOffscreen(shoalId: string, maxR: number): number {
     if (maxR <= 0) return 0;
     for (let i = 0; i < this.shoals.length; i += 1) {
@@ -93,18 +106,10 @@ export class SalvageManager {
           this.shoals[rem.shoalIdx]!.activeOrbs = Math.max(0, this.shoals[rem.shoalIdx]!.activeOrbs - 1);
         }
         swapPop(this.orbs, oldest);
-      } else {
-        return;
-      }
+      } else return;
     }
-    this.orbs.push({
-      id: this.nextOrbId, x_M, y_M, vx_MS, vy_MS,
-      valueR, kind, ageS: 0, maxAgeS, attractedToShipId: null, shoalIdx,
-    });
-    this.nextOrbId += 1;
-    if (shoalIdx >= 0 && this.shoals[shoalIdx] !== undefined) {
-      this.shoals[shoalIdx]!.activeOrbs += 1;
-    }
+    this.orbs.push({ id: this.nextOrbId++, x_M, y_M, vx_MS, vy_MS, valueR, kind, ageS: 0, maxAgeS, attractedToShipId: null, shoalIdx });
+    if (shoalIdx >= 0 && this.shoals[shoalIdx] !== undefined) this.shoals[shoalIdx]!.activeOrbs += 1;
   }
 
   spawnCombatSalvage(

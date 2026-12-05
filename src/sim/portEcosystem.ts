@@ -168,7 +168,7 @@ export class PortEcosystem {
         const winProbA = powA / Math.max(1, powA + powB);
         const aWinsExchange = prng.next() < winProbA;
         const loser = aWinsExchange ? b : a;
-        if (loser.blueprints.length > 0) loser.blueprints.pop();
+        if (loser.blueprints.length > (loser.isGrandArmada ? 1 : 0)) loser.blueprints.pop();
         if (loser.blueprints.length === 0) {
           loser.state = 'cleared';
           loser.respawnTimerS = 0;

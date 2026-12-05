@@ -1,14 +1,24 @@
 import { useState } from 'react';
 import { getAvailableFactions } from '../data/blocks';
 import type { DifficultyMode } from '../schemas/campaign';
+import type { CampaignSave } from '../schemas/campaignSave';
+import { CampaignSavesModal } from './CampaignSavesModal';
+import { ModManagerModal } from './ModManagerModal';
+import { loadStoredMods } from './modStorage';
 
 interface MainMenuProps {
   readonly onSelectCampaign: () => void;
+  readonly onLoadCampaign: (save: CampaignSave) => void;
   readonly onStartArena: (difficulty: DifficultyMode) => void;
 }
 
-export function MainMenu({ onSelectCampaign, onStartArena }: MainMenuProps) {
+export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena }: MainMenuProps) {
   const [arenaDifficulty, setArenaDifficulty] = useState<DifficultyMode>('casual');
+  const [showMods, setShowMods] = useState(false);
+  const [showSaves, setShowSaves] = useState(false);
+  const [, setModRev] = useState(0);
+  const factions = getAvailableFactions();
+  const enabledModCount = loadStoredMods().filter((m) => m.enabled).length;
 
   return (
     <div className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-slate-950/92 p-6 font-mono text-slate-100">
@@ -21,9 +31,18 @@ export function MainMenu({ onSelectCampaign, onStartArena }: MainMenuProps) {
                 Modular 2D Modern Naval Warship Builder & Fleet Combat
               </p>
             </div>
-            <span className="rounded border border-sky-500/40 bg-sky-950/60 px-3 py-1 text-xs font-semibold text-sky-200">
-              ARSENALS: {getAvailableFactions().map((p) => p.meta.code).join(' • ')}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded border border-sky-500/40 bg-sky-950/60 px-3 py-1 text-xs font-semibold text-sky-200">
+                ARSENALS: {factions.map((p) => p.meta.code).join(' • ')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowMods(true)}
+                className="cursor-pointer rounded border border-amber-500/60 bg-amber-950/60 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-900/70"
+              >
+                Mod Packs ({enabledModCount})
+              </button>
+            </div>
           </div>
         </header>
 
@@ -33,25 +52,34 @@ export function MainMenu({ onSelectCampaign, onStartArena }: MainMenuProps) {
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold text-sky-300">CAMPAIGN MODE</h2>
                 <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
-                  M4d • 3 FACTIONS
+                  M4e • {factions.length} FACTIONS
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Start from your chosen faction&apos;s Home Harbor across a procedurally generated sea theater. Explore archipelagos, capture specialized Naval Ports, reverse-engineer rival hardware, and customize your flagship in Drydock.
+                Start from your chosen faction&apos;s Home Harbor across a procedurally generated sea theater. Capture Naval Ports, defeat Rival Grand Armadas, and customize your flagship in Drydock.
               </p>
               <ul className="mt-3 space-y-1 text-[11px] text-slate-400">
-                <li>• 3 Asymmetric Factions, World Seed & Theater Size (3 – 24 km)</li>
-                <li>• Casual (Normal) & Hardcore (Realistic • Friendly Fire ON)</li>
-                <li>• Live Tactical Chart (M), Port Repair Aura & Re-Possession (Tab)</li>
+                <li>• {factions.length} Asymmetric Factions, World Seed &amp; Theater Size (3 – 24 km)</li>
+                <li>• Quick Autosave, 3 Save Slots &amp; Mod Pack Overlay Support</li>
+                <li>• Live Tactical Chart (M), Port Repair Aura &amp; Re-Possession (Tab)</li>
               </ul>
             </div>
-            <button
-              type="button"
-              onClick={onSelectCampaign}
-              className="mt-5 w-full cursor-pointer rounded bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500"
-            >
-              Configure Campaign World →
-            </button>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={onSelectCampaign}
+                className="flex-1 cursor-pointer rounded bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500"
+              >
+                New Campaign →
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSaves(true)}
+                className="cursor-pointer rounded border border-emerald-500/70 bg-emerald-950/70 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-900/80"
+              >
+                Load Campaign
+              </button>
+            </div>
           </section>
 
           <section className="flex flex-col justify-between rounded-lg border border-slate-700 bg-slate-950/75 p-5 shadow-lg">
@@ -108,6 +136,8 @@ export function MainMenu({ onSelectCampaign, onStartArena }: MainMenuProps) {
           <span>Drydock: B • Bind Mode: K • World Chart: M • Switch Ally: Tab</span>
         </footer>
       </div>
+      {showMods && <ModManagerModal onClose={() => setShowMods(false)} onModsChanged={() => setModRev((r) => r + 1)} />}
+      {showSaves && <CampaignSavesModal mode="menu" onLoadSave={onLoadCampaign} onModsChanged={() => setModRev((r) => r + 1)} onClose={() => setShowSaves(false)} />}
     </div>
   );
 }

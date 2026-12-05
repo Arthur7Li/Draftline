@@ -1,6 +1,7 @@
 import type { BlockRotation } from '../schemas/block';
 import { ShipBlueprintSchema, type BlueprintBlock, type ShipBlueprint } from '../schemas/blueprint';
 import { FACTION_PACKS } from './factions/index';
+import type { FactionPack } from './factions/types';
 import { AEGIS_DESTROYER_BLUEPRINT, SALVAGE_TENDER_BLUEPRINT, VISBY_STEALTH_BLUEPRINT, ZUMWALT_RAIL_BLUEPRINT } from './factions/natoBlueprints';
 
 export { AEGIS_DESTROYER_BLUEPRINT, SALVAGE_TENDER_BLUEPRINT, VISBY_STEALTH_BLUEPRINT, ZUMWALT_RAIL_BLUEPRINT };
@@ -99,29 +100,12 @@ export const TARGET_BARGE_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse({
   name: 'Target Barge',
   blocks: [
     b(0, 0, 'core:command'),
-    b(-2, -1, 'core:hull'),
-    b(-1, -1, 'core:hull'),
-    b(0, -1, 'core:hull'),
-    b(1, -1, 'core:hull'),
-    b(2, -1, 'core:hull'),
-    b(-2, 0, 'core:armor'),
-    b(-1, 0, 'core:hull'),
-    b(1, 0, 'core:hull'),
-    b(2, 0, 'core:armor'),
-    b(-2, 1, 'core:hull'),
-    b(-1, 1, 'core:hull'),
-    b(0, 1, 'core:hull'),
-    b(1, 1, 'core:hull'),
-    b(2, 1, 'core:hull'),
-
+    b(-2, -1, 'core:hull'), b(-1, -1, 'core:hull'), b(0, -1, 'core:hull'), b(1, -1, 'core:hull'), b(2, -1, 'core:hull'),
+    b(-2, 0, 'core:armor'), b(-1, 0, 'core:hull'), b(1, 0, 'core:hull'), b(2, 0, 'core:armor'),
+    b(-2, 1, 'core:hull'), b(-1, 1, 'core:hull'), b(0, 1, 'core:hull'), b(1, 1, 'core:hull'), b(2, 1, 'core:hull'),
     b(0, -2, 'core:hull'),
-    b(-2, -3, 'core:hull'),
-    b(-1, -3, 'core:hull'),
-    b(0, -3, 'core:hull'),
-    b(1, -3, 'core:hull'),
-    b(2, -3, 'core:hull'),
+    b(-2, -3, 'core:hull'), b(-1, -3, 'core:hull'), b(0, -3, 'core:hull'), b(1, -3, 'core:hull'), b(2, -3, 'core:hull'),
     b(0, -4, 'core:armor'),
-
     b(0, 2, 'core:hull'),
     b(-2, 3, 'core:hull'), b(-1, 3, 'core:hull'), b(0, 3, 'core:hull'), b(1, 3, 'core:hull'), b(2, 3, 'core:hull'),
     b(0, 4, 'core:armor'),
@@ -282,12 +266,34 @@ export const BARE_CORE_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse({
   blocks: [b(0, 0, 'core:command')],
 });
 
-export const BUILTIN_BLUEPRINTS: readonly ShipBlueprint[] = [
+export const BASE_CORE_BLUEPRINTS: readonly ShipBlueprint[] = [
   STARTER_KEEL_BLUEPRINT,
   GUNBOAT_STRIKER_BLUEPRINT,
   CORVETTE_MK1_BLUEPRINT,
   FRIGATE_ARTILLERY_BLUEPRINT,
-  ...FACTION_PACKS.flatMap((pack) => pack.blueprints),
-  TARGET_BARGE_BLUEPRINT,
-  BARE_CORE_BLUEPRINT,
 ];
+
+function buildBlueprintCatalog(
+  packs: readonly FactionPack[],
+  extraBlueprints: readonly ShipBlueprint[] = [],
+): ShipBlueprint[] {
+  const map = new Map<string, ShipBlueprint>();
+  for (const bp of BASE_CORE_BLUEPRINTS) map.set(bp.id, bp);
+  for (const pack of packs) for (const bp of pack.blueprints) map.set(bp.id, bp);
+  for (const bp of extraBlueprints) map.set(bp.id, bp);
+  map.set(TARGET_BARGE_BLUEPRINT.id, TARGET_BARGE_BLUEPRINT);
+  map.set(BARE_CORE_BLUEPRINT.id, BARE_CORE_BLUEPRINT);
+  return Array.from(map.values());
+}
+
+const mutableBuiltinBlueprints: ShipBlueprint[] = buildBlueprintCatalog(FACTION_PACKS);
+
+export const BUILTIN_BLUEPRINTS: readonly ShipBlueprint[] = mutableBuiltinBlueprints;
+
+export function applyRuntimeBlueprints(
+  packs: readonly FactionPack[],
+  extraBlueprints: readonly ShipBlueprint[] = [],
+): void {
+  const next = buildBlueprintCatalog(packs, extraBlueprints);
+  mutableBuiltinBlueprints.splice(0, mutableBuiltinBlueprints.length, ...next);
+}
