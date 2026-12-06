@@ -1,9 +1,14 @@
+import { hasBlockDef } from '../data/blocks';
 import { ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
+
+export function isBlueprintCompatible(bp: ShipBlueprint): boolean {
+  return bp.blocks.every((b) => hasBlockDef(b.blockId));
+}
 
 const HANGAR_STORAGE_KEY = 'draftline.hangar.v1';
 const DRAFT_STORAGE_KEY = 'draftline.draft.v1';
 
-export function loadSavedHangar(): ShipBlueprint[] {
+function loadRawSavedHangar(): ShipBlueprint[] {
   try {
     const raw = window.localStorage.getItem(HANGAR_STORAGE_KEY);
     if (raw === null) return [];
@@ -20,26 +25,30 @@ export function loadSavedHangar(): ShipBlueprint[] {
   }
 }
 
+export function loadSavedHangar(): ShipBlueprint[] {
+  return loadRawSavedHangar().filter(isBlueprintCompatible);
+}
+
 export function saveBlueprintToHangar(bp: ShipBlueprint): ShipBlueprint[] {
   const validated = ShipBlueprintSchema.parse(bp);
-  const existing = loadSavedHangar().filter((item) => item.id !== validated.id);
+  const existing = loadRawSavedHangar().filter((item) => item.id !== validated.id);
   const next = [validated, ...existing];
   try {
     window.localStorage.setItem(HANGAR_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignore quota or storage restriction errors in sandboxed frames
   }
-  return next;
+  return next.filter(isBlueprintCompatible);
 }
 
 export function deleteFromHangar(blueprintId: string): ShipBlueprint[] {
-  const next = loadSavedHangar().filter((item) => item.id !== blueprintId);
+  const next = loadRawSavedHangar().filter((item) => item.id !== blueprintId);
   try {
     window.localStorage.setItem(HANGAR_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage errors
   }
-  return next;
+  return next.filter(isBlueprintCompatible);
 }
 
 export function loadWorkingDraft(): ShipBlueprint | null {
@@ -47,7 +56,7 @@ export function loadWorkingDraft(): ShipBlueprint | null {
     const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
     if (raw === null) return null;
     const res = ShipBlueprintSchema.safeParse(JSON.parse(raw));
-    return res.success ? res.data : null;
+    return res.success && isBlueprintCompatible(res.data) ? res.data : null;
   } catch {
     return null;
   }
@@ -82,6 +91,10 @@ export function parseBlueprintJson(
       error: first ? `${first.path.join('.') || 'blueprint'}: ${first.message}` : 'Invalid ship blueprint schema.',
     };
   }
+  const missing = res.data.blocks.find((b) => !hasBlockDef(b.blockId));
+  if (missing !== undefined) {
+    return { ok: false, error: `Unknown or disabled-mod block ID: ${missing.blockId}` };
+  }
   return { ok: true, blueprint: res.data };
 }
 
@@ -93,5 +106,5 @@ export function downloadBlueprintJson(bp: ShipBlueprint): void {
   a.href = url;
   a.download = `${slug}.json`;
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

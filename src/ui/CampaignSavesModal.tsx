@@ -1,5 +1,5 @@
-import { useState, type ChangeEvent } from 'react';
-import { checkSaveModCompatibility } from '../mods/modLoader';
+import { useEffect, useState, type ChangeEvent } from 'react';
+import { checkSaveModCompatibility, getActiveModIds } from '../mods/modLoader';
 import type { CampaignSave } from '../schemas/campaignSave';
 import {
   deleteCampaignSlot,
@@ -14,6 +14,7 @@ import { enableModIds, loadStoredMods } from './modStorage';
 
 interface CampaignSavesModalProps {
   readonly mode: 'menu' | 'ingame';
+  readonly canSave?: boolean;
   readonly onSaveToSlot?: (slotId: string, slotName: string) => CampaignSave | null;
   readonly onLoadSave: (save: CampaignSave) => void;
   readonly onModsChanged?: () => void;
@@ -27,12 +28,28 @@ function formatDuration(sec: number): string {
 }
 
 export function CampaignSavesModal({
-  mode, onSaveToSlot, onLoadSave, onModsChanged, onClose,
+  mode, canSave = true, onSaveToSlot, onLoadSave, onModsChanged, onClose,
 }: CampaignSavesModalProps) {
   const [saves, setSaves] = useState<Record<string, CampaignSave>>(() => loadCampaignSaves());
   const [storedMods, setStoredMods] = useState(() => loadStoredMods());
   const [importError, setImportError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmOverwriteId, setConfirmOverwriteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (confirmDeleteId === null && confirmOverwriteId === null) return;
+    const id = window.setTimeout(() => { setConfirmDeleteId(null); setConfirmOverwriteId(null); }, 3000);
+    return () => window.clearTimeout(id);
+  }, [confirmDeleteId, confirmOverwriteId]);
 
   const installedIds = new Set(storedMods.map((m) => m.pack.id));
   const enabledIds = new Set(storedMods.filter((m) => m.enabled).map((m) => m.pack.id));
@@ -50,9 +67,21 @@ export function CampaignSavesModal({
     if (disabledIds.length > 0) {
       setStoredMods(enableModIds(disabledIds));
       onModsChanged?.();
+      const active = new Set(getActiveModIds());
+      const stillMissing = save.requiredModIds.filter((id) => !active.has(id));
+      if (stillMissing.length > 0) {
+        setImportError(`Failed to activate required mods: ${stillMissing.join(', ')}`);
+        setStatusMsg(null);
+        return;
+      }
     }
-    onLoadSave(save);
-    onClose();
+    try {
+      onLoadSave(save);
+      onClose();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Failed to load campaign save.');
+      setStatusMsg(null);
+    }
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -66,7 +95,9 @@ export function CampaignSavesModal({
       setStatusMsg(null);
       return;
     }
-    const targetSlot = parsed.save.slotId === 'autosave' ? 'slot_1' : parsed.save.slotId;
+    const manualIds = ['slot_1', 'slot_2', 'slot_3'] as const;
+    const validManual = manualIds.includes(parsed.save.slotId as (typeof manualIds)[number]);
+    const targetSlot = validManual ? parsed.save.slotId : (manualIds.find((id) => saves[id] === undefined) ?? 'slot_1');
     const imported: CampaignSave = { ...parsed.save, slotId: targetSlot };
     setSaves(saveCampaignSlot(imported));
     setImportError(null);
@@ -74,7 +105,10 @@ export function CampaignSavesModal({
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm">
+    <div
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm"
+    >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
         <header className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div>
@@ -156,10 +190,19 @@ export function CampaignSavesModal({
                     {mode === 'ingame' && slotId !== 'autosave' && (
                       <button
                         type="button"
-                        onClick={() => handleSaveSlot(slotId, label)}
-                        className="cursor-pointer rounded border border-emerald-600/80 bg-emerald-950/70 px-2.5 py-1 font-semibold text-emerald-200 hover:bg-emerald-900/70"
+                        disabled={!canSave}
+                        title={!canSave ? 'Respawn flagship before saving' : undefined}
+                        onClick={() => {
+                          if (save !== undefined && confirmOverwriteId !== slotId) { setConfirmOverwriteId(slotId); setConfirmDeleteId(null); return; }
+                          setConfirmOverwriteId(null); handleSaveSlot(slotId, label);
+                        }}
+                        className={`cursor-pointer rounded border px-2.5 py-1 font-semibold disabled:cursor-not-allowed disabled:opacity-45 ${
+                          confirmOverwriteId === slotId
+                            ? 'border-amber-400 bg-amber-600 text-slate-950 hover:bg-amber-500'
+                            : 'border-emerald-600/80 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
+                        }`}
                       >
-                        Save Here
+                        {confirmOverwriteId === slotId ? 'Confirm?' : 'Save Here'}
                       </button>
                     )}
                     {save !== undefined && compat?.status === 'ok' && (
@@ -191,10 +234,17 @@ export function CampaignSavesModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSaves(deleteCampaignSlot(slotId))}
-                          className="cursor-pointer rounded border border-red-800/70 bg-red-950/60 px-2 py-1 text-red-200 hover:bg-red-900/60"
+                          onClick={() => {
+                            if (confirmDeleteId === slotId) { setSaves(deleteCampaignSlot(slotId)); setConfirmDeleteId(null); }
+                            else setConfirmDeleteId(slotId);
+                          }}
+                          className={`cursor-pointer rounded border px-2 py-1 ${
+                            confirmDeleteId === slotId
+                              ? 'border-red-400 bg-red-600 font-bold text-white hover:bg-red-500'
+                              : 'border-red-800/70 bg-red-950/60 text-red-200 hover:bg-red-900/60'
+                          }`}
                         >
-                          Delete
+                          {confirmDeleteId === slotId ? 'Confirm?' : 'Delete'}
                         </button>
                       </>
                     )}

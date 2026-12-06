@@ -79,11 +79,15 @@ export class ProjectileManager {
   private filterFliesOverLand = false;
   private filterLookup: ((handle: number) => ColliderSlotRef | undefined) | null = null;
   private filterIsObstacle: ((handle: number) => boolean) | undefined;
+  private filterPierced: readonly number[] | undefined;
+  private filterSamOnly = false;
 
   private readonly rayPredicate = (collider: RAPIER.Collider): boolean => {
+    if (this.filterPierced !== undefined && this.filterPierced.includes(collider.handle)) return false;
     if (this.filterFliesOverLand && this.filterIsObstacle?.(collider.handle) === true) return false;
     const ref = this.filterLookup?.(collider.handle);
     if (ref === undefined) return true;
+    if (this.filterSamOnly) return false;
     if (ref.shipId === this.filterOwnerShipId) return false;
     if (!this.filterFriendlyFire && ref.faction === this.filterFaction) return false;
     return true;
@@ -108,117 +112,95 @@ export class ProjectileManager {
       sprintRange_M: params.sprintRange_M,
       sprintSpeedMult: params.sprintSpeedMult ?? 1,
       sprinting: false,
+      piercedHandles: [],
     });
   }
 
   step(
-    dt: number,
-    rapier: typeof RAPIER,
-    rapierWorld: RAPIER.World,
-    ships: readonly Ship[],
+    dt: number, rapier: typeof RAPIER, rapierWorld: RAPIER.World, ships: readonly Ship[],
     lookupSlot: (colliderHandle: number) => ColliderSlotRef | undefined,
     damageSlot: (shipId: number, slotIndex: number, damage: number) => void,
-    nextEntityId: () => number,
-    friendlyFire = false,
-    debrisHost?: DebrisDamageHost,
+    nextEntityId: () => number, friendlyFire = false, debrisHost?: DebrisDamageHost,
     isObstacleCollider?: (colliderHandle: number) => boolean,
-    onCheckPortTurretHit?: (
-      faction: FactionId, x0: number, y0: number, x1: number, y1: number, damage: number,
-    ) => { readonly hx: number; readonly hy: number } | null,
+    onCheckPortTurretHit?: (faction: FactionId, x0: number, y0: number, x1: number, y1: number, damage: number, ownerShipId?: number) => { readonly hx: number; readonly hy: number } | null,
   ): void {
     for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
       const burst = this.bursts[i];
-      if (burst === undefined) continue;
-      burst.ageS += dt;
-      if (burst.ageS >= burst.durationS) swapPop(this.bursts, i);
+      if (burst !== undefined) { burst.ageS += dt; if (burst.ageS >= burst.durationS) swapPop(this.bursts, i); }
     }
+    if (this.cachedRay === null) this.cachedRay = new rapier.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
+    this.filterLookup = lookupSlot; this.filterFriendlyFire = friendlyFire; this.filterIsObstacle = isObstacleCollider;
 
+    // Phase 1: Synchronized velocity/surfacing/sprint/homing update at timestamp t
     for (let i = 0; i < this.projectiles.length; i += 1) {
       const p = this.projectiles[i];
       if (p === undefined) continue;
       if (!p.surfaced) updateTorpedoSurfacing(p, ships, friendlyFire);
       if (p.sprintRange_M !== undefined && !p.sprinting) updateMissileSprint(p, ships);
+      if (p.homingTurnRateRadS > 0) steerHomingProjectile(p, dt, ships, this.projectiles);
     }
-
-    if (this.cachedRay === null) this.cachedRay = new rapier.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
-    this.filterLookup = lookupSlot;
-    this.filterFriendlyFire = friendlyFire;
-    this.filterIsObstacle = isObstacleCollider;
-
+    // Phase 2: Swept ordnance interception across synchronized timestamp t positions (prevents index-order tunneling)
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const proj = this.projectiles[i];
       if (proj === undefined) continue;
       if (proj.interceptable && proj.projectileHp <= 0) {
-        this.pushBurst(nextEntityId(), proj.x_M, proj.y_M, 1.5, 0.22, 0xfef08a);
-        swapPop(this.projectiles, i);
-        continue;
+        this.pushBurst(nextEntityId(), proj.x_M, proj.y_M, 1.5, 0.22, 0xfef08a); swapPop(this.projectiles, i); continue;
       }
-
-      if (proj.homingTurnRateRadS > 0) steerHomingProjectile(proj, dt, ships, this.projectiles);
-
-      const stepX = proj.vx_MS * dt;
-      const stepY = proj.vy_MS * dt;
-      const stepDist = Math.hypot(stepX, stepY);
-
-      if (proj.style !== 'missile' && proj.style !== 'hypersonic' && stepDist > 1e-6) {
+      if (proj.style !== 'missile' && proj.style !== 'hypersonic') {
         const pdHit = tryInterceptOrdnance(proj, dt, this.projectiles, friendlyFire);
         if (pdHit !== null) {
-          this.pushBurst(
-            nextEntityId(), pdHit.hx, pdHit.hy,
-            proj.style === 'torpedo' ? 1.8 : 0.85,
-            proj.style === 'torpedo' ? 0.24 : 0.14,
-            proj.style === 'torpedo' ? 0x2dd4bf : 0xfef08a,
-          );
+          this.pushBurst(nextEntityId(), pdHit.hx, pdHit.hy, proj.style === 'torpedo' ? 1.8 : 0.85, proj.style === 'torpedo' ? 0.24 : 0.14, proj.style === 'torpedo' ? 0x2dd4bf : 0xfef08a);
           if (pdHit.destroySelf) { swapPop(this.projectiles, i); continue; }
         }
       }
-
-      if (stepDist > 1e-6) {
-        const ux = stepX / stepDist;
-        const uy = stepY / stepDist;
-        this.cachedRay.origin.x = proj.x_M; this.cachedRay.origin.y = proj.y_M;
-        this.cachedRay.dir.x = ux; this.cachedRay.dir.y = uy;
-        this.filterOwnerShipId = proj.ownerShipId;
-        this.filterFaction = proj.faction;
-        this.filterFliesOverLand = proj.fliesOverLand;
-
-        const hit = rapierWorld.castRay(
-          this.cachedRay, stepDist, true, undefined, undefined, undefined, undefined, this.rayPredicate,
-        );
-        if (hit !== null) {
-          const hx = proj.x_M + ux * hit.timeOfImpact;
-          const hy = proj.y_M + uy * hit.timeOfImpact;
-          const shouldDestroy = this.resolveHit(
-            proj, ux, uy, hx, hy, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost,
-          );
-          if (shouldDestroy) { swapPop(this.projectiles, i); continue; }
-          proj.ageS += dt;
-          if (proj.ageS >= proj.lifetimeS) swapPop(this.projectiles, i);
-          continue;
-        }
-        const turretHit = onCheckPortTurretHit?.(proj.faction, proj.x_M, proj.y_M, proj.x_M + stepX, proj.y_M + stepY, proj.damage);
-        if (turretHit !== null && turretHit !== undefined) {
-          this.pushBurst(nextEntityId(), turretHit.hx, turretHit.hy, 1.3, 0.22, proj.color);
-          swapPop(this.projectiles, i);
-          continue;
-        }
+    }
+    // Phase 3: Raycasts (in-tick piercing continuation), port turret hits, integration & expiry
+    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
+      const proj = this.projectiles[i];
+      if (proj === undefined) continue;
+      if (proj.interceptable && proj.projectileHp <= 0) {
+        this.pushBurst(nextEntityId(), proj.x_M, proj.y_M, 1.5, 0.22, 0xfef08a); swapPop(this.projectiles, i); continue;
       }
-
-      proj.x_M += stepX;
-      proj.y_M += stepY;
+      if (this.stepProjectileRay(proj, dt, rapierWorld, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost, onCheckPortTurretHit)) {
+        swapPop(this.projectiles, i); continue;
+      }
       if (!proj.surfaced) updateTorpedoSurfacing(proj, ships, friendlyFire);
       proj.ageS += dt;
       if (proj.ageS >= proj.lifetimeS) swapPop(this.projectiles, i);
     }
+  }
 
-    // Sweep any interceptable ordnance destroyed by PD tracers that stepped after them
-    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
-      const p = this.projectiles[i];
-      if (p !== undefined && p.interceptable && p.projectileHp <= 0) {
-        this.pushBurst(nextEntityId(), p.x_M, p.y_M, 1.5, 0.22, 0xfef08a);
-        swapPop(this.projectiles, i);
+  private stepProjectileRay(
+    proj: InternalProjectile, dt: number, rapierWorld: RAPIER.World, ships: readonly Ship[],
+    lookupSlot: (colliderHandle: number) => ColliderSlotRef | undefined,
+    damageSlot: (shipId: number, slotIndex: number, damage: number) => void,
+    nextEntityId: () => number, friendlyFire: boolean, debrisHost?: DebrisDamageHost,
+    onCheckPortTurretHit?: (faction: FactionId, x0: number, y0: number, x1: number, y1: number, damage: number, ownerShipId?: number) => { readonly hx: number; readonly hy: number } | null,
+  ): boolean {
+    const stepX = proj.vx_MS * dt; const stepY = proj.vy_MS * dt;
+    let remaining = Math.hypot(stepX, stepY);
+    if (remaining <= 1e-6) return false;
+    const ux = stepX / remaining; const uy = stepY / remaining;
+    const isSam = proj.style === 'sam_interceptor';
+    this.filterOwnerShipId = proj.ownerShipId; this.filterFaction = proj.faction;
+    this.filterFliesOverLand = proj.fliesOverLand; this.filterSamOnly = isSam; this.filterPierced = proj.piercedHandles;
+    for (let seg = 0; seg < 4 && remaining > 1e-6; seg += 1) {
+      this.cachedRay!.origin.x = proj.x_M; this.cachedRay!.origin.y = proj.y_M;
+      this.cachedRay!.dir.x = ux; this.cachedRay!.dir.y = uy;
+      const hit = rapierWorld.castRay(this.cachedRay!, remaining, true, undefined, undefined, undefined, undefined, this.rayPredicate);
+      const segEndX = proj.x_M + ux * (hit !== null ? hit.timeOfImpact : remaining);
+      const segEndY = proj.y_M + uy * (hit !== null ? hit.timeOfImpact : remaining);
+      const turretHit = isSam ? null : onCheckPortTurretHit?.(proj.faction, proj.x_M, proj.y_M, segEndX, segEndY, proj.damage, proj.ownerShipId);
+      if (turretHit !== null && turretHit !== undefined) {
+        this.pushBurst(nextEntityId(), turretHit.hx, turretHit.hy, 1.3, 0.22, proj.color); return true;
       }
+      if (hit === null) { proj.x_M = segEndX; proj.y_M = segEndY; return false; }
+      const destroyed = this.resolveHit(proj, ux, uy, segEndX, segEndY, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost);
+      if (destroyed) return true;
+      proj.x_M = segEndX; proj.y_M = segEndY;
+      remaining -= hit.timeOfImpact;
     }
+    return false;
   }
 
   private pushBurst(id: number, x_M: number, y_M: number, radius_M: number, durationS: number, color: number): void {
@@ -268,8 +250,7 @@ export class ProjectileManager {
     if ((directRef !== undefined || directDebris !== undefined) && proj.pierceRemaining > 0) {
       proj.pierceRemaining -= 1;
       proj.damage *= 0.65;
-      proj.x_M = hx + ux * 2.05;
-      proj.y_M = hy + uy * 2.05;
+      proj.piercedHandles.push(collider.handle);
       return false;
     }
     return true;

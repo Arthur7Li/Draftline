@@ -40,8 +40,8 @@ export class Viewport {
   private panPointerId: number | null = null;
   private lastPanX = 0;
   private lastPanY = 0;
-  private primaryFirePointerId: number | null = null;
-  private secondaryFirePointerId: number | null = null;
+  private primaryFiring = false;
+  private secondaryFiring = false;
   private cursorScreenX = 0;
   private cursorScreenY = 0;
   private hasCursor = false;
@@ -88,16 +88,27 @@ export class Viewport {
   setSecondaryFireHandler(handler: ((firing: boolean) => void) | null): void { this.onSecondaryFireChange = handler; }
   setDebugBreakHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void { this.onDebugBreakClick = handler; }
   getCanvas(): HTMLCanvasElement { return this.app.canvas; }
+  isCursorOverCanvas(): boolean { return this.cursorOverCanvas; }
   setGridVisible(visible: boolean): void { this.gridGraphics.visible = visible; }
+  private clampCenter(): void {
+    const limX = this.mode === 'drydock' ? 120 : this.maxPanX_M;
+    const limY = this.mode === 'drydock' ? 120 : this.maxPanY_M;
+    this.centerX_M = Math.max(-limX, Math.min(limX, this.centerX_M));
+    this.centerY_M = Math.max(-limY, Math.min(limY, this.centerY_M));
+  }
+  resetInteraction(): void {
+    this.cursorOverCanvas = false; this.edgeDwellS = 0; this.panning = false; this.panPointerId = null; this.syncFireButtons(0);
+  }
+  renderBlank(): void { if (!this.destroyed) this.app.render(); }
+  private syncFireButtons(buttons: number): void {
+    const nextPrimary = (buttons & 1) !== 0;
+    const nextSecondary = (buttons & 2) !== 0;
+    if (nextPrimary !== this.primaryFiring) { this.primaryFiring = nextPrimary; this.onPrimaryFireChange?.(nextPrimary); }
+    if (nextSecondary !== this.secondaryFiring) { this.secondaryFiring = nextSecondary; this.onSecondaryFireChange?.(nextSecondary); }
+  }
   setMode(mode: 'skirmish' | 'drydock'): void {
-    this.mode = mode;
-    this.edgeDwellS = 0;
-    if (mode === 'drydock') {
-      this.panning = false;
-      this.cursorOverCanvas = false;
-      if (this.primaryFirePointerId !== null) { this.primaryFirePointerId = null; this.onPrimaryFireChange?.(false); }
-      if (this.secondaryFirePointerId !== null) { this.secondaryFirePointerId = null; this.onSecondaryFireChange?.(false); }
-    }
+    this.mode = mode; this.edgeDwellS = 0;
+    if (mode === 'drydock') this.resetInteraction();
   }
   setCamera(x_M: number, y_M: number, ppm: number, followEnabled: boolean): void {
     this.centerX_M = x_M;
@@ -109,9 +120,8 @@ export class Viewport {
   }
   panByPixels(dxPx: number, dyPx: number): void {
     this.followEnabled = false;
-    this.centerX_M -= dxPx / this.pixelsPerMeter;
-    this.centerY_M -= dyPx / this.pixelsPerMeter;
-    this.dirty = true;
+    this.centerX_M -= dxPx / this.pixelsPerMeter; this.centerY_M -= dyPx / this.pixelsPerMeter;
+    this.clampCenter(); this.dirty = true;
   }
 
   isFollowEnabled(): boolean {
@@ -164,11 +174,7 @@ export class Viewport {
     if (!this.cursorOverCanvas) this.edgeDwellS = 0;
   };
   private readonly onPointerLeave = (): void => { this.cursorOverCanvas = false; this.edgeDwellS = 0; };
-  private readonly onWindowBlur = (): void => {
-    this.cursorOverCanvas = false; this.edgeDwellS = 0; this.panning = false; this.panPointerId = null;
-    if (this.primaryFirePointerId !== null) { this.primaryFirePointerId = null; this.onPrimaryFireChange?.(false); }
-    if (this.secondaryFirePointerId !== null) { this.secondaryFirePointerId = null; this.onSecondaryFireChange?.(false); }
-  };
+  private readonly onWindowBlur = (): void => { this.resetInteraction(); };
 
   updateEdgePan(dt: number): void {
     if (this.mode !== 'skirmish' || !this.cursorOverCanvas || this.panning || dt <= 0) return;
@@ -186,56 +192,45 @@ export class Viewport {
       this.followEnabled = false;
     }
     const stepM = (EDGE_PAN_SPEED_PX_S * dt) / this.pixelsPerMeter;
-    this.centerX_M = Math.max(-this.maxPanX_M, Math.min(this.maxPanX_M, this.centerX_M + vx * stepM));
-    this.centerY_M = Math.max(-this.maxPanY_M, Math.min(this.maxPanY_M, this.centerY_M + vy * stepM));
-    this.dirty = true;
+    this.centerX_M += vx * stepM; this.centerY_M += vy * stepM;
+    this.clampCenter(); this.dirty = true;
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.updateCursorFromEvent(event);
     if (this.mode === 'drydock') return;
-    if (event.button === 1) {
+    if (event.button === 1 || (event.buttons & 4) !== 0) {
       this.panning = true; this.panPointerId = event.pointerId;
       this.lastPanX = event.clientX; this.lastPanY = event.clientY;
       this.app.canvas.setPointerCapture(event.pointerId);
+    }
+    if (event.button === 0 && event.altKey) {
+      this.onDebugBreakClick?.(this.screenToWorldX(this.cursorScreenX), this.screenToWorldY(this.cursorScreenY));
       return;
     }
-    if (event.button === 2) {
-      this.secondaryFirePointerId = event.pointerId;
-      this.app.canvas.setPointerCapture(event.pointerId);
-      this.onSecondaryFireChange?.(true);
-      return;
-    }
-    if (event.button === 0) {
-      if (event.altKey) {
-        this.onDebugBreakClick?.(this.screenToWorldX(this.cursorScreenX), this.screenToWorldY(this.cursorScreenY));
-        return;
-      }
-      this.primaryFirePointerId = event.pointerId;
-      this.app.canvas.setPointerCapture(event.pointerId);
-      this.onPrimaryFireChange?.(true);
+    if (event.button === 0 || event.button === 2) {
+      this.app.canvas.setPointerCapture(event.pointerId); this.syncFireButtons(event.buttons);
     }
   };
-
   private readonly onPointerMove = (event: PointerEvent): void => {
     this.updateCursorFromEvent(event);
-    if (!this.panning || event.pointerId !== this.panPointerId) return;
-    const dxPx = event.clientX - this.lastPanX;
-    const dyPx = event.clientY - this.lastPanY;
+    if (this.primaryFiring || this.secondaryFiring) this.syncFireButtons(event.buttons);
+    const mmbHeld = (event.buttons & 4) !== 0;
+    if (!mmbHeld && this.panning) { this.panning = false; this.panPointerId = null; }
+    if (!this.panning || (this.panPointerId !== null && event.pointerId !== this.panPointerId && !mmbHeld)) return;
+    const dxPx = event.clientX - this.lastPanX; const dyPx = event.clientY - this.lastPanY;
     this.lastPanX = event.clientX; this.lastPanY = event.clientY;
     if (Math.hypot(dxPx, dyPx) >= PAN_THRESHOLD_PX || !this.followEnabled) {
-      this.followEnabled = false;
-      this.centerX_M -= dxPx / this.pixelsPerMeter;
-      this.centerY_M -= dyPx / this.pixelsPerMeter;
-      this.dirty = true;
+      this.followEnabled = false; this.centerX_M -= dxPx / this.pixelsPerMeter; this.centerY_M -= dyPx / this.pixelsPerMeter;
+      this.clampCenter(); this.dirty = true;
     }
   };
-
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (this.app.canvas.hasPointerCapture(event.pointerId)) this.app.canvas.releasePointerCapture(event.pointerId);
-    if (event.pointerId === this.panPointerId) { this.panning = false; this.panPointerId = null; }
-    if (event.pointerId === this.primaryFirePointerId) { this.primaryFirePointerId = null; this.onPrimaryFireChange?.(false); }
-    if (event.pointerId === this.secondaryFirePointerId) { this.secondaryFirePointerId = null; this.onSecondaryFireChange?.(false); }
+    if (event.button === 1 || (event.buttons & 4) === 0 || event.pointerId === this.panPointerId) { this.panning = false; this.panPointerId = null; }
+    if (this.mode !== 'drydock') this.syncFireButtons(event.buttons);
+    if (!this.panning && !this.primaryFiring && !this.secondaryFiring && this.app.canvas.hasPointerCapture(event.pointerId)) {
+      this.app.canvas.releasePointerCapture(event.pointerId);
+    }
   };
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();

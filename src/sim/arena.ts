@@ -223,11 +223,11 @@ export function syncWorldStateView(
   arena: ArenaTerrain,
   projectiles: ProjectileManager,
 ): void {
+  const nextTerrainRev = arena.getTerrainRevision();
+  const nextPortRev = arena.getPortRevision();
   stateView.tick = tick;
   stateView.simTimeS = simTimeS;
   stateView.seed = seed;
-  stateView.terrainRevision = arena.getTerrainRevision();
-  stateView.portRevision = arena.getPortRevision();
   stateView.paused = paused;
   stateView.bodyCount = rapierWorld.bodies.len();
   stateView.colliderCount = rapierWorld.colliders.len();
@@ -251,7 +251,13 @@ export function syncWorldStateView(
     if (chunk !== undefined) stateView.debris.push(chunk.getView());
   }
 
-  arena.fillObstacleViews(stateView.obstacles);
-  arena.fillPortViews(stateView.ports);
+  if (stateView.terrainRevision !== nextTerrainRev || (stateView.obstacles.length === 0 && tick === 0)) {
+    arena.fillObstacleViews(stateView.obstacles);
+    stateView.terrainRevision = nextTerrainRev;
+  }
+  if (stateView.portRevision !== nextPortRev || (stateView.ports.length === 0 && tick === 0)) {
+    arena.fillPortViews(stateView.ports);
+    stateView.portRevision = nextPortRev;
+  }
   projectiles.fillViews(stateView.projectiles, stateView.impactBursts);
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getAvailableFactions, getBlockDef, getFactionStarterBlueprints, getRegistryRevision } from '../../src/data/blocks';
+import { getAvailableFactions, getBlockDef, getFactionPack, getFactionStarterBlueprints, getRegistryRevision } from '../../src/data/blocks';
 import { BUILTIN_BLUEPRINTS } from '../../src/data/blueprints';
 import { EXAMPLE_MOD_PACK } from '../../src/mods/exampleModPack';
 import {
@@ -99,5 +99,81 @@ describe('M4e External Mod Pack Loader & Live Registry Overlay', () => {
     const missingCompat = checkSaveModCompatibility(['mod:a', 'mod:missing'], new Set(['mod:a']), new Set(['mod:a']));
     expect(missingCompat.status).toBe('missing_mods');
     expect(missingCompat.missingIds).toEqual(['mod:missing']);
+  });
+
+  it('preserves partial weapon patch fields, expands NL-4 NORDIC to 14 blocks, and rejects bad packs', () => {
+    const orig57 = getBlockDef('nato:turret_57mm').weapon!;
+    const partialPack = {
+      manifestVersion: 1 as const,
+      id: 'mod:partial_weapon_patch',
+      name: 'Partial Weapon Patch',
+      version: '1.0.0',
+      author: 'Test',
+      description: '',
+      factions: [],
+      blocks: [],
+      blockOverrides: [{ targetId: 'nato:turret_57mm', patch: { weapon: { damage: 42 } } }],
+      blueprints: [],
+    };
+    const rPartial = applyActiveModPacks([partialPack]);
+    expect(rPartial.diagnostics[0]?.ok).toBe(true);
+    const patched57 = getBlockDef('nato:turret_57mm').weapon!;
+    expect(patched57.damage).toBe(42);
+    expect(patched57.muzzleSpeed_MS).toBe(orig57.muzzleSpeed_MS);
+    expect(patched57.burstCount).toBe(orig57.burstCount);
+    expect(patched57.salvoCount).toBe(orig57.salvoCount);
+
+    resetActiveMods();
+    const rNordic = applyActiveModPacks([EXAMPLE_MOD_PACK]);
+    expect(rNordic.diagnostics[0]?.ok).toBe(true);
+    expect(EXAMPLE_MOD_PACK.blocks.length).toBe(14);
+    expect(getBlockDef('nordic:turret_rail_155').techTier).toBe(3);
+    expect(getBlockDef('nordic:vls_rbs15').techTier).toBe(3);
+    expect(BUILTIN_BLUEPRINTS.some((b) => b.id === 'nordic:fjord_tender')).toBe(true);
+
+    // Duplicate mod ID rejection
+    const dupReport = applyActiveModPacks([EXAMPLE_MOD_PACK, EXAMPLE_MOD_PACK]);
+    expect(dupReport.diagnostics[1]?.ok).toBe(false);
+    expect(dupReport.diagnostics[1]?.error?.toLowerCase()).toContain('duplicate');
+
+    // Category/shape/faction hijack rejection
+    const hijackPack = {
+      ...partialPack,
+      id: 'mod:hijack_attempt',
+      blockOverrides: [],
+      blocks: [{ ...getBlockDef('core:hull'), faction: 'nordic' }],
+    };
+    const hijackReport = applyActiveModPacks([hijackPack]);
+    expect(hijackReport.diagnostics[0]?.ok).toBe(false);
+
+    // Disconnected blueprint rejection
+    const disconnPack = {
+      ...partialPack,
+      id: 'mod:disconnected_bp',
+      blockOverrides: [],
+      blueprints: [{
+        id: 'custom:broken_ship',
+        name: 'Broken Ship',
+        blocks: [
+          { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 as const },
+          { gx: 4, gy: 0, blockId: 'core:hull', rotation: 0 as const },
+        ],
+      }],
+    };
+    const disconnReport = applyActiveModPacks([disconnPack]);
+    expect(disconnReport.diagnostics[0]?.ok).toBe(false);
+
+    // Overriding existing NATO pack preserves NATO base blueprints
+    resetActiveMods();
+    const baseNatoCount = getFactionPack('nato').blueprints.length;
+    const natoMod = {
+      ...partialPack,
+      id: 'mod:nato_patch_keep_bps',
+      blockOverrides: [{ targetId: 'nato:turret_57mm', patch: { weapon: { damage: 55 } } }],
+    };
+    const natoReport = applyActiveModPacks([natoMod]);
+    expect(natoReport.diagnostics[0]?.ok).toBe(true);
+    expect(getFactionPack('nato').blueprints.length).toBe(baseNatoCount);
+    expect(getBlockDef('nato:turret_57mm').weapon?.damage).toBe(55);
   });
 });

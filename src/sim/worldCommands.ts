@@ -15,7 +15,7 @@ export interface WorldCommandHost extends Omit<SandboxHost, 'spawnShip'>, Campai
   takeCommandOfAlliedShip(): boolean;
   respawnFlagship(blueprint?: ShipBlueprint): import('./ship').Ship | null;
   instantDockRepair(): boolean;
-  canApplyFlagshipRefit(bp: ShipBlueprint): boolean;
+  canApplyFlagshipRefit(bp: ShipBlueprint, assumeDocked?: boolean): boolean;
 }
 
 export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): void {
@@ -80,13 +80,14 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       const bp = ShipBlueprintSchema.parse(cmd.blueprint);
       const dir = host.getCampaignDirector();
       dir?.updateDockedPort(host);
-      if (!host.canApplyFlagshipRefit(bp)) break;
-      host.onPlayerBlueprintChanged(bp);
       const prev = host.getFlagship();
+      if (!host.canApplyFlagshipRefit(bp, prev === null)) break;
+      host.onPlayerBlueprintChanged(bp);
       const preserveDamage = prev !== null && dir !== null && dir.getDockedPortName() === null;
-      const x = prev !== null ? prev.body.translation().x : -95;
-      const y = prev !== null ? prev.body.translation().y : 0;
-      const rot = prev !== null ? prev.body.rotation() : 0;
+      const fallback = prev === null && dir !== null ? dir.getSpawnCoords(host) : null;
+      const x = prev !== null ? prev.body.translation().x : (fallback?.x_M ?? -95);
+      const y = prev !== null ? prev.body.translation().y : (fallback?.y_M ?? 0);
+      const rot = prev !== null ? prev.body.rotation() : (fallback?.rotRad ?? 0);
       const ai = prev !== null ? prev.aiControlled : false;
       const next = host.spawnShip(bp, x, y, rot, 'player', ai, 1);
       if (preserveDamage && prev !== null) next.copyDamageStateFrom(prev);

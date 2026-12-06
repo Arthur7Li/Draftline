@@ -10,7 +10,7 @@ interface InternalOrb {
   y_M: number;
   vx_MS: number;
   vy_MS: number;
-  readonly valueR: number;
+  valueR: number;
   readonly kind: SalvageOrbKind;
   ageS: number;
   readonly maxAgeS: number;
@@ -184,7 +184,6 @@ export class SalvageManager {
 
     // 2. Step salvage orbs: hydrodynamic damping, magnetic attraction & pickup
     const magnetR = progression.getMagnetRadiusM();
-    const holdOpen = progression.getUnbankedR() < progression.getCargoCapR();
     const damp = Math.exp(-2.4 * dt);
 
     for (let i = this.orbs.length - 1; i >= 0; i -= 1) {
@@ -207,11 +206,12 @@ export class SalvageManager {
       orb.vy_MS *= damp;
       orb.attractedToShipId = null;
 
+      const room = Math.max(0, progression.getCargoCapR() - progression.getUnbankedR());
       let nearestShip: Ship | null = null;
       let nearestIsHarvester = false;
       let nearestDist = Infinity;
       const effMagnet = orb.kind === 'wreck' ? Math.max(magnetR, 44) : magnetR;
-      const canPlayerAttract = orb.kind === 'wreck' || holdOpen;
+      const canPlayerAttract = room > 0;
 
       for (let s = 0; s < ships.length; s += 1) {
         const ship = ships[s];
@@ -221,21 +221,24 @@ export class SalvageManager {
         const capR = isHarv ? Math.max(effMagnet, 34) : effMagnet;
         const pos = ship.body.translation();
         const d = Math.hypot(pos.x - orb.x_M, pos.y - orb.y_M);
-        if (d <= capR && d < nearestDist) {
-          nearestDist = d; nearestShip = ship; nearestIsHarvester = isHarv;
-        }
+        if (d <= capR && d < nearestDist) { nearestDist = d; nearestShip = ship; nearestIsHarvester = isHarv; }
       }
 
       if (nearestShip !== null) {
         const pos = nearestShip.body.translation();
-        const dx = pos.x - orb.x_M;
-        const dy = pos.y - orb.y_M;
         const dist = Math.max(nearestDist, 1e-4);
         if (dist <= ORB_PICKUP_RADIUS_M) {
           if (nearestIsHarvester) {
             if (onHarvesterPickup?.(nearestShip.id, orb.valueR) !== true) continue;
           } else if (orb.kind === 'wreck') {
-            progression.addSalvageR(orb.valueR, false);
+            if (room <= 0) continue;
+            const take = Math.min(orb.valueR, room);
+            progression.addSalvageR(take, false);
+            orb.valueR -= take;
+            if (orb.valueR > 0) {
+              progression.wreckBuoy = { x_M: Math.round(orb.x_M), y_M: Math.round(orb.y_M), valueR: orb.valueR };
+              continue;
+            }
           } else {
             progression.addSalvageR(orb.valueR, true);
           }
@@ -246,21 +249,15 @@ export class SalvageManager {
           swapPop(this.orbs, i);
           if (wasWreck && !nearestIsHarvester) {
             const nextWreck = this.orbs.find((o) => o.kind === 'wreck');
-            progression.wreckBuoy = nextWreck !== undefined
-              ? { x_M: Math.round(nextWreck.x_M), y_M: Math.round(nextWreck.y_M), valueR: nextWreck.valueR }
-              : null;
+            progression.wreckBuoy = nextWreck !== undefined ? { x_M: Math.round(nextWreck.x_M), y_M: Math.round(nextWreck.y_M), valueR: nextWreck.valueR } : null;
           }
           continue;
         }
         orb.attractedToShipId = nearestShip.id;
         const pull = 125 * dt;
-        orb.vx_MS += (dx / dist) * pull;
-        orb.vy_MS += (dy / dist) * pull;
+        orb.vx_MS += ((pos.x - orb.x_M) / dist) * pull; orb.vy_MS += ((pos.y - orb.y_M) / dist) * pull;
         const spd = Math.hypot(orb.vx_MS, orb.vy_MS);
-        if (spd > 48) {
-          orb.vx_MS = (orb.vx_MS / spd) * 48;
-          orb.vy_MS = (orb.vy_MS / spd) * 48;
-        }
+        if (spd > 48) { orb.vx_MS = (orb.vx_MS / spd) * 48; orb.vy_MS = (orb.vy_MS / spd) * 48; }
       }
 
       orb.x_M += orb.vx_MS * dt;
@@ -268,25 +265,22 @@ export class SalvageManager {
     }
   }
 
+  exportWreckBuoys(): { x_M: number; y_M: number; valueR: number }[] {
+    return this.orbs.filter((o) => o.kind === 'wreck').map((o) => ({ x_M: o.x_M, y_M: o.y_M, valueR: o.valueR }));
+  }
+
+  importWreckBuoys(buoys: readonly { readonly x_M: number; readonly y_M: number; readonly valueR: number }[]): void {
+    for (const b of buoys) if (b.valueR > 0) this.spawnWreckBuoy(b.x_M, b.y_M, b.valueR);
+  }
+
   fillViews(outOrbs: ReadonlySalvageOrbView[], outShoals: ReadonlyShoalView[]): void {
     outOrbs.length = 0;
-    for (let i = 0; i < this.orbs.length; i += 1) {
-      const o = this.orbs[i];
-      if (o !== undefined) {
-        outOrbs.push({
-          id: o.id, x_M: o.x_M, y_M: o.y_M, vx_MS: o.vx_MS, vy_MS: o.vy_MS,
-          valueR: o.valueR, kind: o.kind, attractedToShipId: o.attractedToShipId,
-        });
-      }
+    for (const o of this.orbs) {
+      outOrbs.push({ id: o.id, x_M: o.x_M, y_M: o.y_M, vx_MS: o.vx_MS, vy_MS: o.vy_MS, valueR: o.valueR, kind: o.kind, attractedToShipId: o.attractedToShipId });
     }
     outShoals.length = 0;
-    for (let i = 0; i < this.shoals.length; i += 1) {
-      const s = this.shoals[i];
-      if (s !== undefined) {
-        outShoals.push({
-          id: s.id, x_M: s.x_M, y_M: s.y_M, tier: s.tier, richness: s.richness, activeOrbs: s.activeOrbs,
-        });
-      }
+    for (const s of this.shoals) {
+      outShoals.push({ id: s.id, x_M: s.x_M, y_M: s.y_M, tier: s.tier, richness: s.richness, activeOrbs: s.activeOrbs });
     }
   }
 

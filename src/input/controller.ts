@@ -24,6 +24,7 @@ export class InputController {
   private lastAimX = Number.NaN;
   private lastAimY = Number.NaN;
   private enabled = false;
+  private chartOpen = false;
   private readonly onOpenDrydock?: () => void;
   private readonly onToggleChart?: () => void;
   private readonly onTakeCommand?: () => void;
@@ -65,6 +66,12 @@ export class InputController {
     if (!enabled) this.onBlur();
   }
 
+  setChartOpen(open: boolean): void {
+    if (this.chartOpen === open) return;
+    this.chartOpen = open;
+    if (open) { this.onBlur(); this.viewport.resetInteraction(); }
+  }
+
   private readonly onPrimaryFireChange = (firing: boolean): void => {
     this.lmbFiring = firing;
     this.syncFiring();
@@ -85,6 +92,14 @@ export class InputController {
     if (!this.enabled || this.world === null) return;
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (this.chartOpen) {
+      if ((event.code === 'KeyM' || event.code === 'Escape') && !event.repeat) {
+        event.preventDefault();
+        this.onToggleChart?.();
+      }
+      return;
+    }
     if (event.code === 'KeyB' && !event.repeat) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -101,7 +116,7 @@ export class InputController {
       this.onTakeCommand?.();
       return;
     }
-    if (event.code === 'F1') {
+    if (event.code === 'F1' && !event.repeat) {
       event.preventDefault();
       const next = this.shipRenderer.toggleDebug();
       this.combatRenderer.setDebugEnabled(next);
@@ -168,7 +183,7 @@ export class InputController {
 
   /** Updates turret world aim from cursor position when flagship is under manual control. */
   syncFrameAim(): void {
-    if (!this.enabled || this.world === null || this.world.getState().flagship?.aiControlled === true) return;
+    if (!this.enabled || this.chartOpen || !this.viewport.isCursorOverCanvas() || this.world === null || this.world.getState().flagship?.aiControlled === true) return;
     const cursor = this.viewport.getCursorWorldPosition();
     if (cursor === null) return;
     if (

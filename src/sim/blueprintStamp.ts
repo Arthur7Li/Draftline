@@ -208,11 +208,9 @@ export function applyWeaponGroupEdit(
     let changed = false;
     for (const k of selection) {
       const b = cells.get(k);
-      if (b !== undefined && setWeaponCellGroup(cells, b.gx, b.gy, target, mirrorSymmetry)) {
-        changed = true;
-      }
+      if (b !== undefined && setWeaponCellGroup(cells, b.gx, b.gy, target, mirrorSymmetry)) changed = true;
     }
-    return changed;
+    if (changed) return true;
   }
   const b = cells.get(packGridCoord(gx, gy));
   if (b === undefined) return false;

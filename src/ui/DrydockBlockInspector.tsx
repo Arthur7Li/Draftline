@@ -47,7 +47,7 @@ export function DrydockBlockInspector({
   }
 
   return (
-    <aside className="pointer-events-auto flex w-72 flex-col gap-2 rounded-lg border border-slate-700/80 bg-slate-950/88 p-3 shadow-xl backdrop-blur-sm">
+    <aside className="pointer-events-auto flex max-h-full w-72 flex-col gap-2 overflow-y-auto rounded-lg border border-slate-700/80 bg-slate-950/88 p-3 shadow-xl backdrop-blur-sm">
       <div className="border-b border-slate-800 pb-2">
         <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400">
           CAMPAIGN ARSENAL DOCTRINES
@@ -120,11 +120,14 @@ export function DrydockBlockInspector({
               </dd>
             </>
           )}
-          {w !== undefined && (
+          {w !== undefined && (() => {
+            const shots = w.salvoCount * w.burstCount;
+            const cycleS = Math.max(0.05, Math.max(w.cooldownS, (w.burstCount - 1) * w.burstIntervalS));
+            return (
             <>
               <dt className="text-slate-400">Sustained DPS</dt>
               <dd className="text-right tabular-nums text-orange-300">
-                {((w.damage * w.salvoCount) / w.cooldownS).toFixed(0)} DPS ({w.salvoCount > 1 ? `${w.salvoCount}×${w.damage}` : w.damage} dmg / {w.cooldownS.toFixed(2)}s)
+                {((w.damage * shots) / cycleS).toFixed(0)} DPS ({shots > 1 ? `${shots}×${w.damage}` : w.damage} dmg / {cycleS.toFixed(2)}s)
               </dd>
               <dt className="text-slate-400">Range / Muzzle</dt>
               <dd className="text-right tabular-nums text-slate-100">
@@ -146,7 +149,8 @@ export function DrydockBlockInspector({
                 {getWeaponGroupMeta(getDefaultWeaponGroup(def)).label}
               </dd>
             </>
-          )}
+            );
+          })()}
         </dl>
         {progression !== null && isLocked && (
           <div className="mt-2.5 rounded border border-amber-600/50 bg-amber-950/35 p-2 text-[10px]">

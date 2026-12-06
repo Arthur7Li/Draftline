@@ -49,16 +49,16 @@ const PACIFIC_DOCTRINE: FactionPortDoctrine = {
   id: 'east_asia',
   homePort: PACIFIC_HOME_LAYOUT,
   homeTurretBlockIds: {
-    1: ['pacific:turret_30mm_hjp', 'pacific:ciws_type1130'],
-    2: ['pacific:turret_100mm', 'pacific:sam_hq10'],
-    3: ['pacific:turret_130mm', 'pacific:ciws_type1130', 'pacific:sam_hq10'],
+    1: ['pacific:ciws_type1130', 'pacific:turret_30mm_hjp', 'pacific:turret_76mm_burst'],
+    2: ['pacific:ciws_type1130', 'pacific:sam_hq10', 'pacific:turret_100mm', 'pacific:turret_130mm'],
+    3: ['pacific:ciws_type1130', 'pacific:uvls_yj18', 'pacific:sam_hq10', 'pacific:ciws_laser', 'pacific:turret_130mm', 'pacific:turret_em_coil'],
   },
   defenseTurretBlockIds: {
     1: ['pacific:turret_76mm_burst', 'pacific:msl_yj83'],
     2: ['pacific:turret_130mm', 'pacific:ciws_type1130', 'pacific:sam_hq10'],
     3: ['pacific:turret_em_coil', 'pacific:uvls_yj18', 'pacific:ciws_laser', 'pacific:sam_hq10'],
   },
-  turretHpByTier: { 1: 170, 2: 245, 3: 325 },
+  turretHpByTier: { 1: 180, 2: 260, 3: 340 },
   harvesterBlueprintId: 'pacific:drone_tender',
   alliedPatrolBlueprintId: 'pacific:hayabusa_skiff',
   convoyEscortByTier: {

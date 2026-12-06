@@ -20,6 +20,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
         onSelectCampaign={session.openCampaignSetup}
         onLoadCampaign={session.loadCampaignSave}
         onStartArena={session.startArena}
+        onModsChanged={session.onModsChanged}
       />
     );
   }
@@ -47,6 +48,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
   if (snap.world === null) return null;
   return (
     <Hud
+      key={snap.worldInstanceId}
       world={snap.world}
       viewport={session.viewport}
       shipRenderer={session.shipRenderer}
@@ -57,6 +59,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
       onExitToMenu={session.backToMenu}
       onSaveCampaign={session.saveCampaignToSlot}
       onLoadCampaign={session.loadCampaignSave}
+      onModalPaused={session.setModalPaused}
     />
   );
 }
@@ -81,15 +84,22 @@ async function bootstrap(): Promise<void> {
 
   let lastTimeMs = performance.now();
   let rafId = 0;
+  let alive = true;
   const frame = (nowMs: number): void => {
     const dt = (nowMs - lastTimeMs) / 1000;
     lastTimeMs = nowMs;
-    session.stepFrame(nowMs, dt);
-    rafId = window.requestAnimationFrame(frame);
+    try {
+      session.stepFrame(nowMs, dt);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (alive) rafId = window.requestAnimationFrame(frame);
+    }
   };
   rafId = window.requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    alive = false;
     window.cancelAnimationFrame(rafId);
     hudRoot.unmount();
     session.destroy();

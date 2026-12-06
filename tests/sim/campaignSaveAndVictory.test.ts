@@ -88,8 +88,18 @@ describe('Campaign Save/Load Round-Trip & Rival Grand Armada Victory Loop', () =
 
     const director = world.getCampaignDirector()!;
     const ports = world.getMutablePorts();
-    const targetNeeded = Math.ceil(ports.length * 0.6);
-    for (let i = 0; i < targetNeeded; i += 1) {
+    const rawSixtyPct = Math.ceil(ports.length * 0.6);
+    for (let i = 0; i < rawSixtyPct; i += 1) {
+      const p = ports[i];
+      if (p !== undefined) { p.faction = 'player'; p.captureProgress = 1; p.captureState = 'secure'; }
+    }
+    world.advanceTick();
+    if (rawSixtyPct < Math.min(ports.length, 4)) {
+      expect(world.getState().progression!.victory.phase).toBe('expanding');
+    }
+
+    const targetNeeded = Math.min(ports.length, Math.max(Math.min(4, ports.length), rawSixtyPct));
+    for (let i = rawSixtyPct; i < targetNeeded; i += 1) {
       const p = ports[i];
       if (p !== undefined) {
         p.faction = 'player';
@@ -98,11 +108,15 @@ describe('Campaign Save/Load Round-Trip & Rival Grand Armada Victory Loop', () =
       }
     }
 
-    // Advance simulation until 60% Grand Armada phase triggers
+    // Advance simulation until >=4 ports / 60% Grand Armada phase triggers
     for (let i = 0; i < 10; i += 1) world.advanceTick();
     const armadaPhase = world.getState().progression!.victory;
     expect(armadaPhase.phase).toBe('grand_armada');
     expect(armadaPhase.armadas.length).toBeGreaterThanOrEqual(1);
+    const nonHomeAllies = ports.filter((p) => p.faction === 'player' && !p.isHomePort).map((p) => p.id);
+    if (nonHomeAllies.length > 0) {
+      expect(director.getFleets().filter((f) => f.isGrandArmada).some((f) => nonHomeAllies.includes(f.targetPortId ?? ''))).toBe(true);
+    }
 
     // Pull Grand Armada fleets into active simulation bubble to materialize their flagships
     const flagshipPos = world.getFlagship()!.body.translation();
@@ -133,5 +147,65 @@ describe('Campaign Save/Load Round-Trip & Rival Grand Armada Victory Loop', () =
     expect(world.getState().progression!.victory.dismissed).toBe(true);
 
     world.dispose();
+  });
+
+  it('persists flagshipAlive=false, slotHp damage, port state, capturedOncePortIds & multi-buoys across save/load', () => {
+    const world = new World({
+      mode: 'campaign',
+      difficulty: 'hardcore',
+      friendlyFire: true,
+      campaign: { ...DEFAULT_CAMPAIGN_CONFIG, seed: 334455, worldSizeKm: 3.5, islandScale: 0 },
+    });
+
+    const director = world.getCampaignDirector()!;
+    const ports = world.getMutablePorts();
+    const defPort = ports.find((p) => p.turrets.length > 0)!;
+    defPort.convoyBonusStacks = 2;
+    defPort.buildProgress = 0.6;
+    defPort.turrets[0]!.hp = 42;
+    defPort.turrets[0]!.alive = true;
+    if (defPort.turrets[1] !== undefined) {
+      defPort.turrets[1].alive = false;
+      defPort.turrets[1].hp = 0;
+      defPort.turrets[1].regenDelayS = 19;
+    }
+
+    expect(director.progression.claimPortCaptureBounty('port_2', 150, 'CAPTURED Test', 1)).toBe(true);
+    expect(director.progression.claimPortCaptureBounty('port_2', 150, 'RECLAIMED Test', 2)).toBe(false);
+
+    // Damage flagship non-core block, add extra wreck buoy, and kill flagship core
+    const f = world.getFlagship()!;
+    world.damageShipSlot(f.id, 1, 12);
+    const dmgHpBeforeDeath = f.slots[1]!.hp;
+    expect(dmgHpBeforeDeath).toBeGreaterThan(0);
+
+    director.salvage.spawnWreckBuoy(120, -40, 35);
+    director.salvage.spawnWreckBuoy(-80, 95, 22);
+
+    const aliveSaveRaw = world.exportCampaignSave('slot_2', 'Damaged Alive', []);
+    expect(aliveSaveRaw?.flagshipAlive).toBe(true);
+    expect(aliveSaveRaw?.flagshipSlotHp?.[1]).toBe(dmgHpBeforeDeath);
+
+    // Now sink flagship in Hardcore -> flagshipAlive must save as false (no reload resurrection)
+    world.destroyShipSlot(f.id, 0);
+    expect(world.getFlagship()).toBeNull();
+    const deadSaveRaw = world.exportCampaignSave('slot_3', 'Dead Hardcore', []);
+    expect(deadSaveRaw?.flagshipAlive).toBe(false);
+    world.dispose();
+
+    const restoredAlive = new World({ campaignSave: CampaignSaveSchema.parse(aliveSaveRaw) });
+    const restPort = restoredAlive.getMutablePorts().find((p) => p.id === defPort.id)!;
+    expect(restPort.convoyBonusStacks).toBe(2);
+    expect(restPort.buildProgress).toBeCloseTo(0.6, 4);
+    expect(restPort.turrets[0]!.hp).toBeCloseTo(42, 4);
+    if (restPort.turrets[1] !== undefined) expect(restPort.turrets[1].regenDelayS).toBeCloseTo(19, 4);
+    expect(restoredAlive.getFlagship()!.slots[1]!.hp).toBeCloseTo(dmgHpBeforeDeath, 4);
+    expect(restoredAlive.getCampaignDirector()!.salvage.exportWreckBuoys().length).toBe(2);
+    expect(restoredAlive.getCampaignDirector()!.progression.claimPortCaptureBounty('port_2', 150, 'NO FARM', 5)).toBe(false);
+    restoredAlive.dispose();
+
+    const restoredDead = new World({ campaignSave: CampaignSaveSchema.parse(deadSaveRaw) });
+    expect(restoredDead.getFlagship()).toBeNull();
+    restoredDead.dispose();
   });
 });

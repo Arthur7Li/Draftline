@@ -32,6 +32,7 @@ const PORT_CAPTURE_BOUNTY_C: Readonly<Record<1 | 2 | 3, number>> = { 1: 150, 2: 
 const PORT_RECLAIM_DURATION_S = 18;
 
 export interface PortStepResult {
+  readonly dockedPortId: string | null;
   readonly dockedPortName: string | null;
   readonly activeCapturePort: ReadonlyActiveCaptureView | null;
 }
@@ -149,7 +150,8 @@ export function stepPortCaptureAndDocking(
         const prevState = port.captureState;
         port.captureState = 'capturing';
         const dur = PORT_CAPTURE_DURATION_S[port.tier];
-        const mult = (flagshipInside ? 1 : 0.5) * (1 + Math.min(2, alliesInside - 1) * 0.35);
+        const turretSlow = port.turrets.some((t) => t.alive) ? 0.35 : 1;
+        const mult = (flagshipInside ? 1 : 0.5) * (1 + Math.min(2, alliesInside - 1) * 0.35) * turretSlow;
         port.captureProgress = Math.min(1, port.captureProgress + (dt * mult) / dur);
         if (prevState !== 'capturing') bumpPortRevision();
 
@@ -168,9 +170,9 @@ export function stepPortCaptureAndDocking(
           bumpPortRevision();
           if (flagshipInside) flagship?.repairAll();
           progression.setPortCounts(portsControlled, ports.length);
-          const bounty = Math.round(PORT_CAPTURE_BOUNTY_C[port.tier] * (flagshipInside ? 1 : 0.5));
+          const rawBounty = Math.round(PORT_CAPTURE_BOUNTY_C[port.tier] * (flagshipInside ? 1 : 0.5));
           const label = flagshipInside ? `CAPTURED ${port.name}` : `ALLIED FLEET CAPTURED ${port.name}`;
-          progression.awardCredits(bounty, label, simTimeS);
+          progression.claimPortCaptureBounty(port.id, rawBounty, label, simTimeS);
           onPortCaptured(port);
           if (flagshipInside) dockedPort = port;
           continue;
@@ -184,14 +186,15 @@ export function stepPortCaptureAndDocking(
         };
       }
     } else if (port.captureState !== 'secure' || port.captureProgress > 0) {
+      const wasNotSecure = port.captureState !== 'secure';
       port.captureState = 'secure';
       port.captureProgress = Math.max(0, port.captureProgress - dt * 0.08);
-      if (port.captureProgress === 0) bumpPortRevision();
+      if (wasNotSecure || port.captureProgress === 0) bumpPortRevision();
     }
   }
 
   progression.setPortCounts(portsControlled, ports.length);
-  return { dockedPortName: dockedPort?.name ?? null, activeCapturePort };
+  return { dockedPortId: dockedPort?.id ?? null, dockedPortName: dockedPort?.name ?? null, activeCapturePort };
 }
 
 export function findNearestAlliedPort(

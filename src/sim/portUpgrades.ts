@@ -46,7 +46,7 @@ export function settleTradeRevenue(
   simTimeS: number,
 ): void {
   if (cargoR <= 0 || port.faction === 'neutral') return;
-  const spec = getPortTypeSpec('trade');
+  const spec = getPortTypeSpec(port.portType);
   const doc = getFactionPortDoctrine(port.arsenalFaction);
   const mult = (1 + spec.localTradeBonusByTier[port.tier] + port.convoyBonusStacks * PORT_CONVOY_BONUS_PER_STACK
     + (port.faction === 'player' ? progression.getPortLogisticsBonus() : 0)) * doc.tradeIncomeMult;

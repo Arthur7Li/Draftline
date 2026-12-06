@@ -81,7 +81,7 @@ export class CampaignStrategy {
 
   onEnemyCoreKilled(ship: Ship, fleets: readonly FleetRecord[], progression: CampaignProgression, simTimeS: number): void {
     if (ship.isElite) this.eliteKills += 1;
-    if (!ship.aiMem.isTaskForceFlagship) return;
+    if (!ship.aiMem.isTaskForceFlagship || ship.aiMem.isGrandArmada) return;
     for (let i = 0; i < fleets.length; i += 1) {
       const f = fleets[i];
       if (f === undefined) continue;
@@ -107,9 +107,21 @@ export class CampaignStrategy {
     preferredTarget?: ReadonlyPortView,
   ): boolean {
     if (fleets.some((f) => f.missionType === 'counter_attack' && f.state !== 'cleared')) return false;
-    const target = preferredTarget !== undefined && !preferredTarget.isHomePort && preferredTarget.faction === 'player'
+    let target = preferredTarget !== undefined && !preferredTarget.isHomePort && preferredTarget.faction === 'player'
       ? preferredTarget
-      : ports.find((p) => p.faction === 'player' && !p.isHomePort);
+      : undefined;
+    if (target === undefined) {
+      let bestFrontScore = Infinity;
+      for (const ap of ports) {
+        if (ap.faction !== 'player' || ap.isHomePort) continue;
+        let minEnemyD = Infinity;
+        for (const ep of ports) {
+          if (ep.faction !== 'enemy') continue;
+          minEnemyD = Math.min(minEnemyD, Math.hypot(ep.x_M - ap.x_M, ep.y_M - ap.y_M) * (ep.portType === 'shipyard' ? 0.65 : 1));
+        }
+        if (minEnemyD < bestFrontScore) { bestFrontScore = minEnemyD; target = ap; }
+      }
+    }
     if (target === undefined) return false;
 
     let origin: ReadonlyPortView | null = null;
@@ -134,6 +146,7 @@ export class CampaignStrategy {
       isElite: false,
       tier: origin.tier,
       waypoints: [{ x_M: target.x_M, y_M: target.y_M }],
+      templateBlueprintIds: bps.map((b) => b.id),
       blueprints: bps,
       activeShipIds: [],
       x_M: origin.x_M,
@@ -217,7 +230,7 @@ export class CampaignStrategy {
     if (flagshipPos === null || (this.getTheaterAlert() < 2 && pCap < 650)) return;
     for (let i = 0; i < fleets.length; i += 1) {
       const f = fleets[i];
-      if (f === undefined || !f.isElite || f.state !== 'dormant') continue;
+      if (f === undefined || !f.isElite || f.isGrandArmada || f.state !== 'dormant') continue;
       const dist = Math.hypot(f.x_M - flagshipPos.x, f.y_M - flagshipPos.y);
       if (dist <= ELITE_HUNT_RADIUS_M && dist > 260) {
         f.targetX_M = flagshipPos.x;

@@ -95,8 +95,8 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
     faction: 'soviet', paletteGroup: 'guns', pointCost: 16, unlockCost: 0, techTier: 1,
     summary: 'Classic twin-barrel 30mm rotary gun turret delivering twin high-ROF streams.',
     weapon: {
-      cooldownS: 0.24, turnRateRadS: 4.4, muzzleSpeed_MS: 92, lifetimeS: 1.4, damage: 20,
-      salvoCount: 2, salvoSpreadRad: 0.04, splashRadius_M: 0, impulseKNS: 10, spreadRad: 0.03,
+      cooldownS: 0.36, turnRateRadS: 4.4, muzzleSpeed_MS: 92, lifetimeS: 1.08, damage: 19,
+      salvoCount: 2, salvoSpreadRad: 0.04, splashRadius_M: 0, impulseKNS: 9, spreadRad: 0.03,
       barrelLength_M: 1.35, color: 0xf87171, mountStyle: 'twin_gun', projectileStyle: 'tracer',
     },
   }),

@@ -64,6 +64,7 @@ export class DebrisChunk {
   readonly id: number;
   readonly faction: 'player' | 'enemy' | undefined;
   readonly isElite: boolean;
+  readonly boundingRadius_M: number;
   private readonly body: RAPIER.RigidBody;
   private readonly slots: DebrisSlot[];
   private readonly registry: DebrisColliderCallbacks | undefined;
@@ -114,6 +115,12 @@ export class DebrisChunk {
       };
     });
     this.aliveCount = this.slots.length;
+    let maxR = 2;
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const sl = this.slots[i];
+      if (sl !== undefined) maxR = Math.max(maxR, Math.hypot(sl.localX_M, sl.localY_M) + 2);
+    }
+    this.boundingRadius_M = maxR;
     this.buildAdjacency();
 
     const parentPos = parentBody.translation();

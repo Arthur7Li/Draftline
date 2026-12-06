@@ -81,7 +81,10 @@ export function captureHudSnapshot(
       enemyCount += 1;
     }
   }
-  const dockedPort = w.dockedPortName !== null ? w.ports.find((p) => p.name === w.dockedPortName) : undefined;
+  const dockedPortId = world.getCampaignDirector()?.getDockedPortId() ?? null;
+  const dockedPort = w.dockedPortName !== null
+    ? w.ports.find((p) => p.faction === 'player' && (dockedPortId !== null ? p.id === dockedPortId : p.name === w.dockedPortName))
+    : undefined;
   return {
     state: w, camera: c, mode: w.mode, difficulty: w.difficulty, friendlyFire: w.friendlyFire,
     tick: w.tick, simTimeS: w.simTimeS, paused: w.paused,

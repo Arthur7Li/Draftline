@@ -7,6 +7,7 @@ import {
 } from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { ArsenalFactionId } from '../schemas/faction';
+import { lookupBlueprintById } from './campaignBubble';
 import { ARENA_HALF_HEIGHT_M, ARENA_HALF_WIDTH_M } from './constants';
 import type { SeededPrng } from './prng';
 import type { FactionId } from './shipTypes';
@@ -48,7 +49,7 @@ export function respawnSandboxTargets(host: SandboxHost): void {
 function pickWaveBlueprint(faction: ArsenalFactionId | 'mixed', index: number, prng: SeededPrng): ShipBlueprint {
   const packs = getAvailableFactions();
   const pack = faction === 'mixed'
-    ? (packs[(index + prng.nextInt(0, Math.max(0, packs.length - 1))) % packs.length] ?? packs[0])
+    ? (packs[(index + (packs.length > 1 ? prng.nextInt(0, packs.length) : 0)) % Math.max(1, packs.length)] ?? packs[0])
     : getFactionPack(faction);
   if (pack === undefined || pack.arenaWaveIds.length === 0) {
     return WAVE_BLUEPRINTS[index % WAVE_BLUEPRINTS.length] ?? GUNBOAT_STRIKER_BLUEPRINT;
@@ -96,10 +97,10 @@ export function populateSandboxArena(host: SandboxHost): number {
   host.spawnObstacle(72, -6, 6.0);
 
   // Allied 4-ship West flank (Player Corvette on Manual helm + 3 AI wingmen)
-  const flagship = host.spawnShip(CORVETTE_MK1_BLUEPRINT, -42, 0, 0, 'player', false, 1);
-  host.spawnShip(GUNBOAT_STRIKER_BLUEPRINT, -32, -26, 0, 'player', true, 1);
-  host.spawnShip(GUNBOAT_STRIKER_BLUEPRINT, -32, 26, 0, 'player', true, -1);
-  host.spawnShip(FRIGATE_ARTILLERY_BLUEPRINT, -62, 12, 0, 'player', true, 1);
+  const flagship = host.spawnShip(lookupBlueprintById(CORVETTE_MK1_BLUEPRINT.id), -42, 0, 0, 'player', false, 1);
+  host.spawnShip(lookupBlueprintById(GUNBOAT_STRIKER_BLUEPRINT.id), -32, -26, 0, 'player', true, 1);
+  host.spawnShip(lookupBlueprintById(GUNBOAT_STRIKER_BLUEPRINT.id), -32, 26, 0, 'player', true, -1);
+  host.spawnShip(lookupBlueprintById(FRIGATE_ARTILLERY_BLUEPRINT.id), -62, 12, 0, 'player', true, 1);
 
   spawnEnemySkirmishFlank(host);
   return flagship.id;

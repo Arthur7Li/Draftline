@@ -16,6 +16,7 @@ export interface FleetRecord {
   readonly isGrandArmada?: boolean;
   readonly tier: 1 | 2 | 3;
   readonly waypoints: readonly CampaignWaypoint[];
+  readonly templateBlueprintIds?: readonly string[];
   blueprints: ShipBlueprint[];
   activeShipIds: number[];
   x_M: number;
@@ -57,6 +58,24 @@ const CLEAR_RESPAWN_DELAY_S = 120;
 
 export function lookupBlueprintById(id: string): ShipBlueprint {
   return BUILTIN_BLUEPRINTS.find((b) => b.id === id) ?? GUNBOAT_STRIKER_BLUEPRINT;
+}
+
+function findNearestClearSpot(
+  x: number, y: number, idx: number, obstacles: readonly ReadonlyObstacleView[], halfW: number, halfH: number,
+): { readonly x: number; readonly y: number } {
+  const cx = Math.max(-halfW + 30, Math.min(halfW - 30, x));
+  const cy = Math.max(-halfH + 30, Math.min(halfH - 30, y));
+  if (isClearSpot(cx, cy, obstacles, halfW, halfH)) return { x: cx, y: cy };
+  for (let ring = 1; ring <= 6; ring += 1) {
+    const r = ring * 26;
+    for (let k = 0; k < 8; k += 1) {
+      const a = (k / 8) * Math.PI * 2 + idx * 0.7;
+      const px = Math.max(-halfW + 30, Math.min(halfW - 30, cx + Math.cos(a) * r));
+      const py = Math.max(-halfH + 30, Math.min(halfH - 30, cy + Math.sin(a) * r));
+      if (isClearSpot(px, py, obstacles, halfW, halfH)) return { x: px, y: py };
+    }
+  }
+  return { x: cx, y: cy };
 }
 
 function isClearSpot(x: number, y: number, obstacles: readonly ReadonlyObstacleView[], halfW: number, halfH: number): boolean {
@@ -103,8 +122,13 @@ export function stepFleetRecords(
     } else if (f.state === 'cleared') {
       f.respawnTimerS += dt;
       if (f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && f.missionType === 'patrol' && Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > DESPAWN_RADIUS_M) {
-        f.state = 'dormant';
-        f.respawnTimerS = 0;
+        if (f.templateBlueprintIds !== undefined && f.templateBlueprintIds.length > 0) {
+          f.blueprints = f.templateBlueprintIds.map(lookupBlueprintById);
+        }
+        if (f.blueprints.length > 0) {
+          f.state = 'dormant';
+          f.respawnTimerS = 0;
+        }
       }
     } else {
       syncActiveFleetShips(f, liveShips);
@@ -159,6 +183,7 @@ export function reconcileActiveBubble(
   focusY_M: number,
   halfWidth_M: number,
   halfHeight_M: number,
+  flagshipId: number | null = null,
 ): void {
   const liveShips = host.getShips();
   for (let i = 0; i < fleets.length; i += 1) {
@@ -176,7 +201,9 @@ export function reconcileActiveBubble(
         }
         if (survivingBps.length > 0) f.blueprints = survivingBps;
       }
-      for (const id of f.activeShipIds) host.removeShip(id);
+      for (const id of f.activeShipIds) {
+        if (id !== flagshipId) host.removeShip(id);
+      }
       f.activeShipIds = [];
       f.flagshipShipId = null;
       f.state = 'dormant';
@@ -185,48 +212,49 @@ export function reconcileActiveBubble(
 
   let activeAiCount = 0;
   for (const s of host.getShips()) if (s.aiControlled) activeAiCount += 1;
-  if (activeAiCount >= MAX_ACTIVE_AI_SHIPS) return;
 
   const obstacles = host.getObstacles();
-  for (let i = 0; i < fleets.length; i += 1) {
-    const f = fleets[i];
-    if (f === undefined || f.state !== 'dormant') continue;
-    if (Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > SPAWN_RADIUS_M) continue;
-    if (activeAiCount + f.blueprints.length > MAX_ACTIVE_AI_SHIPS && activeAiCount > 0) continue;
+  const spawnPass = (priorityOnly: boolean) => {
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f === undefined || f.state !== 'dormant' || f.blueprints.length === 0) continue;
+      const isHighPri = Boolean(f.isGrandArmada) || f.missionType === 'counter_attack';
+      if (priorityOnly ? !isHighPri : isHighPri) continue;
+      if (Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > SPAWN_RADIUS_M) continue;
+      if (!f.isGrandArmada && activeAiCount + f.blueprints.length > MAX_ACTIVE_AI_SHIPS && activeAiCount > 0) continue;
 
-    f.state = 'active';
-    f.activeShipIds = [];
-    f.flagshipShipId = null;
-    const wp = f.waypoints[f.wpIndex];
-    const tx = f.targetX_M ?? wp?.x_M;
-    const ty = f.targetY_M ?? wp?.y_M;
+      f.state = 'active';
+      f.activeShipIds = [];
+      f.flagshipShipId = null;
+      const wp = f.waypoints[f.wpIndex];
+      const tx = f.targetX_M ?? wp?.x_M;
+      const ty = f.targetY_M ?? wp?.y_M;
 
-    for (let bIdx = 0; bIdx < f.blueprints.length; bIdx += 1) {
-      const bp = f.blueprints[bIdx];
-      if (bp === undefined) continue;
-      if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && !f.flagshipAlive) continue;
-      const offset = (bIdx - (f.blueprints.length - 1) * 0.5) * 26;
-      let sx = f.x_M - Math.sin(f.headingRad) * offset;
-      let sy = f.y_M + Math.cos(f.headingRad) * offset;
-      if (!isClearSpot(sx, sy, obstacles, halfWidth_M, halfHeight_M)) { sx = f.x_M; sy = f.y_M; }
-      const ship = host.spawnShip(bp, sx, sy, f.headingRad, f.faction, true, bIdx % 2 === 0 ? 1 : -1);
-      ship.isElite = f.isElite && bIdx === 0;
-      if (bIdx === 0 && (f.missionType === 'harvester' || f.missionType === 'convoy')) {
-        ship.aiMem.isCivilian = true;
+      for (let bIdx = 0; bIdx < f.blueprints.length; bIdx += 1) {
+        const bp = f.blueprints[bIdx];
+        if (bp === undefined) continue;
+        if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && !f.flagshipAlive) continue;
+        const offset = (bIdx - (f.blueprints.length - 1) * 0.5) * 26;
+        const spot = findNearestClearSpot(
+          f.x_M - Math.sin(f.headingRad) * offset, f.y_M + Math.cos(f.headingRad) * offset,
+          bIdx, obstacles, halfWidth_M, halfHeight_M,
+        );
+        const ship = host.spawnShip(bp, spot.x, spot.y, f.headingRad, f.faction, true, bIdx % 2 === 0 ? 1 : -1);
+        ship.isElite = f.isElite && bIdx === 0;
+        if (bIdx === 0 && (f.missionType === 'harvester' || f.missionType === 'convoy')) ship.aiMem.isCivilian = true;
+        if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && f.flagshipAlive) {
+          ship.aiMem.isTaskForceFlagship = true;
+          if (f.isGrandArmada) ship.aiMem.isGrandArmada = true;
+          f.flagshipShipId = ship.id;
+        }
+        if (tx !== undefined && ty !== undefined) { ship.patrolX_M = tx; ship.patrolY_M = ty; }
+        f.activeShipIds.push(ship.id);
+        activeAiCount += 1;
       }
-      if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && f.flagshipAlive) {
-        ship.aiMem.isTaskForceFlagship = true;
-        if (f.isGrandArmada) ship.aiMem.isGrandArmada = true;
-        f.flagshipShipId = ship.id;
-      }
-      if (tx !== undefined && ty !== undefined) {
-        ship.patrolX_M = tx;
-        ship.patrolY_M = ty;
-      }
-      f.activeShipIds.push(ship.id);
-      activeAiCount += 1;
     }
-  }
+  };
+  spawnPass(true);
+  spawnPass(false);
 }
 
 export function fillFleetBlipViews(fleets: readonly FleetRecord[], out: ReadonlyFleetBlipView[]): void {

@@ -15,11 +15,18 @@ export const SavedPortStateSchema = z.object({
   arsenalFaction: ArsenalFactionIdSchema,
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   radius_M: z.number().positive(),
-  captureProgress: z.number(),
+  captureProgress: z.number().min(0).max(1),
   captureState: z.enum(['secure', 'capturing', 'contested']),
-  upgradeInvestedC: z.number(),
-  upgradeCostC: z.number().nullable(),
+  upgradeInvestedC: z.number().min(0),
+  upgradeCostC: z.number().min(0).nullable(),
   turretsAlive: z.array(z.boolean()),
+  buildProgress: z.number().min(0).max(1).optional(),
+  buildBlueprintId: z.string().nullable().optional(),
+  buildingName: z.string().nullable().optional(),
+  convoyBonusStacks: z.number().int().min(0).optional(),
+  convoyBonusTimerS: z.number().min(0).optional(),
+  turretHp: z.array(z.number().min(0)).optional(),
+  turretRegenDelayS: z.array(z.number().min(0)).optional(),
 });
 
 export const SavedFleetStateSchema = z.object({
@@ -35,10 +42,12 @@ export const SavedFleetStateSchema = z.object({
   x_M: z.number(),
   y_M: z.number(),
   headingRad: z.number(),
-  wpIndex: z.number().int(),
+  wpIndex: z.number().int().min(0),
   state: z.enum(['dormant', 'active', 'cleared']),
-  respawnTimerS: z.number(),
+  respawnTimerS: z.number().min(0),
   missionType: z.enum(['patrol', 'scramble', 'counter_attack', 'harvester', 'convoy', 'reinforce', 'assault', 'grand_armada']),
+  flagshipAlive: z.boolean().optional(),
+  templateBlueprintIds: z.array(z.string()).optional(),
   targetPortId: z.string().optional(),
   targetX_M: z.number().optional(),
   targetY_M: z.number().optional(),
@@ -51,8 +60,8 @@ export const SavedFleetStateSchema = z.object({
 });
 
 export const SavedProgressionStateSchema = z.object({
-  bankedC: z.number(),
-  unbankedR: z.number(),
+  bankedC: z.number().min(0),
+  unbankedR: z.number().min(0),
   levels: z.object({
     pCap: z.number().int().min(1),
     repair: z.number().int().min(1),
@@ -61,6 +70,7 @@ export const SavedProgressionStateSchema = z.object({
   }),
   unlockedBlockIds: z.array(z.string()),
   reverseEng: z.array(z.tuple([z.string(), z.number()])),
+  capturedOncePortIds: z.array(z.string()).optional(),
   wreckBuoy: z.object({ x_M: z.number(), y_M: z.number(), valueR: z.number() }).nullable(),
 });
 
@@ -103,15 +113,21 @@ export const CampaignSaveSchema = z.object({
   prngState: z.number().int(),
   campaignConfig: CampaignConfigSchema,
   playerBlueprint: ShipBlueprintSchema,
+  flagshipAlive: z.boolean().default(true),
   flagshipPos: z.object({ x_M: z.number(), y_M: z.number(), rotRad: z.number() }),
+  lastDeathPos: z.object({ x_M: z.number(), y_M: z.number() }).optional(),
+  flagshipSlotHp: z.array(z.number().min(0)).optional(),
   escortBlueprints: z.array(ShipBlueprintSchema),
+  escortSlotHp: z.array(z.array(z.number().min(0))).optional(),
   progression: SavedProgressionStateSchema,
   logistics: SavedLogisticsStateSchema,
   strategy: SavedStrategyStateSchema,
   victory: SavedVictoryStateSchema,
+  ecosystemFleetSeq: z.number().int().min(1).optional(),
   ports: z.array(SavedPortStateSchema),
   fleets: z.array(SavedFleetStateSchema),
   shoalReserves: z.array(z.tuple([z.string(), z.number()])),
+  wreckBuoys: z.array(z.object({ x_M: z.number(), y_M: z.number(), valueR: z.number().positive() })).optional(),
 });
 
 export type SavedPortState = z.infer<typeof SavedPortStateSchema>;

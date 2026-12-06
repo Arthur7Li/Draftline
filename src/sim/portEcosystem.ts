@@ -29,6 +29,9 @@ export class PortEcosystem {
   private nextFleetSeq = 1;
   private skirmishTimerS = 2.0;
 
+  getNextFleetSeq(): number { return this.nextFleetSeq; }
+  setNextFleetSeq(seq: number): void { this.nextFleetSeq = Math.max(1, seq); }
+
   step(
     dt: number,
     ports: MutablePortRecord[],
@@ -38,6 +41,13 @@ export class PortEcosystem {
     prng: SeededPrng,
   ): void {
     this.stepShipyards(dt, ports, fleets, prng);
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f === undefined || (f.missionType !== 'assault' && f.missionType !== 'reinforce')) continue;
+      const target = ports.find((p) => p.id === f.targetPortId);
+      const done = target === undefined || (f.missionType === 'assault' ? target.faction === f.faction : target.faction !== f.faction || target.captureState !== 'contested');
+      if (done) { f.missionType = 'patrol'; f.targetPortId = undefined; f.targetX_M = undefined; f.targetY_M = undefined; }
+    }
 
     for (let i = this.skirmishBlips.length - 1; i >= 0; i -= 1) {
       const b = this.skirmishBlips[i];
@@ -97,7 +107,8 @@ export class PortEcosystem {
       if (port.buildProgress < 1.0 || activeCount >= fleetCap) continue;
 
       const bpIds = port.buildBlueprintId.split(',').filter((id) => id.length > 0);
-      const bps = (bpIds.length > 0 ? bpIds : ['core:gunboat_striker']).map(lookupBlueprintById);
+      if (bpIds.length === 0) { port.buildProgress = 0; port.buildBlueprintId = null; port.buildingName = null; continue; }
+      const bps = bpIds.map(lookupBlueprintById);
       const contestedAlly = ports.find((other) => other.faction === port.faction && other.captureState === 'contested');
       const enemyTarget = port.portType === 'shipyard' && activeCount >= 3
         ? findNearestAssaultTarget(port, ports)
@@ -118,9 +129,11 @@ export class PortEcosystem {
         id: `yard_${port.faction}_${this.nextFleetSeq++}`,
         name: `${port.name} Flotilla`,
         faction: port.faction,
+        arsenalFaction: port.arsenalFaction,
         isElite: false,
         tier: port.tier,
         waypoints: wp,
+        templateBlueprintIds: bpIds,
         blueprints: bps,
         activeShipIds: [],
         x_M: port.x_M + Math.cos(angle) * 32,
@@ -178,17 +191,17 @@ export class PortEcosystem {
       }
     }
 
-    // Off-screen Defense Ports bombard invading hostile fleets
+    // Off-screen Defense/Home Ports bombard invading hostile fleets
     for (let pIdx = 0; pIdx < ports.length; pIdx += 1) {
       const port = ports[pIdx];
-      if (port === undefined || port.faction === 'neutral' || port.portType !== 'defense') continue;
+      if (port === undefined || port.faction === 'neutral' || (port.portType !== 'defense' && port.portType !== 'home')) continue;
       if (!port.turrets.some((t) => t.alive)) continue;
       if (Math.hypot(port.x_M - focusX_M, port.y_M - focusY_M) < OFFSCREEN_BUBBLE_SAFE_M) continue;
       for (let i = 0; i < fleets.length; i += 1) {
         const f = fleets[i];
         if (f === undefined || f.state !== 'dormant' || f.faction === port.faction) continue;
         if (Math.hypot(f.x_M - port.x_M, f.y_M - port.y_M) > DEFENSE_PORT_ENGAGE_M) continue;
-        if (prng.next() < 0.45 && f.blueprints.length > 0) f.blueprints.pop();
+        if (prng.next() < 0.45 && f.blueprints.length > (f.isGrandArmada ? 1 : 0)) f.blueprints.pop();
         if (f.blueprints.length === 0) { f.state = 'cleared'; f.respawnTimerS = 0; }
         this.pushBlip(port.x_M, port.y_M, port.faction);
       }

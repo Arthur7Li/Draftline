@@ -12,8 +12,8 @@ export const WeaponGroupSchema = z.union([
 export type WeaponGroup = z.infer<typeof WeaponGroupSchema>;
 
 export const BlueprintBlockSchema = z.object({
-  gx: z.number().int(),
-  gy: z.number().int(),
+  gx: z.number().int().min(-32).max(32),
+  gy: z.number().int().min(-24).max(24),
   blockId: NamespacedIdSchema,
   rotation: BlockRotationSchema.default(0),
   fireGroup: WeaponGroupSchema.optional(),

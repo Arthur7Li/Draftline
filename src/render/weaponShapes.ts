@@ -13,11 +13,15 @@ export function drawBlockEmblem(
   faction?: FactionId,
 ): void {
   if (def.category === 'core') {
-    const coreColor = def.emblem === 'soviet_core'
-      ? (faction === 'enemy' ? 0xf87171 : 0xfb923c)
-      : def.emblem === 'pacific_core'
-        ? (faction === 'enemy' ? 0xf87171 : 0x10b981)
-        : (faction === 'enemy' ? 0xf87171 : 0x38bdf8);
+    const coreColor = faction === 'enemy'
+      ? 0xf87171
+      : def.emblem === 'soviet_core'
+        ? 0xfb923c
+        : def.emblem === 'pacific_core'
+          ? 0x10b981
+          : def.emblem === 'aegis_core'
+            ? 0x38bdf8
+            : def.strokeColor;
     const o = inset * 0.72;
     const s = inset * 0.34;
     if (def.emblem === 'aegis_core' || def.emblem === 'soviet_core') {

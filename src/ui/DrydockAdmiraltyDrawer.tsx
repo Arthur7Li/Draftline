@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { AdmiraltyUpgradeId, PortType } from '../schemas/campaign';
 import type { ReadonlyCampaignProgressionView } from '../sim/worldTypes';
@@ -9,6 +10,7 @@ interface DrydockAdmiraltyDrawerProps {
   readonly shipName: string;
   readonly shipPoints: number;
   readonly refitOk: boolean;
+  readonly refitReason?: string | null;
   readonly onBuyUpgrade: (upgradeId: AdmiraltyUpgradeId) => void;
   readonly onCommissionEscort: () => void;
   readonly onClose: () => void;
@@ -21,6 +23,7 @@ export function DrydockAdmiraltyDrawer({
   shipName,
   shipPoints,
   refitOk,
+  refitReason,
   onBuyUpgrade,
   onCommissionEscort,
   onClose,
@@ -34,9 +37,20 @@ export function DrydockAdmiraltyDrawer({
     !escortFull &&
     progression.bankedC >= escortCostC;
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
-    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-sky-500/45 bg-slate-950/95 p-4 font-mono text-xs text-slate-100 shadow-2xl">
+    <div
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+    >
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-sky-500/45 bg-slate-950/95 p-4 font-mono text-xs text-slate-100 shadow-2xl">
         <div className="mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
           <div>
             <h2 className="text-sm font-bold text-sky-300">ADMIRALTY UPGRADES & ESCORT FLEET</h2>
@@ -110,6 +124,12 @@ export function DrydockAdmiraltyDrawer({
           )}
           {dockedPortName !== null && escortFull && (
             <div className="mt-1 text-[10px] text-amber-300">Escort Fleet full ({progression.activeEscorts}/{progression.maxEscorts}) — upgrade Escort Fleet cap.</div>
+          )}
+          {dockedPortName !== null && !escortFull && !refitOk && (
+            <div className="mt-1 text-[10px] text-red-300">{refitReason ?? 'Blueprint fails deployment validation (connectivity / budget / unlocks).'}</div>
+          )}
+          {dockedPortName !== null && !escortFull && refitOk && progression.bankedC < escortCostC && (
+            <div className="mt-1 text-[10px] text-amber-300">Need {escortCostC} C requisition to commission (have {progression.bankedC} C).</div>
           )}
         </div>
       </div>

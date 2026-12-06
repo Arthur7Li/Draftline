@@ -109,7 +109,9 @@ export function formatDrydockBlockTag(def: BlockDef, locked: boolean, effectiveC
     if (w.projectileStyle === 'missile') return `Msl ×${w.salvoCount} • ${def.pointCost} P`;
     if (w.projectileStyle === 'rocket') return `Rkt ×${w.burstCount} • ${def.pointCost} P`;
     if (w.projectileStyle === 'torpedo') return `Torp ×${w.salvoCount} • ${def.pointCost} P`;
-    const mult = w.burstCount > 1 ? `×${w.burstCount}` : w.salvoCount > 1 ? `×${w.salvoCount}` : '';
+    const mult = w.burstCount > 1 && w.salvoCount > 1
+      ? `×${w.salvoCount * w.burstCount}`
+      : w.burstCount > 1 ? `×${w.burstCount}` : w.salvoCount > 1 ? `×${w.salvoCount}` : '';
     return `${w.damage}${mult} dmg • ${def.pointCost} P`;
   }
   return `${def.massT}t • ${def.maxHp} HP • ${def.pointCost} P`;

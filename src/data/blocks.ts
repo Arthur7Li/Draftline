@@ -11,6 +11,7 @@ export {
   getFactionPaletteBlocks,
   getFactionStarterBlueprints,
   getRegistryRevision,
+  hasBlockDef,
   isHarvesterBlueprintId,
   PALETTE_GROUPS,
 } from './factions/index';

@@ -16,7 +16,7 @@ export const VISBY_STEALTH_BLUEPRINT: ShipBlueprint = ShipBlueprintSchema.parse(
     b(1, -2, 'nato:hull_composite'), b(1, -1, 'nato:hull_composite'), b(1, 0, 'nato:hull_composite'), b(1, 1, 'nato:hull_composite'), b(1, 2, 'nato:hull_composite'),
     b(0, -2, 'nato:hull_composite'), b(0, -1, 'nato:vls_harpoon'), b(0, 1, 'nato:vls_harpoon'), b(0, 2, 'nato:hull_composite'),
     b(-1, -2, 'nato:hull_composite'), b(-1, -1, 'nato:hull_composite'), b(-1, 0, 'nato:ciws_phalanx'), b(-1, 1, 'nato:hull_composite'), b(-1, 2, 'nato:hull_composite'),
-    b(-2, -2, 'nato:hull_composite'), b(-2, -1, 'nato:hull_composite'), b(-2, 0, 'nato:hull_composite'), b(-2, 1, 'nato:hull_composite'), b(-2, 2, 'nato:hull_composite'),
+    b(-2, -2, 'nato:hull_composite'), b(-2, -1, 'nato:hull_hydrofoil'), b(-2, 0, 'nato:hull_hydrofoil'), b(-2, 1, 'nato:hull_hydrofoil'), b(-2, 2, 'nato:hull_composite'),
     b(-3, -2, 'nato:hull_composite_wedge', 3), b(-3, -1, 'nato:hull_composite'), b(-3, 0, 'nato:hull_composite'), b(-3, 1, 'nato:hull_composite'), b(-3, 2, 'nato:hull_composite_wedge', 2),
     b(-4, -1, 'core:thruster', 0), b(-4, 0, 'nato:hull_composite'), b(-4, 1, 'core:thruster', 0),
   ],

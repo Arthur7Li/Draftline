@@ -45,7 +45,12 @@ export function drawBlockGeometry(
   if (hpRatio > 0 && hpRatio < 0.999) {
     const dmgAlpha = (1 - hpRatio) * 0.55;
     const c = inset * 0.65;
-    g.rect(cx - inset, cy - inset, inset * 2, inset * 2);
+    if (def.shape === 'wedge') {
+      const [v0, v1, v2] = getWedgeVertices(inset, rotation);
+      g.poly([cx + v0.x, cy + v0.y, cx + v1.x, cy + v1.y, cx + v2.x, cy + v2.y]);
+    } else {
+      g.rect(cx - inset, cy - inset, inset * 2, inset * 2);
+    }
     g.fill({ color: 0x020617, alpha: dmgAlpha });
     g.moveTo(cx - c, cy - c * 0.4);
     g.lineTo(cx - c * 0.1, cy + c * 0.15);

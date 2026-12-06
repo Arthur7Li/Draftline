@@ -65,7 +65,7 @@ export function stepFleetAi(
       if (slot !== undefined && slot.alive && slot.def.weapon !== undefined) {
         const w = slot.def.weapon;
         if (!w.pointDefense) hasOffensiveWeapon = true;
-        if (w.projectileStyle === 'rail_slug' || w.projectileStyle === 'missile') hasLongStandOff = true;
+        if (w.projectileStyle === 'rail_slug' || w.projectileStyle === 'missile' || w.projectileStyle === 'hypersonic') hasLongStandOff = true;
         if (w.fliesOverLand) overLandGroupsMask |= weaponGroupToBit(slot.fireGroup);
       }
     }
@@ -76,14 +76,15 @@ export function stepFleetAi(
       if (slot.def.thrustKN > 0) liveThrusters += 1;
       const w = slot.def.weapon;
       if (w !== undefined) {
-        liveWeapons += 1;
-        if (hasOffensiveWeapon && w.pointDefense) continue;
-        const wWeight = (w.damage * w.salvoCount) / w.cooldownS;
+        if (!w.antiMissileOnly) liveWeapons += 1;
+        if (w.antiMissileOnly || (hasOffensiveWeapon && w.pointDefense)) continue;
+        const cycleS = Math.max(w.cooldownS, (w.burstCount - 1) * w.burstIntervalS);
+        const wWeight = (w.damage * w.salvoCount * w.burstCount) / cycleS;
         const pref = w.preferredRange_M ?? (w.splashRadius_M > 0 ? 82 : 42);
         rangeWeightSum += wWeight;
         weightedPrefRange += pref * wWeight;
         weightedMuzzleSpeed += w.muzzleSpeed_MS * wWeight;
-        const r = w.muzzleSpeed_MS * w.lifetimeS;
+        const r = w.muzzleSpeed_MS * w.lifetimeS * (w.sprintSpeedMult > 1 ? 1.15 : 1);
         if (r > maxWeaponRange) maxWeaponRange = r;
       }
     }
@@ -171,7 +172,7 @@ export function stepFleetAi(
     let nextState: AiState = prevState;
 
     if (prevState === 'regroup') {
-      if ((hullRatio >= 0.88 && liveWeapons > 0) || liveThrusters === 0 || rawDist > 160) {
+      if ((hullRatio >= 0.88 && liveWeapons > 0) || liveThrusters === 0) {
         nextState = 'approach';
       }
     } else if ((hullRatio < bands.regroupHull || liveWeapons === 0) && liveThrusters > 0) {
@@ -232,8 +233,8 @@ export function stepFleetAi(
 
     const align = Math.cos(headingErr);
     const facingTarget = Math.abs(wrapAngleSigned(Math.atan2(ty, tx) - shipRot)) < 0.85;
-    if (navBuf.reversing || (nextState === 'kite' && rawDist < 34 && facingTarget && !navBuf.nearWall)) {
-      ship.throttleInput = -0.45;
+    if (navBuf.reversing || ((nextState === 'kite' && rawDist < 34 && facingTarget || nextState === 'regroup' && align < -0.25) && !navBuf.nearWall)) {
+      ship.throttleInput = -0.5;
     } else {
       ship.throttleInput = align > 0.2 ? clamp(align, 0.45, 1.0) : 0.18;
     }

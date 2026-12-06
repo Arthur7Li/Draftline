@@ -45,16 +45,38 @@ export class CombatRenderer {
 
     for (let i = 0; i < state.ships.length; i += 1) {
       const s = state.ships[i];
-      if (s === undefined || (!s.isTaskForceFlagship && !s.isGrandArmada)) continue;
+      if (s === undefined || (!s.isTaskForceFlagship && !s.isGrandArmada && !s.isElite)) continue;
       const pulse = 0.6 + 0.35 * Math.sin(state.simTimeS * 6);
       if (s.isGrandArmada) {
         g.circle(s.x_M, s.y_M, 16.5);
         g.stroke({ width: 0.42, color: 0xfacc15, alpha: pulse });
       }
-      g.circle(s.x_M, s.y_M, 13.5);
-      g.stroke({ width: 0.32, color: 0xef4444, alpha: pulse });
-      g.circle(s.x_M, s.y_M, 11.2);
-      g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.9 });
+      if (s.isElite && !s.isTaskForceFlagship && !s.isGrandArmada) {
+        g.circle(s.x_M, s.y_M, 14);
+        g.stroke({ width: 0.22, color: 0xfacc15, alpha: 0.72 });
+      }
+      if (s.isTaskForceFlagship || s.isGrandArmada) {
+        g.circle(s.x_M, s.y_M, 13.5);
+        g.stroke({ width: 0.32, color: 0xef4444, alpha: pulse });
+        g.circle(s.x_M, s.y_M, 11.2);
+        g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.9 });
+      }
+    }
+
+    if (state.flagship !== null && !state.flagship.aiControlled) {
+      const ax = state.flagship.aimWorldX_M;
+      const ay = state.flagship.aimWorldY_M;
+      const r = 1.0;
+      g.circle(ax, ay, r);
+      g.moveTo(ax - r * 1.4, ay);
+      g.lineTo(ax - r * 0.4, ay);
+      g.moveTo(ax + r * 0.4, ay);
+      g.lineTo(ax + r * 1.4, ay);
+      g.moveTo(ax, ay - r * 1.4);
+      g.lineTo(ax, ay - r * 0.4);
+      g.moveTo(ax, ay + r * 0.4);
+      g.lineTo(ax, ay + r * 1.4);
+      g.stroke({ width: 0.09, color: 0x38bdf8, alpha: 0.65 });
     }
 
     for (let i = 0; i < state.projectiles.length; i += 1) {
@@ -193,22 +215,6 @@ export class CombatRenderer {
           g.stroke({ width: 0.08, color: ringColor, alpha: 0.22 });
         }
       }
-    }
-
-    if (state.flagship !== null && !state.flagship.aiControlled) {
-      const ax = state.flagship.aimWorldX_M;
-      const ay = state.flagship.aimWorldY_M;
-      const r = 1.0;
-      g.circle(ax, ay, r);
-      g.moveTo(ax - r * 1.4, ay);
-      g.lineTo(ax - r * 0.4, ay);
-      g.moveTo(ax + r * 0.4, ay);
-      g.lineTo(ax + r * 1.4, ay);
-      g.moveTo(ax, ay - r * 1.4);
-      g.lineTo(ax, ay - r * 0.4);
-      g.moveTo(ax, ay + r * 0.4);
-      g.lineTo(ax, ay + r * 1.4);
-      g.stroke({ width: 0.09, color: 0x38bdf8, alpha: 0.6 });
     }
   }
 

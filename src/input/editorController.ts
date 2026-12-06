@@ -1,3 +1,4 @@
+import { getFactionPaletteBlocks } from '../data/blocks';
 import type { DrydockOverlayState } from '../render/editorRenderer';
 import type { Viewport } from '../render/viewport';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
@@ -36,6 +37,7 @@ export class EditorController {
   private hoverGx = 0;
   private hoverGy = 0;
   private hasHover = false;
+  private canSelectBlock: ((blockId: string) => boolean) | null = null;
 
   constructor(editor: BlueprintEditor, viewport: Viewport, hooks: EditorControllerHooks) {
     this.editor = editor;
@@ -52,10 +54,9 @@ export class EditorController {
     window.addEventListener('blur', this.onBlur);
   }
 
-  setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-    if (!enabled) this.onBlur();
-  }
+  setEnabled(enabled: boolean): void { this.enabled = enabled; if (!enabled) this.onBlur(); }
+  setBlockUnlockFilter(fn: ((blockId: string) => boolean) | null): void { this.canSelectBlock = fn; }
+  private isBlockUnlocked(blockId: string): boolean { return this.canSelectBlock === null || this.canSelectBlock(blockId); }
 
   getOverlayState(): DrydockOverlayState {
     const rectMode =
@@ -98,71 +99,29 @@ export class EditorController {
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    if (this.pointerMode === 'paint' || this.pointerMode === 'erase') this.editor.commitStroke();
     const { gx, gy } = this.clientToGrid(e.clientX, e.clientY);
-    this.activePointerId = e.pointerId;
-    this.startClientX = e.clientX;
-    this.startClientY = e.clientY;
-    this.lastClientX = e.clientX;
-    this.lastClientY = e.clientY;
-    this.movedPx = 0;
+    this.activePointerId = e.pointerId; this.startClientX = e.clientX; this.startClientY = e.clientY;
+    this.lastClientX = e.clientX; this.lastClientY = e.clientY; this.movedPx = 0;
     this.viewport.getCanvas().setPointerCapture(e.pointerId);
-
     if (e.button === 1) {
-      if (this.hasCellAt(gx, gy) && this.editor.pickCell(gx, gy)) {
-        this.pointerMode = 'none';
-      } else {
-        this.pointerMode = 'pan';
-      }
+      this.pointerMode = this.hasCellAt(gx, gy) && this.editor.pickCell(gx, gy) ? 'none' : 'pan';
       return;
     }
-
     if (e.button === 2) {
-      if (e.shiftKey) {
-        this.pointerMode = 'rect_erase';
-        this.rectStart = { gx, gy };
-      } else if (this.hasCellAt(gx, gy)) {
-        this.pointerMode = 'erase';
-        this.editor.beginStroke();
-        this.editor.eraseCell(gx, gy);
-      } else {
-        this.pointerMode = 'pan';
-      }
+      if (e.shiftKey) { this.pointerMode = 'rect_erase'; this.rectStart = { gx, gy }; }
+      else if (this.hasCellAt(gx, gy)) { this.pointerMode = 'erase'; this.editor.beginStroke(); this.editor.eraseCell(gx, gy); }
+      else this.pointerMode = 'pan';
       return;
     }
-
     if (e.button !== 0) return;
-    if (this.heldKeys.has('Space')) {
-      this.pointerMode = 'pan';
-      return;
-    }
-    if (e.altKey) {
-      this.editor.pickCell(gx, gy);
-      this.pointerMode = 'none';
-      return;
-    }
-    if (e.ctrlKey || e.metaKey) {
-      this.pointerMode = 'select';
-      this.rectStart = { gx, gy };
-      return;
-    }
-    if (this.editor.bindingMode) {
-      this.editor.cycleWeaponGroupAt(gx, gy);
-      this.pointerMode = 'none';
-      return;
-    }
-    if (this.editor.stampActive) {
-      this.editor.stampAt(gx, gy);
-      this.pointerMode = 'none';
-      return;
-    }
-    if (e.shiftKey) {
-      this.pointerMode = 'rect_paint';
-      this.rectStart = { gx, gy };
-      return;
-    }
-    this.pointerMode = 'paint';
-    this.editor.beginStroke();
-    this.editor.paintCell(gx, gy);
+    if (this.heldKeys.has('Space')) { this.pointerMode = 'pan'; return; }
+    if (e.altKey) { this.editor.pickCell(gx, gy); this.pointerMode = 'none'; return; }
+    if (e.ctrlKey || e.metaKey) { this.pointerMode = 'select'; this.rectStart = { gx, gy }; return; }
+    if (this.editor.bindingMode) { this.editor.cycleWeaponGroupAt(gx, gy); this.pointerMode = 'none'; return; }
+    if (this.editor.stampActive) { this.editor.stampAt(gx, gy); this.pointerMode = 'none'; return; }
+    if (e.shiftKey) { this.pointerMode = 'rect_paint'; this.rectStart = { gx, gy }; return; }
+    this.pointerMode = 'paint'; this.editor.beginStroke(); this.editor.paintCell(gx, gy);
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
@@ -219,6 +178,7 @@ export class EditorController {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled || isTypingTarget(e.target)) return;
+    if (e.code === 'Space') e.preventDefault();
     this.heldKeys.add(e.code);
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) this.editor.redo(); else this.editor.undo(); return; }
@@ -227,9 +187,27 @@ export class EditorController {
     if (mod && e.code === 'KeyX') { e.preventDefault(); this.editor.cutSelection(); return; }
     if (mod && e.code === 'KeyV') { if (this.editor.activateStamp()) e.preventDefault(); return; }
     if (mod && e.code === 'KeyA') { e.preventDefault(); this.editor.selectAll(); return; }
-    if (e.code === 'Tab') { e.preventDefault(); this.editor.cyclePaletteGroup(e.shiftKey ? -1 : 1); return; }
-    if (e.code === 'BracketLeft' && !e.repeat) { this.editor.stepPaletteBlock(-1); return; }
-    if (e.code === 'BracketRight' && !e.repeat) { this.editor.stepPaletteBlock(1); return; }
+    if (mod || e.altKey) return;
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      const prevBlock = this.editor.activeBlockId;
+      this.editor.cyclePaletteGroup(e.shiftKey ? -1 : 1);
+      if (!this.isBlockUnlocked(this.editor.activeBlockId)) {
+        const unlocked = getFactionPaletteBlocks(this.editor.activeFaction, this.editor.activeGroup).find((b) => this.isBlockUnlocked(b.id));
+        if (unlocked !== undefined) this.editor.setActiveBlock(unlocked.id);
+        else this.editor.setActiveBlock(prevBlock);
+      }
+      return;
+    }
+    if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.repeat) {
+      const unlocked = getFactionPaletteBlocks(this.editor.activeFaction, this.editor.activeGroup).filter((b) => this.isBlockUnlocked(b.id));
+      if (unlocked.length > 0) {
+        const idx = unlocked.findIndex((b) => b.id === this.editor.activeBlockId);
+        const pick = unlocked[(Math.max(0, idx) + (e.code === 'BracketRight' ? 1 : -1) + unlocked.length) % unlocked.length];
+        if (pick !== undefined) this.editor.setActiveBlock(pick.id);
+      }
+      return;
+    }
     if (e.code === 'KeyK' && !e.repeat) { this.editor.toggleBindingMode(); return; }
     if (e.code.startsWith('Digit')) {
       if (e.code === 'Digit0') { this.viewport.setCamera(0, 0, 24, false); return; }
@@ -238,11 +216,11 @@ export class EditorController {
         this.editor.setWeaponGroupAt(this.hoverGx, this.hoverGy, digitNum === 4 ? 'auto' : (digitNum as 1 | 2 | 3));
         return;
       }
-      const slotIdx = digitNum - 1;
-      if (this.editor.selectGroupSlot(slotIdx)) return;
+      const target = getFactionPaletteBlocks(this.editor.activeFaction, this.editor.activeGroup)[digitNum - 1];
+      if (target !== undefined && this.isBlockUnlocked(target.id)) { this.editor.setActiveBlock(target.id); return; }
     }
     if (e.code === 'Home') { this.viewport.setCamera(0, 0, 24, false); return; }
-    if (e.code === 'KeyQ') { this.editor.rotateActive(-1, this.hoverGx, this.hoverGy); return; }
+    if (e.code === 'KeyQ' && !e.repeat) { this.editor.rotateActive(-1, this.hoverGx, this.hoverGy); return; }
     if ((e.code === 'KeyE' || e.code === 'KeyR') && !e.repeat) { this.editor.rotateActive(1, this.hoverGx, this.hoverGy); return; }
     if (e.code === 'KeyM' && !e.repeat) {
       if (this.editor.stampActive) this.editor.flipStampMirrorY(); else this.editor.toggleMirrorSymmetry();
@@ -264,32 +242,22 @@ export class EditorController {
     if (e.code === 'KeyB' && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); this.hooks.onLaunchFlagship(); return; }
     if (e.code === 'Escape' && !e.repeat) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (this.editor.stampActive || this.editor.selection.size > 0) this.editor.clearSelectionAndStamp();
+      if (this.editor.bindingMode) this.editor.toggleBindingMode();
+      else if (this.editor.stampActive || this.editor.selection.size > 0) this.editor.clearSelectionAndStamp();
       else this.hooks.onCancelDrydock();
     }
   };
-
-  private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.heldKeys.delete(e.code);
-  };
-
+  private readonly onKeyUp = (e: KeyboardEvent): void => { this.heldKeys.delete(e.code); };
   private readonly onBlur = (): void => {
     this.heldKeys.clear();
     if (this.pointerMode === 'paint' || this.pointerMode === 'erase') this.editor.commitStroke();
-    this.activePointerId = null;
-    this.pointerMode = 'none';
-    this.rectStart = null;
+    this.activePointerId = null; this.pointerMode = 'none'; this.rectStart = null;
   };
-
   destroy(): void {
-    const canvas = this.viewport.getCanvas();
-    canvas.removeEventListener('pointerdown', this.onPointerDown);
-    canvas.removeEventListener('pointermove', this.onPointerMove);
-    canvas.removeEventListener('pointerup', this.onPointerUp);
-    canvas.removeEventListener('pointercancel', this.onPointerUp);
-    canvas.removeEventListener('dblclick', this.onDoubleClick);
-    window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('keyup', this.onKeyUp);
-    window.removeEventListener('blur', this.onBlur);
+    const c = this.viewport.getCanvas();
+    c.removeEventListener('pointerdown', this.onPointerDown); c.removeEventListener('pointermove', this.onPointerMove);
+    c.removeEventListener('pointerup', this.onPointerUp); c.removeEventListener('pointercancel', this.onPointerUp);
+    c.removeEventListener('dblclick', this.onDoubleClick); window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp); window.removeEventListener('blur', this.onBlur);
   }
 }

@@ -72,7 +72,11 @@ export function resetBaseFactionRegistry(): number {
 }
 
 export function getFactionPack(factionId: ArsenalFactionId): FactionPack {
-  return mutablePackMap.get(factionId) ?? NATO_PACK;
+  return mutablePackMap.get(factionId) ?? mutablePackMap.get('nato') ?? NATO_PACK;
+}
+
+export function hasBlockDef(blockId: string): boolean {
+  return mutableCoreBlocks[blockId] !== undefined;
 }
 
 export function getAvailableFactions(): readonly FactionPack[] {

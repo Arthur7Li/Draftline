@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { BlockDefSchema, WeaponSpecSchema } from './block';
+import { BlockDefSchema, WeaponSpecBaseSchema } from './block';
 import { ShipBlueprintSchema } from './blueprint';
 import { FactionMetaSchema } from './faction';
 import { NamespacedIdSchema } from './identifiers';
 
-export const ModWeaponPatchSchema = WeaponSpecSchema.partial();
+export const ModWeaponPatchSchema = WeaponSpecBaseSchema.partial();
 
 export const ModBlockPatchSchema = z.object({
   name: z.string().min(1).optional(),
@@ -14,8 +14,8 @@ export const ModBlockPatchSchema = z.object({
   splashResist: z.number().min(0).max(0.75).optional(),
   dragMult: z.number().min(0.5).max(1.5).optional(),
   regrowBonus: z.number().min(0).max(0.35).optional(),
-  fillColor: z.number().int().nonnegative().optional(),
-  strokeColor: z.number().int().nonnegative().optional(),
+  fillColor: z.number().int().nonnegative().max(0xffffff).optional(),
+  strokeColor: z.number().int().nonnegative().max(0xffffff).optional(),
   pointCost: z.number().int().nonnegative().optional(),
   unlockCost: z.number().int().nonnegative().optional(),
   techTier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),

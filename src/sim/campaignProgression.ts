@@ -42,6 +42,8 @@ export interface RefitValidation {
 export class CampaignProgression {
   private bankedC = 0;
   private unbankedR = 0;
+  private bankTransferRemainder = 0;
+  private bankCreditRemainder = 0;
   private pendingBankToastC = 0;
   private nextToastId = 1;
   private portsControlled = 1;
@@ -51,6 +53,7 @@ export class CampaignProgression {
   };
   private readonly unlockedBlockIds = new Set<string>();
   private readonly reverseEngProgress = new Map<string, number>();
+  private readonly capturedOncePortIds = new Set<string>();
   private readonly toasts: ReadonlyCampaignToast[] = [];
   wreckBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null = null;
   bankingBeam: ReadonlyBankingBeamView | null = null;
@@ -67,53 +70,45 @@ export class CampaignProgression {
     }
   }
 
-  getBankedC(): number { return this.bankedC; }
-  getUnbankedR(): number { return this.unbankedR; }
-  getPCap(): number { return P_CAP_RANKS[this.levels.pCap - 1] ?? 5000; }
-  getRankTitle(): string { return P_CAP_TITLES[this.levels.pCap - 1] ?? 'Super-Dreadnought'; }
-  getMagnetRadiusM(): number { return 28 + (this.levels.salvage - 1) * 7.5; }
-  getSalvageYieldMult(): number { return 1 + (this.levels.salvage - 1) * 0.12; }
+  getBankedC(): number { return this.bankedC; } getUnbankedR(): number { return this.unbankedR; }
+  getPCap(): number { return P_CAP_RANKS[this.levels.pCap - 1] ?? 5000; } getRankTitle(): string { return P_CAP_TITLES[this.levels.pCap - 1] ?? 'Super-Dreadnought'; }
+  getMagnetRadiusM(): number { return 28 + (this.levels.salvage - 1) * 7.5; } getSalvageYieldMult(): number { return 1 + (this.levels.salvage - 1) * 0.12; }
   getRepairRateMult(): number { return 1 + (this.levels.repair - 1) * 0.16; }
   getCargoCapR(): number { return 240 + (this.levels.salvage - 1) * 140 + (this.levels.pCap - 1) * 90; }
-  getMaxEscorts(): number { return this.levels.escorts; }
-  getPortLogisticsBonus(): number { return Math.min(1.0, Math.max(0, this.portsControlled - 1) * 0.1); }
+  getMaxEscorts(): number { return this.levels.escorts; } getPortLogisticsBonus(): number { return Math.min(1.0, Math.max(0, this.portsControlled - 1) * 0.1); }
   getUnlockedIds(): ReadonlySet<string> { return this.unlockedBlockIds; }
-  getPortsControlled(): number { return this.portsControlled; }
-  getTotalPorts(): number { return this.totalPorts; }
+  getPortsControlled(): number { return this.portsControlled; } getTotalPorts(): number { return this.totalPorts; }
 
   exportState() {
     return {
       bankedC: this.bankedC, unbankedR: this.unbankedR, levels: { ...this.levels },
       unlockedBlockIds: Array.from(this.unlockedBlockIds),
-      reverseEng: Array.from(this.reverseEngProgress.entries()), wreckBuoy: this.wreckBuoy,
+      reverseEng: Array.from(this.reverseEngProgress.entries()),
+      capturedOncePortIds: Array.from(this.capturedOncePortIds),
+      wreckBuoy: this.wreckBuoy,
     };
   }
 
-  importState(s: ReturnType<CampaignProgression['exportState']>): void {
+  importState(s: Omit<ReturnType<CampaignProgression['exportState']>, 'capturedOncePortIds'> & { readonly capturedOncePortIds?: readonly string[] }): void {
     this.bankedC = s.bankedC; this.unbankedR = s.unbankedR;
+    this.bankTransferRemainder = 0; this.bankCreditRemainder = 0;
     this.levels.pCap = s.levels.pCap; this.levels.repair = s.levels.repair;
     this.levels.salvage = s.levels.salvage; this.levels.escorts = s.levels.escorts;
     this.unlockedBlockIds.clear();
     for (const id of s.unlockedBlockIds) this.unlockedBlockIds.add(id);
     this.reverseEngProgress.clear();
     for (const [id, pct] of s.reverseEng) this.reverseEngProgress.set(id, pct);
-    this.wreckBuoy = s.wreckBuoy;
-    if (s.wreckBuoy !== null) this.wreckBuoy = { ...s.wreckBuoy };
+    this.capturedOncePortIds.clear();
+    for (const id of s.capturedOncePortIds ?? []) this.capturedOncePortIds.add(id);
+    this.wreckBuoy = s.wreckBuoy !== null ? { ...s.wreckBuoy } : null;
   }
-  isBlockUnlocked(blockId: string): boolean { return this.unlockedBlockIds.has(blockId); }
-  getIntelPct(blockId: string): number { return this.reverseEngProgress.get(blockId) ?? 0; }
+  isBlockUnlocked(bId: string): boolean { return this.unlockedBlockIds.has(bId); } getIntelPct(bId: string): number { return this.reverseEngProgress.get(bId) ?? 0; }
   setPortCounts(controlled: number, total: number): void { this.portsControlled = controlled; this.totalPorts = total; }
-
   pushToast(text: string, tone: ReadonlyCampaignToast['tone'], simTimeS: number): void {
-    this.toasts.push({ id: this.nextToastId, text, tone, simTimeS });
-    this.nextToastId += 1;
-    if (this.toasts.length > 4) this.toasts.shift();
+    this.toasts.push({ id: this.nextToastId++, text, tone, simTimeS }); if (this.toasts.length > 4) this.toasts.shift();
   }
   stepToasts(simTimeS: number): void {
-    for (let i = this.toasts.length - 1; i >= 0; i -= 1) {
-      const t = this.toasts[i];
-      if (t !== undefined && simTimeS - t.simTimeS > TOAST_TTL_S) this.toasts.splice(i, 1);
-    }
+    for (let i = this.toasts.length - 1; i >= 0; i -= 1) if (simTimeS - (this.toasts[i]?.simTimeS ?? simTimeS) > TOAST_TTL_S) this.toasts.splice(i, 1);
   }
 
   addSalvageR(rawR: number, applyYield = true): number {
@@ -128,27 +123,41 @@ export class CampaignProgression {
 
   bankSalvageStep(dt: number, simTimeS: number, instant = false, extraPortBonus = 0): number {
     if (this.unbankedR <= 0) {
+      this.bankTransferRemainder = 0; this.bankCreditRemainder = 0;
       if (this.pendingBankToastC > 0) {
         const bonusPct = Math.round(this.getPortLogisticsBonus() * 100);
-        const bonusTag = bonusPct > 0 ? ` (+${bonusPct}% Port)` : '';
-        this.pushToast(`BANKED +${this.pendingBankToastC} C${bonusTag}`, 'good', simTimeS);
+        this.pushToast(`BANKED +${this.pendingBankToastC} C${bonusPct > 0 ? ` (+${bonusPct}% Port)` : ''}`, 'good', simTimeS);
         this.pendingBankToastC = 0;
       }
       return 0;
     }
-    const rawTransfer = instant ? this.unbankedR : Math.min(this.unbankedR, BANK_RATE_R_PER_S * dt);
-    const takeR = Math.min(this.unbankedR, Math.max(1, Math.round(rawTransfer)));
+    const rawTake = instant ? this.unbankedR : Math.min(this.unbankedR, BANK_RATE_R_PER_S * dt + this.bankTransferRemainder);
+    const takeR = instant ? this.unbankedR : Math.min(this.unbankedR, Math.floor(rawTake));
+    this.bankTransferRemainder = instant ? 0 : Math.max(0, rawTake - takeR);
+    if (takeR <= 0) return 0;
     this.unbankedR = Math.max(0, this.unbankedR - takeR);
-    const earnedC = Math.max(1, Math.round(takeR * (1 + this.getPortLogisticsBonus() + extraPortBonus)));
+    const exactC = takeR * (1 + this.getPortLogisticsBonus() + extraPortBonus) + this.bankCreditRemainder;
+    const earnedC = this.unbankedR === 0 ? Math.max(1, Math.round(exactC)) : Math.floor(exactC);
+    this.bankCreditRemainder = this.unbankedR === 0 ? 0 : Math.max(0, exactC - earnedC);
     this.bankedC += earnedC;
     this.pendingBankToastC += earnedC;
     if (this.unbankedR === 0 && this.pendingBankToastC > 0) {
       const bonusPct = Math.round(this.getPortLogisticsBonus() * 100);
-      const bonusTag = bonusPct > 0 ? ` (+${bonusPct}% Port)` : '';
-      this.pushToast(`BANKED +${this.pendingBankToastC} C${bonusTag}`, 'good', simTimeS);
+      this.pushToast(`BANKED +${this.pendingBankToastC} C${bonusPct > 0 ? ` (+${bonusPct}% Port)` : ''}`, 'good', simTimeS);
       this.pendingBankToastC = 0;
     }
     return earnedC;
+  }
+
+  claimPortCaptureBounty(portId: string, amountC: number, label: string, simTimeS: number): boolean {
+    if (this.capturedOncePortIds.has(portId)) { this.pushToast(`${label} (RECLAIMED)`, 'info', simTimeS); return false; }
+    this.capturedOncePortIds.add(portId);
+    this.awardCredits(amountC, label, simTimeS);
+    return true;
+  }
+
+  ensureBlueprintUnlocked(bp: ShipBlueprint): void {
+    for (const b of bp.blocks) this.unlockedBlockIds.add(b.blockId);
   }
 
   creditTradeRevenue(amountC: number): void {
@@ -172,7 +181,9 @@ export class CampaignProgression {
     const def = getBlockDef(blockId);
     if (def.unlockCost === 0) {
       this.unlockedBlockIds.add(blockId);
-      return false;
+      this.reverseEngProgress.set(blockId, 100);
+      this.pushToast(`INTEL CAPTURED: ${def.name}`, 'gold', simTimeS);
+      return true;
     }
     const prev = this.reverseEngProgress.get(blockId) ?? 0;
     const next = Math.min(100, prev + (isElite ? 100 : 25));

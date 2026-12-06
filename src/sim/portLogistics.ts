@@ -31,43 +31,48 @@ export class PortLogistics {
   private upgradeTimerS = 2.0;
   private nextFleetSeq = 1;
 
-  getPlayerTaxShare(): number { return this.playerTaxShare; }
-  getAlliedTreasuryC(): number { return this.treasury.alliedTreasuryC; }
-  getEnemyTreasuryC(): number { return this.treasury.enemyTreasuryC; }
-  addAlliedTreasuryForTest(amountC: number): void { this.treasury.alliedTreasuryC += Math.max(0, amountC); }
-
+  getPlayerTaxShare(): number { return this.playerTaxShare; } getAlliedTreasuryC(): number { return this.treasury.alliedTreasuryC; }
+  getEnemyTreasuryC(): number { return this.treasury.enemyTreasuryC; } addAlliedTreasuryForTest(c: number): void { this.treasury.alliedTreasuryC += Math.max(0, c); }
   exportState() {
     return {
-      playerTaxShare: this.playerTaxShare, distributionMode: this.distributionMode,
-      priorityOrder: [...this.priorityOrder], alliedTreasuryC: this.treasury.alliedTreasuryC,
-      enemyTreasuryC: this.treasury.enemyTreasuryC, nextFleetSeq: this.nextFleetSeq,
+      playerTaxShare: this.playerTaxShare, distributionMode: this.distributionMode, priorityOrder: [...this.priorityOrder],
+      alliedTreasuryC: this.treasury.alliedTreasuryC, enemyTreasuryC: this.treasury.enemyTreasuryC, nextFleetSeq: this.nextFleetSeq,
     };
   }
-
-  importState(s: {
-    readonly playerTaxShare: number; readonly distributionMode: PortDistributionMode;
-    readonly priorityOrder: readonly PortType[]; readonly alliedTreasuryC: number;
-    readonly enemyTreasuryC: number; readonly nextFleetSeq: number;
-  }): void {
-    this.setPlayerTaxShare(s.playerTaxShare);
-    this.setUpgradePolicy(s.distributionMode, s.priorityOrder);
-    this.treasury.alliedTreasuryC = s.alliedTreasuryC;
-    this.treasury.enemyTreasuryC = s.enemyTreasuryC;
-    this.nextFleetSeq = s.nextFleetSeq;
+  importState(s: ReturnType<PortLogistics['exportState']>): void {
+    this.setPlayerTaxShare(s.playerTaxShare); this.setUpgradePolicy(s.distributionMode, s.priorityOrder);
+    this.treasury.alliedTreasuryC = s.alliedTreasuryC; this.treasury.enemyTreasuryC = s.enemyTreasuryC; this.nextFleetSeq = s.nextFleetSeq;
   }
 
   setPlayerTaxShare(share: number): void {
+    if (!Number.isFinite(share)) return;
     this.playerTaxShare = Math.max(0, Math.min(0.9, Math.round(share * 100) / 100));
   }
 
   setUpgradePolicy(mode: PortDistributionMode, priorityOrder?: readonly PortType[]): void {
     this.distributionMode = mode;
-    if (priorityOrder !== undefined && priorityOrder.length === 4) {
-      this.priorityOrder = [...priorityOrder];
+    if (priorityOrder !== undefined) {
+      const next: PortType[] = [];
+      for (const p of priorityOrder) {
+        if ((p === 'trade' || p === 'shipyard' || p === 'defense' || p === 'home') && !next.includes(p)) next.push(p);
+      }
+      for (const p of DEFAULT_PORT_PRIORITY_ORDER) {
+        if (!next.includes(p)) next.push(p);
+      }
+      this.priorityOrder = next;
     }
   }
 
-  readonly isHarvesterShip = (ship: Ship): boolean => ship.aiMem.isCivilian && isHarvesterBlueprintId(ship.blueprint.id);
+  readonly canHarvesterAccept = (ship: Ship, fleets: readonly FleetRecord[]): boolean => {
+    if (!ship.aiMem.isCivilian || !isHarvesterBlueprintId(ship.blueprint.id)) return false;
+    for (let i = 0; i < fleets.length; i += 1) {
+      const f = fleets[i];
+      if (f !== undefined && f.missionType === 'harvester' && f.activeShipIds.includes(ship.id)) {
+        return (f.cargoR ?? 0) < (f.cargoCapR ?? 60);
+      }
+    }
+    return false;
+  };
 
   tryPickupOrbForHarvester(fleets: readonly FleetRecord[], shipId: number, valueR: number): boolean {
     for (let i = 0; i < fleets.length; i += 1) {
@@ -105,15 +110,11 @@ export class PortLogistics {
 
   getNetworkView(simTimeS: number): ReadonlyPortNetworkView {
     return {
-      playerTaxShare: this.playerTaxShare,
-      distributionMode: this.distributionMode,
-      priorityOrder: this.priorityOrder.slice(),
+      playerTaxShare: this.playerTaxShare, distributionMode: this.distributionMode, priorityOrder: this.priorityOrder.slice(),
       alliedTreasuryC: Math.round(this.treasury.alliedTreasuryC),
-      playerTradeRateCPerMin: sumRevenueWindow(this.playerLog, simTimeS),
-      treasuryRateCPerMin: sumRevenueWindow(this.treasuryLog, simTimeS),
+      playerTradeRateCPerMin: sumRevenueWindow(this.playerLog, simTimeS), treasuryRateCPerMin: sumRevenueWindow(this.treasuryLog, simTimeS),
     };
   }
-
   step(
     dt: number, simTimeS: number, ports: MutablePortRecord[], fleets: FleetRecord[],
     salvage: SalvageManager, progression: CampaignProgression, prng: SeededPrng,
@@ -121,10 +122,7 @@ export class PortLogistics {
   ): void {
     this.stepHarvestersAndConvoys(dt, simTimeS, ports, fleets, salvage, progression, removeShip);
     this.macroTimerS -= dt;
-    if (this.macroTimerS <= 0) {
-      this.macroTimerS = 1.0;
-      this.maintainTradeFleets(1.0, ports, fleets, salvage, prng);
-    }
+    if (this.macroTimerS <= 0) { this.macroTimerS = 1.0; this.maintainTradeFleets(1.0, ports, fleets, salvage, prng); }
     this.upgradeTimerS -= dt;
     if (this.upgradeTimerS <= 0) {
       this.upgradeTimerS = 2.0;
@@ -132,9 +130,7 @@ export class PortLogistics {
       distributeTreasuryUpgrades('enemy', ports, this.treasury, this.distributionMode, this.priorityOrder, progression, simTimeS, bumpPortRevision);
       for (let i = fleets.length - 1; i >= 0; i -= 1) {
         const fl = fleets[i];
-        if (fl !== undefined && fl.state === 'cleared' && fl.activeShipIds.length === 0 && (fl.missionType !== 'patrol' || fl.id.startsWith('yard_'))) {
-          fleets.splice(i, 1);
-        }
+        if (fl !== undefined && fl.state === 'cleared' && fl.activeShipIds.length === 0 && (fl.missionType !== 'patrol' || fl.id.startsWith('yard_'))) fleets.splice(i, 1);
       }
     }
   }
@@ -148,9 +144,13 @@ export class PortLogistics {
       const f = fleets[i];
       if (f === undefined || f.state === 'cleared') continue;
       if (f.missionType === 'convoy') {
+        if ((f.convoyManifestR ?? 0) <= 0) {
+          for (const id of f.activeShipIds) removeShip(id);
+          f.activeShipIds = []; f.state = 'cleared'; continue;
+        }
         let dest = ports.find((p) => p.id === f.targetPortId);
         if (dest === undefined || dest.faction !== f.faction) {
-          dest = ports.find((p) => p.faction === f.faction && p.id !== f.targetPortId);
+          dest = pickConvoyDest(f.homePortId, f.faction, ports, f.targetPortId);
           if (dest !== undefined) f.targetPortId = dest.id;
           else {
             for (const id of f.activeShipIds) removeShip(id);
@@ -191,6 +191,7 @@ export class PortLogistics {
       const dist = Math.hypot(f.x_M - shoal.x_M, f.y_M - shoal.y_M);
       if (phase === 'to_shoal' && dist <= 28) f.harvesterPhase = 'harvesting';
       if (f.harvesterPhase === 'harvesting') {
+        if (dist > 40) { f.harvesterPhase = 'to_shoal'; continue; }
         const rate = f.state === 'dormant' ? 12 : 6;
         const gained = salvage.harvestShoalOffscreen(shoal.id, Math.min(cap - cargo, rate * dt));
         f.cargoR = Math.min(cap, cargo + gained);
@@ -223,7 +224,7 @@ export class PortLogistics {
         const bestShoal = findBestShoal(p.x_M, p.y_M, shoals);
         const angle = bestShoal !== undefined ? Math.atan2(bestShoal.y_M - p.y_M, bestShoal.x_M - p.x_M) : prng.nextRange(0, Math.PI * 2);
         fleets.push({
-          id: `harvester_${this.nextFleetSeq++}`, name: `${p.name} Tender`, faction: p.faction, isElite: false, tier: p.tier,
+          id: `harvester_${this.nextFleetSeq++}`, name: `${p.name} Tender`, faction: p.faction, arsenalFaction: p.arsenalFaction, isElite: false, tier: p.tier,
           waypoints: [{ x_M: p.x_M, y_M: p.y_M }], blueprints: [lookupBlueprintById(doc.harvesterBlueprintId)],
           activeShipIds: [], x_M: p.x_M + Math.cos(angle) * 24, y_M: p.y_M + Math.sin(angle) * 24, headingRad: angle,
           wpIndex: 0, state: 'dormant', respawnTimerS: 0, missionType: 'harvester',
@@ -236,13 +237,13 @@ export class PortLogistics {
       const factionConvoys = fleets.filter((f) => f.missionType === 'convoy' && f.faction === p.faction && f.state !== 'cleared').length;
       if (p.convoyTimerS <= 0 && factionConvoys < MAX_CONVOYS_PER_FACTION) {
         p.convoyTimerS = 75;
-        const dest = ports.find((other) => other.id !== p.id && other.faction === p.faction);
+        const dest = pickConvoyDest(p.id, p.faction, ports);
         if (dest !== undefined) {
           fleets.push({
-            id: `convoy_${this.nextFleetSeq++}`, name: `${p.name} Convoy`, faction: p.faction, isElite: false, tier: p.tier,
+            id: `convoy_${this.nextFleetSeq++}`, name: `${p.name} Convoy`, faction: p.faction, arsenalFaction: p.arsenalFaction, isElite: false, tier: p.tier,
             waypoints: [{ x_M: dest.x_M, y_M: dest.y_M }], blueprints: doc.convoyEscortByTier[p.tier].map(lookupBlueprintById),
             activeShipIds: [], x_M: p.x_M, y_M: p.y_M, headingRad: Math.atan2(dest.y_M - p.y_M, dest.x_M - p.x_M),
-            wpIndex: 0, state: 'dormant', respawnTimerS: 0, missionType: 'convoy',
+            wpIndex: 0, state: 'dormant', respawnTimerS: 0, missionType: 'convoy', homePortId: p.id,
             targetPortId: dest.id, targetX_M: dest.x_M, targetY_M: dest.y_M,
             convoyManifestR: 25 * p.tier, flagshipAlive: false, flagshipShipId: null,
           });
@@ -252,18 +253,35 @@ export class PortLogistics {
   }
 }
 
+function pickConvoyDest(
+  originId: string | undefined, faction: 'player' | 'enemy', ports: readonly MutablePortRecord[], excludeId?: string,
+): MutablePortRecord | undefined {
+  const rank: Record<PortType, number> = { trade: 0, shipyard: 1, defense: 2, home: 3 };
+  let best: MutablePortRecord | undefined;
+  let bestScore = Infinity;
+  for (const p of ports) {
+    if (p.faction !== faction || p.id === originId || p.id === excludeId) continue;
+    const score = rank[p.portType] * 10 - (p.tier < 3 ? 1 : 0);
+    if (score < bestScore) { bestScore = score; best = p; }
+  }
+  return best ?? ports.find((p) => p.faction === faction && p.id !== excludeId);
+}
+
 function findBestShoal<T extends { readonly id: string; readonly x_M: number; readonly y_M: number; readonly reserveR: number }>(
   x: number, y: number, shoals: readonly T[],
 ): T | undefined {
-  let best = shoals[0];
+  let best: T | undefined;
   let bestScore = Infinity;
+  let fallback: T | undefined;
+  let fallbackDist = Infinity;
   for (let i = 0; i < shoals.length; i += 1) {
     const s = shoals[i];
     if (s === undefined) continue;
     const d = Math.hypot(s.x_M - x, s.y_M - y);
+    if (d < fallbackDist) { fallbackDist = d; fallback = s; }
     if (d > 1400) continue;
     const score = d + (s.reserveR < 4 ? 1200 : 0);
     if (score < bestScore) { bestScore = score; best = s; }
   }
-  return best;
+  return best ?? fallback;
 }

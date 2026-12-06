@@ -41,6 +41,8 @@ export class ShipRenderer {
 
   private readonly shipVisuals = new Map<number, ShipVisualEntry>();
   private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
+  private readonly activeDebrisIds = new Set<number>();
+  private readonly activeShipIds = new Set<number>();
   private drawnTerrainRevision = -1;
   private drawnPortRevision = -1;
   private debugEnabled = true;
@@ -113,7 +115,8 @@ export class ShipRenderer {
   }
 
   private syncDebris(debris: readonly ReadonlyDebrisView[]): void {
-    const activeIds = new Set<number>();
+    const activeIds = this.activeDebrisIds;
+    activeIds.clear();
     const halfM = CELL_SIZE_M * 0.5;
 
     for (let i = 0; i < debris.length; i += 1) {
@@ -158,7 +161,8 @@ export class ShipRenderer {
   }
 
   private syncShips(ships: readonly ReadonlyShipView[]): void {
-    const activeIds = new Set<number>();
+    const activeIds = this.activeShipIds;
+    activeIds.clear();
     const halfM = CELL_SIZE_M * 0.5;
 
     for (let i = 0; i < ships.length; i += 1) {
@@ -258,10 +262,6 @@ export class ShipRenderer {
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
       if (ship === undefined) continue;
-      if (ship.isElite) {
-        g.circle(ship.x_M, ship.y_M, 14);
-        g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.65 });
-      }
       g.moveTo(ship.x_M, ship.y_M);
       g.lineTo(ship.worldComX_M, ship.worldComY_M);
       g.stroke({ width: 0.08, color: 0xfacc15, alpha: 0.75 });

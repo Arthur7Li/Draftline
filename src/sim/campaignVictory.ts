@@ -86,7 +86,8 @@ export class CampaignVictoryTracker {
     }
     const total = Math.max(1, ports.length);
 
-    if (this.phase === 'expanding' && controlled / total >= GRAND_ARMADA_PORT_THRESHOLD) {
+    const minPorts = Math.min(total, Math.max(Math.min(4, total), Math.ceil(total * GRAND_ARMADA_PORT_THRESHOLD)));
+    if (this.phase === 'expanding' && controlled >= minPorts) {
       this.triggerGrandArmadas(ports, fleets, playerFaction, halfWidth_M, halfHeight_M, progression, simTimeS);
     }
     if (this.phase !== 'grand_armada') return;
@@ -99,7 +100,7 @@ export class CampaignVictoryTracker {
         entry.alive = false;
         continue;
       }
-      const target = this.pickTargetPort(ports, fleet.targetPortId);
+      const target = this.pickTargetPort(ports, fleet.x_M, fleet.y_M, fleet.targetPortId);
       if (target !== undefined) {
         fleet.targetPortId = target.id;
         fleet.targetX_M = target.x_M;
@@ -109,12 +110,22 @@ export class CampaignVictoryTracker {
     this.checkVictoryTransition(progression, simTimeS);
   }
 
-  private pickTargetPort(ports: readonly MutablePortRecord[], currentId?: string): MutablePortRecord | undefined {
+  private pickTargetPort(ports: readonly MutablePortRecord[], fromX: number, fromY: number, currentId?: string): MutablePortRecord | undefined {
     if (currentId !== undefined) {
       const existing = ports.find((p) => p.id === currentId && p.faction === 'player');
-      if (existing !== undefined) return existing;
+      if (existing !== undefined && (!existing.isHomePort || !ports.some((p) => p.faction === 'player' && !p.isHomePort))) {
+        return existing;
+      }
     }
-    return ports.find((p) => p.faction === 'player' && !p.isHomePort) ?? ports.find((p) => p.isHomePort);
+    let bestOutpost: MutablePortRecord | undefined;
+    let bestDist = Infinity;
+    for (const p of ports) {
+      if (p.faction === 'player' && !p.isHomePort) {
+        const d = Math.hypot(p.x_M - fromX, p.y_M - fromY);
+        if (d < bestDist) { bestDist = d; bestOutpost = p; }
+      }
+    }
+    return bestOutpost ?? ports.find((p) => p.isHomePort);
   }
 
   private triggerGrandArmadas(
@@ -152,7 +163,7 @@ export class CampaignVictoryTracker {
       const ang = (i / rivals.length) * Math.PI * 2 + 0.4;
       const sx = originPort?.x_M ?? Math.round(Math.cos(ang) * edgeR);
       const sy = originPort?.y_M ?? Math.round(Math.sin(ang) * edgeR);
-      const target = ports.find((p) => p.isHomePort) ?? ports[0];
+      const target = this.pickTargetPort(ports, sx, sy) ?? ports[0];
       const leadRoster = doc.eliteRosters[3][0] ?? [pack.starterShipIds[0] ?? 'core:corvette_mk1'];
       const escortId = doc.counterAttackRosters[2][0]?.[0];
       const bpIds = escortId !== undefined ? [...leadRoster, escortId] : [...leadRoster];
@@ -168,6 +179,7 @@ export class CampaignVictoryTracker {
         isGrandArmada: true,
         tier: 3,
         waypoints: [{ x_M: target?.x_M ?? 0, y_M: target?.y_M ?? 0 }],
+        templateBlueprintIds: bpIds,
         blueprints: bpIds.map(lookupBlueprintById),
         activeShipIds: [],
         x_M: sx,

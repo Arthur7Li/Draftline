@@ -138,14 +138,19 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   }
   setPaused(paused: boolean): void { this.paused = paused; if (!paused) this.pendingStepOnce = false; }
   requestStepOnce(): void { if (this.paused) this.pendingStepOnce = true; }
+  private suppressMidTickSync = false;
   onPlayerBlueprintChanged(bp: ShipBlueprint): void { this.lastPlayerBlueprint = bp; this.campaignDirector?.setPlayerBlueprint(bp); }
-  canApplyFlagshipRefit(bp: ShipBlueprint): boolean { return this.campaignDirector === null || this.campaignDirector.validateRefit(this, bp).ok; }
+  canApplyFlagshipRefit(bp: ShipBlueprint, assumeDocked = false): boolean { return this.campaignDirector === null || this.campaignDirector.validateRefit(this, bp, assumeDocked).ok; }
 
   takeCommandOfAlliedShip(): boolean {
-    const chosen = this.ships.find((s) => s.faction === 'player' && s.id !== this.flagshipId && !s.aiMem.isCivilian)
-      ?? this.ships.find((s) => s.faction === 'player' && s.id !== this.flagshipId);
+    const combatPool = this.ships.filter((s) => s.faction === 'player' && s.id !== this.flagshipId && !s.aiMem.isCivilian);
+    const pool = combatPool.length > 0 ? combatPool : this.ships.filter((s) => s.faction === 'player' && s.id !== this.flagshipId);
+    const chosen = pool.find((s) => s.id > (this.flagshipId ?? 0)) ?? pool[0];
     if (chosen === undefined) return false;
-    this.getFlagship()?.setAiControlled(true); chosen.aiMem.isCivilian = false; chosen.setAiControlled(false);
+    const prev = this.getFlagship();
+    if (prev !== null) prev.setAiControlled(true);
+    chosen.aiMem.isCivilian = false; chosen.setAiControlled(false);
+    this.campaignDirector?.onPlayerTakeCommand(prev?.id ?? null, chosen.id);
     this.flagshipId = chosen.id; this.campaignDirector?.updateDockedPort(this); this.syncStateView(); return true;
   }
   respawnFlagship(blueprint?: ShipBlueprint): Ship | null {
@@ -155,7 +160,9 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     const prev = this.getFlagship(); if (prev !== null) this.removeShip(prev.id);
     const s = this.campaignDirector?.getSpawnCoords(this);
     const next = this.spawnShip(bp, s?.x_M ?? -42, s?.y_M ?? 0, s?.rotRad ?? 0, 'player', false, 1);
-    this.flagshipId = next.id; this.campaignDirector?.updateDockedPort(this); this.syncStateView(); return next;
+    this.flagshipId = next.id;
+    this.campaignDirector?.recallEscortsToPort(this, next.body.translation());
+    this.campaignDirector?.updateDockedPort(this); this.syncStateView(); return next;
   }
   instantDockRepair(): boolean {
     const flagship = this.getFlagship();
@@ -173,8 +180,8 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   enqueueCommand(command: SimCommand): void { this.assertNotDisposed(); this.commandQueue.push(command); }
   drainCommands(): void {
     this.assertNotDisposed();
-    for (let i = 0; i < this.commandQueue.length; i += 1) { const cmd = this.commandQueue[i]; if (cmd !== undefined) executeWorldCommand(this, cmd); }
-    this.commandQueue.length = 0;
+    const batch = this.commandQueue.splice(0, this.commandQueue.length);
+    for (let i = 0; i < batch.length; i += 1) { const cmd = batch[i]; if (cmd !== undefined) executeWorldCommand(this, cmd); }
     this.syncStateView();
   }
   destroyBlockAtPoint(worldX_M: number, worldY_M: number): boolean {
@@ -239,14 +246,16 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.assertNotDisposed();
     const found = this.findShipById(shipId); if (found === null) return false;
     const ship = found.ship; const slot = ship.slots[slotIndex];
+    if (slot === undefined || !slot.alive) return false;
     const shipPos = ship.body.translation(); const shipRot = ship.body.rotation();
-    const hitWx = slot !== undefined ? shipPos.x + slot.localX_M * Math.cos(shipRot) - slot.localY_M * Math.sin(shipRot) : shipPos.x;
-    const hitWy = slot !== undefined ? shipPos.y + slot.localX_M * Math.sin(shipRot) + slot.localY_M * Math.cos(shipRot) : shipPos.y;
+    const hitWx = shipPos.x + slot.localX_M * Math.cos(shipRot) - slot.localY_M * Math.sin(shipRot);
+    const hitWy = shipPos.y + slot.localX_M * Math.sin(shipRot) + slot.localY_M * Math.cos(shipRot);
     const result = destroyShipSlotAndFracture(ship, slotIndex, this.rapier, this.rapierWorld, this.allocId, this.debrisManager.registry);
     this.debrisManager.addChunks(result.spawnedDebris);
-    this.campaignDirector?.onShipSlotDestroyed(ship, slot?.def, hitWx, hitWy, result.coreDestroyed, this.prng, this.simTimeS, this.flagshipId === shipId);
+    this.campaignDirector?.onShipSlotDestroyed(ship, slot.def, hitWx, hitWy, result.coreDestroyed, this.prng, this.simTimeS, this.flagshipId === shipId);
     if (result.coreDestroyed) { ship.dispose(); this.ships.splice(found.index, 1); if (this.flagshipId === shipId) this.flagshipId = null; }
-    this.syncStateView(); return true;
+    if (!this.suppressMidTickSync) this.syncStateView();
+    return true;
   }
   lookupSlotByCollider = (colliderHandle: number): ColliderSlotRef | undefined => this.colliderToSlot.get(colliderHandle);
 
@@ -254,7 +263,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.drainCommands(); if (this.paused && !this.pendingStepOnce) return false; this.pendingStepOnce = false;
     let obsForTick = this.stateView.obstacles;
     if (this.mode === 'campaign') {
-      const fPos = this.getFlagship()?.body.translation();
+      const fPos = this.getFlagship()?.body.translation() ?? this.campaignDirector?.getFocusCoords();
       this.arena.fillNearbyObstacles(fPos?.x ?? 0, fPos?.y ?? 0, LOCAL_OBSTACLE_RADIUS_M, this.nearbyObstacles);
       obsForTick = this.nearbyObstacles;
     }
@@ -268,7 +277,9 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     }
     this.debrisManager.applyDragAll(); this.rapierWorld.step();
     this.tick += 1; this.simTimeS = this.tick * FIXED_DT;
-    this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider, this.campaignDirector?.checkPortTurretHit);
+    this.suppressMidTickSync = true;
+    try { this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider, this.campaignDirector?.checkPortTurretHit); }
+    finally { this.suppressMidTickSync = false; }
     const repairMult = this.campaignDirector?.progression.getRepairRateMult() ?? 1;
     for (let i = 0; i < this.ships.length; i += 1) { const s = this.ships[i]; if (s !== undefined) s.stepRegrowth(FIXED_DT * (s.faction === 'player' ? repairMult : 1)); }
     this.campaignDirector?.step(this, FIXED_DT, this.simTimeS, activeProj, obsForTick, this.friendlyFire, this.handleSpawnProjectile);

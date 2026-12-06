@@ -49,16 +49,16 @@ const SOVIET_DOCTRINE: FactionPortDoctrine = {
   id: 'soviet',
   homePort: SOVIET_HOME_LAYOUT,
   homeTurretBlockIds: {
-    1: ['soviet:turret_ak230', 'soviet:ciws_ak630'],
-    2: ['soviet:turret_ak100', 'soviet:sam_kinzhal'],
-    3: ['soviet:turret_ak130', 'soviet:turret_b38_180', 'soviet:ciws_ak630'],
+    1: ['soviet:ciws_ak630', 'soviet:turret_ak230', 'soviet:turret_ak725'],
+    2: ['soviet:ciws_ak630', 'soviet:sam_kinzhal', 'soviet:turret_ak100', 'soviet:turret_ak130'],
+    3: ['soviet:ciws_ak630', 'soviet:msl_granit', 'soviet:sam_kinzhal', 'soviet:turret_ak130', 'soviet:turret_b38_180'],
   },
   defenseTurretBlockIds: {
     1: ['soviet:turret_ak230', 'soviet:turret_ak725'],
     2: ['soviet:turret_ak130', 'soviet:ciws_ak630', 'soviet:sam_kinzhal'],
     3: ['soviet:turret_b38_180', 'soviet:msl_granit', 'soviet:ciws_ak630', 'soviet:sam_kinzhal'],
   },
-  turretHpByTier: { 1: 210, 2: 295, 3: 390 },
+  turretHpByTier: { 1: 180, 2: 260, 3: 340 },
   harvesterBlueprintId: 'soviet:barge_tender',
   alliedPatrolBlueprintId: 'soviet:osa_gunboat',
   convoyEscortByTier: {
@@ -79,12 +79,12 @@ const SOVIET_DOCTRINE: FactionPortDoctrine = {
   eliteRosters: {
     1: [['soviet:grisha_patrol', 'soviet:osa_gunboat']],
     2: [['soviet:sovremenny_dd', 'soviet:grisha_patrol']],
-    3: [['soviet:kirov_battlecruiser', 'soviet:slava_cruiser'], ['soviet:kirov_battlecruiser', 'soviet:sovremenny_dd']],
+    3: [['soviet:kirov_battlecruiser', 'soviet:grisha_patrol', 'soviet:tarantul_corvette'], ['soviet:kirov_battlecruiser', 'soviet:sovremenny_dd']],
   },
   counterAttackRosters: {
     1: [['soviet:tarantul_corvette', 'soviet:osa_gunboat']],
     2: [['soviet:sovremenny_dd', 'soviet:grisha_patrol']],
-    3: [['soviet:kirov_battlecruiser', 'soviet:slava_cruiser', 'soviet:osa_gunboat'], ['soviet:slava_cruiser', 'soviet:sovremenny_dd']],
+    3: [['soviet:kirov_battlecruiser', 'soviet:slava_cruiser'], ['soviet:slava_cruiser', 'soviet:sovremenny_dd']],
   },
   buildSpeedMult: 0.92,
   tradeIncomeMult: 0.95,

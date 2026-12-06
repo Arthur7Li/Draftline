@@ -10,9 +10,10 @@ interface MainMenuProps {
   readonly onSelectCampaign: () => void;
   readonly onLoadCampaign: (save: CampaignSave) => void;
   readonly onStartArena: (difficulty: DifficultyMode) => void;
+  readonly onModsChanged?: () => void;
 }
 
-export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena }: MainMenuProps) {
+export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena, onModsChanged }: MainMenuProps) {
   const [arenaDifficulty, setArenaDifficulty] = useState<DifficultyMode>('casual');
   const [showMods, setShowMods] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
@@ -21,8 +22,8 @@ export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena }: Mai
   const enabledModCount = loadStoredMods().filter((m) => m.enabled).length;
 
   return (
-    <div className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-slate-950/92 p-6 font-mono text-slate-100">
-      <div className="w-full max-w-4xl rounded-xl border border-slate-700/80 bg-slate-900/90 p-8 shadow-2xl backdrop-blur-md">
+    <div className="pointer-events-auto fixed inset-0 flex items-start sm:items-center justify-center overflow-y-auto bg-slate-950/92 p-4 sm:p-6 font-mono text-slate-100">
+      <div className="my-auto w-full max-w-4xl rounded-xl border border-slate-700/80 bg-slate-900/90 p-6 sm:p-8 shadow-2xl backdrop-blur-md">
         <header className="border-b border-slate-800 pb-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -136,8 +137,8 @@ export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena }: Mai
           <span>Drydock: B • Bind Mode: K • World Chart: M • Switch Ally: Tab</span>
         </footer>
       </div>
-      {showMods && <ModManagerModal onClose={() => setShowMods(false)} onModsChanged={() => setModRev((r) => r + 1)} />}
-      {showSaves && <CampaignSavesModal mode="menu" onLoadSave={onLoadCampaign} onModsChanged={() => setModRev((r) => r + 1)} onClose={() => setShowSaves(false)} />}
+      {showMods && <ModManagerModal onClose={() => setShowMods(false)} onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }} />}
+      {showSaves && <CampaignSavesModal mode="menu" onLoadSave={onLoadCampaign} onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }} onClose={() => setShowSaves(false)} />}
     </div>
   );
 }

@@ -47,14 +47,14 @@ const NATO_DOCTRINE: FactionPortDoctrine = {
   id: 'nato',
   homePort: NATO_HOME_LAYOUT,
   homeTurretBlockIds: {
-    1: ['core:turret_autocannon', 'nato:ciws_phalanx'],
-    2: ['nato:turret_76mm_otomat', 'nato:searam_pd'],
-    3: ['nato:turret_ags_155', 'nato:turret_76mm_otomat', 'nato:ciws_phalanx'],
+    1: ['nato:ciws_phalanx', 'core:turret_autocannon', 'nato:turret_57mm'],
+    2: ['nato:ciws_phalanx', 'nato:searam_pd', 'nato:turret_76mm_otomat', 'core:turret_cannon'],
+    3: ['nato:ciws_phalanx', 'nato:vls_essm', 'nato:searam_pd', 'nato:vls_tomahawk', 'nato:turret_ags_155', 'nato:turret_railgun'],
   },
   defenseTurretBlockIds: {
     1: ['core:turret_autocannon', 'nato:turret_57mm'],
     2: ['nato:turret_76mm_otomat', 'core:turret_cannon', 'nato:searam_pd'],
-    3: ['nato:turret_ags_155', 'nato:turret_railgun', 'nato:searam_pd', 'nato:vls_tomahawk'],
+    3: ['nato:turret_ags_155', 'nato:turret_railgun', 'nato:ciws_phalanx', 'nato:searam_pd', 'nato:vls_tomahawk'],
   },
   turretHpByTier: { 1: 180, 2: 260, 3: 340 },
   harvesterBlueprintId: 'nato:salvage_tender',
@@ -65,7 +65,7 @@ const NATO_DOCTRINE: FactionPortDoctrine = {
     3: ['nato:salvage_tender', 'nato:visby_stealth'],
   },
   shipyardRosters: {
-    1: [['core:gunboat_striker'], ['core:corvette_mk1']],
+    1: [['core:gunboat_striker'], ['nato:visby_stealth']],
     2: [['nato:visby_stealth', 'core:gunboat_striker'], ['core:frigate_artillery']],
     3: [['nato:zumwalt_rail', 'nato:visby_stealth'], ['nato:ticonderoga_cruiser', 'core:corvette_mk1']],
   },
@@ -77,12 +77,12 @@ const NATO_DOCTRINE: FactionPortDoctrine = {
   eliteRosters: {
     1: [['nato:visby_stealth', 'core:gunboat_striker']],
     2: [['nato:zumwalt_rail', 'nato:visby_stealth']],
-    3: [['nato:ticonderoga_cruiser', 'nato:visby_stealth', 'core:corvette_mk1'], ['nato:aegis_destroyer', 'nato:zumwalt_rail']],
+    3: [['nato:ticonderoga_cruiser', 'nato:aegis_destroyer'], ['nato:ticonderoga_cruiser', 'nato:zumwalt_rail', 'nato:visby_stealth']],
   },
   counterAttackRosters: {
-    1: [['core:corvette_mk1', 'core:gunboat_striker']],
+    1: [['nato:visby_stealth', 'core:gunboat_striker']],
     2: [['core:frigate_artillery', 'nato:visby_stealth']],
-    3: [['nato:ticonderoga_cruiser', 'nato:visby_stealth', 'core:corvette_mk1'], ['nato:zumwalt_rail', 'nato:aegis_destroyer']],
+    3: [['nato:ticonderoga_cruiser', 'nato:aegis_destroyer'], ['nato:zumwalt_rail', 'nato:aegis_destroyer', 'nato:visby_stealth']],
   },
   buildSpeedMult: 1.0,
   tradeIncomeMult: 1.0,

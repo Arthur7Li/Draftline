@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import {
   downloadBlueprintJson,
@@ -16,6 +16,14 @@ export function DrydockJsonModal({ blueprint, onImport, onClose }: DrydockJsonMo
   const [text, setText] = useState<string>(() => formatBlueprintJson(blueprint));
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const handleCopy = async () => {
     try {
@@ -49,7 +57,10 @@ export function DrydockJsonModal({ blueprint, onImport, onClose }: DrydockJsonMo
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+    <div
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+    >
       <div className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl font-mono text-xs text-slate-200">
         <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3">
           <span className="text-sm font-semibold text-sky-300">BLUEPRINT JSON // IMPORT & EXPORT</span>

@@ -23,6 +23,7 @@ export type AppScreen = 'menu' | 'campaign_setup' | 'playing' | 'drydock';
 export interface SessionSnapshot {
   readonly screen: AppScreen;
   readonly world: World | null;
+  readonly worldInstanceId: number;
   readonly chartOpen: boolean;
 }
 
@@ -40,9 +41,12 @@ export class AppSession {
   readonly editorController: EditorController;
 
   private world: World | null = null;
+  private worldInstanceId = 0;
   private screen: AppScreen = 'menu';
   private chartOpen = false;
   private wasPausedBeforeDrydock = false;
+  private modalLocked = false;
+  private wasPausedBeforeModal = false;
   private hadFlagship = false;
   private savedSkirmishCam = { x: 0, y: 0, ppm: 10, follow: true };
   private savedDrydockCam = { x: 0, y: 0, ppm: 24 };
@@ -84,7 +88,7 @@ export class AppSession {
   }
 
   getSnapshot(): SessionSnapshot {
-    return { screen: this.screen, world: this.world, chartOpen: this.chartOpen };
+    return { screen: this.screen, world: this.world, worldInstanceId: this.worldInstanceId, chartOpen: this.chartOpen };
   }
 
   private hideAllWorldLayers(): void {
@@ -92,17 +96,32 @@ export class AppSession {
     this.editorRenderer.setVisible(false); this.viewport.setGridVisible(false);
   }
   openCampaignSetup = (): void => { this.screen = 'campaign_setup'; this.emit(); };
+  onModsChanged = (): void => {
+    this.editor.sanitizeForRegistry();
+    this.emit();
+  };
+  setModalPaused = (open: boolean): void => {
+    if (open === this.modalLocked) return;
+    this.modalLocked = open;
+    if (this.screen !== 'playing' || this.world === null) return;
+    if (open) { this.viewport.resetInteraction(); this.inputController.setEnabled(false); this.wasPausedBeforeModal = this.world.getState().paused; this.world.setPaused(true); }
+    else { this.world.setPaused(this.wasPausedBeforeModal); this.inputController.setEnabled(true); }
+  };
   backToMenu = (): void => {
-    this.quickAutosave(); this.inputController.setEnabled(false); this.editorController.setEnabled(false); this.inputController.setWorld(null);
+    this.quickAutosave(); this.modalLocked = false; this.viewport.resetInteraction();
+    this.inputController.setChartOpen(false); this.inputController.setEnabled(false); this.editorController.setEnabled(false); this.inputController.setWorld(null);
     if (this.world !== null) { this.world.dispose(); this.world = null; }
-    this.shipRenderer.resetCaches(); this.hideAllWorldLayers(); this.chartOpen = false; this.screen = 'menu'; this.emit();
+    this.shipRenderer.resetCaches(); this.hideAllWorldLayers(); this.viewport.renderBlank(); this.chartOpen = false; this.screen = 'menu'; this.emit();
   };
   startCampaign = (config: CampaignConfig): void => {
     this.editor.setActiveFaction(config.playerFaction);
+    this.editor.sanitizeForRegistry();
     this.launchWorld(new World({ mode: 'campaign', difficulty: config.difficulty, friendlyFire: config.difficulty === 'hardcore', campaign: config }), 9);
   };
   loadCampaignSave = (save: CampaignSave): void => {
-    this.editor.setActiveFaction(save.campaignConfig.playerFaction); this.launchWorld(new World({ campaignSave: save }), 9);
+    this.editor.setActiveFaction(save.campaignConfig.playerFaction);
+    this.editor.sanitizeForRegistry();
+    this.launchWorld(new World({ campaignSave: save }), 9);
   };
   saveCampaignToSlot = (slotId: string, slotName: string): CampaignSave | null => {
     if (this.world === null || this.world.getState().mode !== 'campaign') return null;
@@ -111,7 +130,7 @@ export class AppSession {
     return save;
   };
   private quickAutosave(): void {
-    if (this.world !== null && this.world.getState().mode === 'campaign') this.saveCampaignToSlot('autosave', 'Quick Autosave');
+    if (this.world !== null && this.world.getState().mode === 'campaign' && this.world.getFlagship() !== null) this.saveCampaignToSlot('autosave', 'Quick Autosave');
   }
   startArena = (difficulty: DifficultyMode): void => {
     this.launchWorld(new World({ sandbox: true, mode: 'arena', difficulty, friendlyFire: difficulty === 'hardcore' }), 10);
@@ -119,9 +138,8 @@ export class AppSession {
 
   private launchWorld(nextWorld: World, initialPpm: number): void {
     if (this.world !== null) this.world.dispose();
-    this.world = nextWorld;
-    this.accumulatorS = 0;
-    this.chartOpen = false;
+    this.world = nextWorld; this.worldInstanceId += 1; this.modalLocked = false;
+    this.accumulatorS = 0; this.chartOpen = false; this.inputController.setChartOpen(false);
     this.shipRenderer.resetCaches();
     this.editorRenderer.setVisible(false);
     this.shipRenderer.setVisible(true);
@@ -148,8 +166,7 @@ export class AppSession {
 
   toggleChart = (): void => {
     if (this.screen !== 'playing' || this.world === null || this.world.getState().mode !== 'campaign') return;
-    this.chartOpen = !this.chartOpen;
-    this.emit();
+    this.chartOpen = !this.chartOpen; this.inputController.setChartOpen(this.chartOpen); this.emit();
   };
 
   takeCommandAllied = (): void => {
@@ -162,7 +179,7 @@ export class AppSession {
 
   enterDrydock = (): void => {
     if (this.screen !== 'playing' || this.world === null) return;
-    this.chartOpen = false;
+    this.chartOpen = false; this.inputController.setChartOpen(false); this.modalLocked = false;
     this.world.enqueueCommand({ type: 'bank_salvage_now' });
     this.world.drainCommands();
     const cam = this.viewport.getCameraView();
@@ -171,16 +188,13 @@ export class AppSession {
     this.world.setPaused(true);
     const flagshipBp = this.world.getFlagship()?.blueprint;
     if (flagshipBp !== undefined) this.editor.loadBlueprint(flagshipBp);
+    else this.editor.sanitizeForRegistry();
     this.inputController.setEnabled(false);
     this.editorController.setEnabled(true);
-    this.shipRenderer.setVisible(false);
-    this.combatRenderer.setVisible(false);
-    this.viewport.setGridVisible(false);
+    this.shipRenderer.setVisible(false); this.combatRenderer.setVisible(false); this.viewport.setGridVisible(false);
     this.viewport.setMode('drydock');
     this.viewport.setCamera(this.savedDrydockCam.x, this.savedDrydockCam.y, this.savedDrydockCam.ppm, false);
-    this.editorRenderer.setVisible(true);
-    this.screen = 'drydock';
-    this.emit();
+    this.editorRenderer.setVisible(true); this.screen = 'drydock'; this.emit();
   };
 
   leaveDrydock = (launchBp: ShipBlueprint | null): void => {
@@ -195,7 +209,7 @@ export class AppSession {
       liveFlagship.blueprint.name === launchBp.name &&
       blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
 
-    if (launchBp !== null && !structureSame && !this.world.canApplyFlagshipRefit(launchBp)) {
+    if (launchBp !== null && !structureSame && !this.world.canApplyFlagshipRefit(launchBp, liveFlagship === null)) {
       return;
     }
 

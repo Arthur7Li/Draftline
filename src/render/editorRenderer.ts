@@ -63,14 +63,14 @@ export class EditorRenderer {
     }
     g.stroke({ width: 0.05, color: 0x1e3a5f, alpha: 0.72 });
 
-    // Major 5-cell guide lines
+    // Major 5-cell guide lines centered around gx=0 / gy=0
     g.beginPath();
-    for (let gx = -DRY_MAX_GX; gx <= DRY_MAX_GX; gx += 5) {
+    for (let gx = -30; gx <= 30; gx += 5) {
       const wx = (gx - 0.5) * CELL_SIZE_M;
       g.moveTo(wx, minY);
       g.lineTo(wx, maxY);
     }
-    for (let gy = -DRY_MAX_GY; gy <= DRY_MAX_GY; gy += 5) {
+    for (let gy = -20; gy <= 20; gy += 5) {
       const wy = (gy - 0.5) * CELL_SIZE_M;
       g.moveTo(minX, wy);
       g.lineTo(maxX, wy);

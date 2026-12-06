@@ -33,6 +33,7 @@ export interface InternalProjectile {
   sprintRange_M: number | undefined;
   sprintSpeedMult: number;
   sprinting: boolean;
+  readonly piercedHandles: number[];
 }
 
 const INTERCEPT_RADIUS_KINETIC = 1.75;
@@ -81,8 +82,9 @@ export function steerHomingProjectile(
       const dSq = dx * dx + dy * dy;
       if (dSq >= bestDistSq) continue;
       bestDistSq = dSq;
-      tx = t.x_M;
-      ty = t.y_M;
+      const leadT = clamp(Math.sqrt(dSq) / speed, 0, 0.8);
+      tx = t.x_M + t.vx_MS * leadT;
+      ty = t.y_M + t.vy_MS * leadT;
       found = true;
     }
   } else {

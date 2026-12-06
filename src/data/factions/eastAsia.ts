@@ -95,8 +95,8 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
     faction: 'east_asia', paletteGroup: 'guns', pointCost: 15, unlockCost: 0, techTier: 1,
     summary: 'Stabilized 30mm stealth turret firing sharp 2-round bursts.',
     weapon: {
-      cooldownS: 0.28, turnRateRadS: 4.8, muzzleSpeed_MS: 98, lifetimeS: 1.45, damage: 22,
-      burstCount: 2, burstIntervalS: 0.08, splashRadius_M: 0, impulseKNS: 10, spreadRad: 0.022,
+      cooldownS: 0.42, turnRateRadS: 4.8, muzzleSpeed_MS: 98, lifetimeS: 1.04, damage: 21,
+      burstCount: 2, burstIntervalS: 0.08, splashRadius_M: 0, impulseKNS: 9, spreadRad: 0.022,
       barrelLength_M: 1.35, color: 0x34d399, mountStyle: 'autocannon', projectileStyle: 'tracer',
     },
   }),

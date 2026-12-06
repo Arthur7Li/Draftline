@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { getAvailableFactions } from '../data/blocks';
 import { BUILTIN_BLUEPRINTS } from '../data/blueprints';
 import { parseModPackJson } from '../mods/modLoader';
@@ -23,6 +23,21 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
   const [pasteJson, setPasteJson] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (confirmRemoveId === null) return;
+    const id = window.setTimeout(() => setConfirmRemoveId(null), 3000);
+    return () => window.clearTimeout(id);
+  }, [confirmRemoveId]);
   const report = getLastModLoadReport();
   const factions = getAvailableFactions();
 
@@ -42,6 +57,14 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
     }
     const next = addOrUpdateModPack(parsed.pack, true);
     setPasteJson('');
+    const diag = getLastModLoadReport()?.diagnostics.find((d) => d.modId === parsed.pack.id);
+    if (diag !== undefined && !diag.ok) {
+      setMods(next);
+      setErrorMsg(diag.error ?? 'Failed to activate mod pack.');
+      setStatusMsg(null);
+      onModsChanged?.();
+      return;
+    }
     notify(next, `Loaded & enabled "${parsed.pack.name}" (${parsed.pack.id}).`);
   };
 
@@ -56,7 +79,10 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
   const diagnosticByMod = new Map(report?.diagnostics.map((d) => [d.modId, d]) ?? []);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm">
+    <div
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm"
+    >
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
         <header className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div>
@@ -149,10 +175,17 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
                       {!entry.builtIn && (
                         <button
                           type="button"
-                          onClick={() => notify(removeModPack(entry.pack.id), `Removed "${entry.pack.name}".`)}
-                          className="cursor-pointer rounded border border-red-800/70 bg-red-950/50 px-2 py-1 text-red-200 hover:bg-red-900/60"
+                          onClick={() => {
+                            if (confirmRemoveId === entry.pack.id) { notify(removeModPack(entry.pack.id), `Removed "${entry.pack.name}".`); setConfirmRemoveId(null); }
+                            else setConfirmRemoveId(entry.pack.id);
+                          }}
+                          className={`cursor-pointer rounded border px-2 py-1 ${
+                            confirmRemoveId === entry.pack.id
+                              ? 'border-red-400 bg-red-600 font-bold text-white hover:bg-red-500'
+                              : 'border-red-800/70 bg-red-950/50 text-red-200 hover:bg-red-900/60'
+                          }`}
                         >
-                          Remove
+                          {confirmRemoveId === entry.pack.id ? 'Confirm?' : 'Remove'}
                         </button>
                       )}
                     </div>

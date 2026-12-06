@@ -22,6 +22,8 @@ export interface MutablePortTurret {
   maxHp: number;
   alive: boolean;
   regenDelayS: number;
+  burstRemaining: number;
+  burstTimerS: number;
   readonly pointDefense: boolean;
 }
 
@@ -49,7 +51,7 @@ export function createPortTurrets(
       out.push({
         slotIndex: i, localX_M: Math.cos(m.angleRad) * ringR, localY_M: Math.sin(m.angleRad) * ringR,
         blockId: m.blockId, aimRad: m.angleRad, cooldownS: 0, hp: maxHp, maxHp, alive: true,
-        regenDelayS: 0, pointDefense: Boolean(def.weapon?.pointDefense),
+        regenDelayS: 0, burstRemaining: 0, burstTimerS: 0, pointDefense: Boolean(def.weapon?.pointDefense),
       });
     }
     return out;
@@ -73,6 +75,8 @@ export function createPortTurrets(
       maxHp,
       alive: true,
       regenDelayS: 0,
+      burstRemaining: 0,
+      burstTimerS: 0,
       pointDefense: Boolean(def.weapon?.pointDefense),
     });
   }
@@ -146,6 +150,7 @@ export function stepPortDefenses(
       const turret = port.turrets[tIdx];
       if (turret === undefined) continue;
       if (turret.cooldownS > 0) turret.cooldownS = Math.max(0, turret.cooldownS - dt);
+      if (turret.burstTimerS > 0) turret.burstTimerS = Math.max(0, turret.burstTimerS - dt);
 
       if (!turret.alive || turret.hp < turret.maxHp) {
         if (!hostileClose) {
@@ -155,7 +160,10 @@ export function stepPortDefenses(
             if (!turret.alive && turret.hp >= turret.maxHp * 0.5) turret.alive = true;
           }
         }
-        if (!turret.alive) continue;
+        if (!turret.alive) {
+          turret.burstRemaining = 0;
+          continue;
+        }
       }
 
       const weapon = getBlockDef(turret.blockId).weapon;
@@ -181,13 +189,19 @@ export function stepPortDefenses(
         );
         if (shipAim !== null) { aimX = shipAim.aimX; aimY = shipAim.aimY; }
       }
-      if (aimX === null || aimY === null) continue;
+      if (aimX === null || aimY === null) {
+        turret.burstRemaining = 0;
+        continue;
+      }
 
       const desiredAngle = Math.atan2(aimY - wy, aimX - wx);
       const err = wrapAngleSigned(desiredAngle - turret.aimRad);
       const maxStep = weapon.turnRateRadS * dt;
       turret.aimRad = wrapAngleSigned(turret.aimRad + Math.max(-maxStep, Math.min(maxStep, err)));
-      if (turret.cooldownS > 0 || (!weapon.omniFire && Math.abs(wrapAngleSigned(desiredAngle - turret.aimRad)) > 0.22)) continue;
+      const aligned = weapon.omniFire || Math.abs(wrapAngleSigned(desiredAngle - turret.aimRad)) <= 0.22;
+      const continuingBurst = turret.burstRemaining > 0 && turret.burstTimerS <= 0 && aligned;
+      const startingSalvo = turret.burstRemaining <= 0 && turret.cooldownS <= 0 && aligned;
+      if (!continuingBurst && !startingSalvo) continue;
 
       const count = weapon.salvoCount;
       const spreadStep = count > 1 ? weapon.salvoSpreadRad / (count - 1) : 0;
@@ -220,7 +234,14 @@ export function stepPortDefenses(
           sprintSpeedMult: weapon.sprintSpeedMult,
         });
       }
-      turret.cooldownS = weapon.cooldownS;
+      if (startingSalvo) {
+        turret.cooldownS = weapon.cooldownS;
+        turret.burstRemaining = Math.max(0, weapon.burstCount - 1);
+        turret.burstTimerS = turret.burstRemaining > 0 ? weapon.burstIntervalS : 0;
+      } else {
+        turret.burstRemaining -= 1;
+        turret.burstTimerS = turret.burstRemaining > 0 ? weapon.burstIntervalS : 0;
+      }
     }
   }
 }
@@ -232,16 +253,19 @@ export function hitPortTurretAlongSegment(
   x0: number, y0: number, x1: number, y1: number,
   damage: number,
   friendlyFire: boolean,
+  projOwnerShipId?: number,
 ): { readonly hx: number; readonly hy: number } | null {
   const abx = x1 - x0;
   const aby = y1 - y0;
   const abLenSq = abx * abx + aby * aby;
   if (abLenSq < 1e-8) return null;
-  const rSq = TURRET_HIT_RADIUS_M * TURRET_HIT_RADIUS_M;
+  const hitR = TURRET_HIT_RADIUS_M + 0.35;
+  const rSq = hitR * hitR;
 
   for (let pIdx = 0; pIdx < ports.length; pIdx += 1) {
     const port = ports[pIdx];
     if (port === undefined || port.faction === 'neutral' || port.turrets.length === 0) continue;
+    if (projOwnerShipId !== undefined && projOwnerShipId === -(pIdx + 1000)) continue;
     if (!friendlyFire && port.faction === projFaction) continue;
     const portDistSq = (port.x_M - x0) ** 2 + (port.y_M - y0) ** 2;
     if (portDistSq > (port.radius_M + 60) ** 2) continue;

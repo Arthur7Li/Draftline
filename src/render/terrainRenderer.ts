@@ -1,4 +1,5 @@
 import type { Graphics } from 'pixi.js';
+import { getFactionPack } from '../data/blocks';
 import { getHomePortLayout } from '../data/portSpecs';
 import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView } from '../sim/worldTypes';
 import { drawArenaPerimeter } from './vectorShapes';
@@ -89,6 +90,7 @@ export function drawDynamicPorts(
       g.moveTo(port.x_M - rCore * 1.4, port.y_M + 2.6); g.lineTo(port.x_M + rCore * 1.4, port.y_M + 2.6);
       g.stroke({ width: 0.55, color: 0x94a3b8, alpha: 0.85 });
       if (port.buildProgress > 0.02) {
+        g.beginPath();
         g.arc(port.x_M, port.y_M, rCore + 4.8, -Math.PI * 0.5, -Math.PI * 0.5 + port.buildProgress * Math.PI * 2);
         g.stroke({ width: 0.7, color: port.faction === 'player' ? 0x67e8f9 : 0xf87171, alpha: 0.9 });
       }
@@ -98,7 +100,7 @@ export function drawDynamicPorts(
       const spokeCount = style === 'pacific_hex' ? 3 : 6;
       const outerR = style === 'soviet_bastion' ? 36 : style === 'pacific_hex' ? 33 : 34;
       const rot = style === 'soviet_bastion' ? Math.PI * 0.125 : 0;
-      const hubAccent = style === 'soviet_bastion' ? 0xf87171 : style === 'pacific_hex' ? 0x10b981 : 0x67e8f9;
+      const hubAccent = getFactionPack(port.arsenalFaction).meta.accentColor;
       drawPolygonPts(g, port.x_M, port.y_M, outerR, sides, rot);
       g.stroke({ width: 0.45, color, alpha: 0.55 });
       drawPolygonPts(g, port.x_M, port.y_M, rCore, sides, rot);
@@ -126,6 +128,7 @@ export function drawDynamicPorts(
     // Upgrade investment progress arc
     if (port.upgradeCostC !== null && port.upgradeInvestedC > 0) {
       const frac = Math.min(1, port.upgradeInvestedC / port.upgradeCostC);
+      g.beginPath();
       g.arc(port.x_M, port.y_M, rCore + 2.4, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
       g.stroke({ width: 0.45, color: 0xfacc15, alpha: 0.8 });
     }
@@ -144,6 +147,7 @@ export function drawDynamicPorts(
         g.lineTo(tx + Math.cos(tur.aimRad) * 3.1, ty + Math.sin(tur.aimRad) * 3.1);
         g.stroke({ width: 0.5, color: tur.pointDefense ? 0xfbbf24 : 0xe2e8f0, alpha: 0.95 });
         if (tur.hp < tur.maxHp) {
+          g.beginPath();
           g.arc(tx, ty, 2.5, -Math.PI * 0.5, -Math.PI * 0.5 + (tur.hp / tur.maxHp) * Math.PI * 2);
           g.stroke({ width: 0.35, color: 0xf59e0b, alpha: 0.9 });
         }
@@ -158,6 +162,7 @@ export function drawDynamicPorts(
     if (port.faction !== 'player' && port.captureProgress > 0.01) {
       const startA = -Math.PI * 0.5;
       const endA = startA + port.captureProgress * Math.PI * 2;
+      g.beginPath();
       g.arc(port.x_M, port.y_M, port.radius_M + 2.8, startA, endA);
       g.stroke({ width: 1.4, color: port.captureState === 'contested' ? 0xf59e0b : 0x38bdf8, alpha: 0.92 });
     }

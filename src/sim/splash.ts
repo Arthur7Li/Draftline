@@ -14,7 +14,6 @@ export interface DebrisSplashHit {
   readonly damage: number;
 }
 
-const SPLASH_BROAD_MARGIN_M = 24;
 const SPLASH_DAMAGE_FACTOR = 0.75;
 
 function clamp01(v: number): number {
@@ -73,14 +72,13 @@ export function collectExplosionSplashHits(
 ): void {
   outShipHits.length = 0;
   outDebrisHits.length = 0;
-  const broadLimit = splashRadius_M + SPLASH_BROAD_MARGIN_M;
 
   for (let s = 0; s < ships.length; s += 1) {
     const ship = ships[s];
     if (ship === undefined || ship.id === projOwnerShipId) continue;
     if (!friendlyFire && ship.faction === projFaction) continue;
     const pos = ship.body.translation();
-    if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) continue;
+    if (Math.hypot(pos.x - hx, pos.y - hy) > splashRadius_M + ship.boundingRadius_M) continue;
     const rot = ship.body.rotation();
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
@@ -108,7 +106,7 @@ export function collectExplosionSplashHits(
     if (chunk === undefined || chunk.isDisposed()) continue;
     const body = chunk.getBody();
     const pos = body.translation();
-    if (Math.hypot(pos.x - hx, pos.y - hy) > broadLimit) continue;
+    if (Math.hypot(pos.x - hx, pos.y - hy) > splashRadius_M + chunk.boundingRadius_M) continue;
     const rot = body.rotation();
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
@@ -121,10 +119,11 @@ export function collectExplosionSplashHits(
       const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
       const dist = Math.hypot(sx - hx, sy - hy);
       if (dist < splashRadius_M) {
+        const resist = slot.def.splashResist;
         outDebrisHits.push({
           debrisId: chunk.id,
           slotIndex: i,
-          damage: projDamage * (1 - dist / splashRadius_M) * SPLASH_DAMAGE_FACTOR,
+          damage: projDamage * (1 - dist / splashRadius_M) * SPLASH_DAMAGE_FACTOR * (1 - resist),
         });
       }
     }

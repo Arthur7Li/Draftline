@@ -279,10 +279,10 @@ function buildBlueprintCatalog(
 ): ShipBlueprint[] {
   const map = new Map<string, ShipBlueprint>();
   for (const bp of BASE_CORE_BLUEPRINTS) map.set(bp.id, bp);
-  for (const pack of packs) for (const bp of pack.blueprints) map.set(bp.id, bp);
-  for (const bp of extraBlueprints) map.set(bp.id, bp);
   map.set(TARGET_BARGE_BLUEPRINT.id, TARGET_BARGE_BLUEPRINT);
   map.set(BARE_CORE_BLUEPRINT.id, BARE_CORE_BLUEPRINT);
+  for (const pack of packs) for (const bp of pack.blueprints) map.set(bp.id, bp);
+  for (const bp of extraBlueprints) map.set(bp.id, bp);
   return Array.from(map.values());
 }
 

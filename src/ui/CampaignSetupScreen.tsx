@@ -19,7 +19,18 @@ interface CampaignSetupScreenProps {
 export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenProps) {
   const [config, setConfig] = useState<CampaignConfig>(DEFAULT_CAMPAIGN_CONFIG);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const plan = useMemo(() => generateCampaignWorld(config), [config]);
+  const availableFactions = getAvailableFactions();
+  const safeFaction = availableFactions.some((f) => f.meta.id === config.playerFaction)
+    ? config.playerFaction
+    : (availableFactions[0]?.meta.id ?? 'nato');
+  const starterBps = getFactionStarterBlueprints(safeFaction, BUILTIN_BLUEPRINTS);
+  const safeStarterId = starterBps.some((b) => b.id === config.starterShipId)
+    ? config.starterShipId
+    : (starterBps[0]?.id ?? getFactionPack(safeFaction).starterShipIds[0] ?? config.starterShipId);
+  const effectiveConfig: CampaignConfig = (safeFaction === config.playerFaction && safeStarterId === config.starterShipId)
+    ? config
+    : { ...config, playerFaction: safeFaction, starterShipId: safeStarterId };
+  const plan = useMemo(() => generateCampaignWorld(effectiveConfig), [effectiveConfig]);
 
   useEffect(() => {
     if (canvasRef.current !== null) drawCampaignPreview(canvasRef.current, plan);
@@ -56,13 +67,11 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
   );
 
   const eliteCount = plan.fleets.filter((f) => f.isElite).length;
-  const areaKm2 = Math.round(config.worldSizeKm * config.worldSizeKm);
-  const availableFactions = getAvailableFactions();
-  const starterBps = getFactionStarterBlueprints(config.playerFaction, BUILTIN_BLUEPRINTS);
+  const areaKm2 = Math.round(effectiveConfig.worldSizeKm * effectiveConfig.worldSizeKm);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 flex items-center justify-center overflow-y-auto bg-slate-950/92 p-4 font-mono text-slate-100">
-      <div className="grid w-full max-w-5xl gap-5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-5 shadow-2xl backdrop-blur-md lg:grid-cols-[1.08fr_0.92fr]">
+    <div className="pointer-events-auto fixed inset-0 flex items-start lg:items-center justify-center overflow-y-auto bg-slate-950/92 p-4 font-mono text-slate-100">
+      <div className="my-auto grid w-full max-w-5xl gap-5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-5 shadow-2xl backdrop-blur-md lg:grid-cols-[1.08fr_0.92fr]">
         <div className="flex flex-col justify-between gap-3.5">
           <div>
             <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
@@ -162,9 +171,9 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
 
               <div>
                 <div className="mb-1 text-[11px] font-semibold text-slate-300">PLAYABLE FACTION DOCTRINE</div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {availableFactions.map((pack) => {
-                    const active = config.playerFaction === pack.meta.id;
+                    const active = effectiveConfig.playerFaction === pack.meta.id;
                     const hex = `#${pack.meta.accentColor.toString(16).padStart(6, '0')}`;
                     return (
                       <button
@@ -224,7 +233,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
                       type="button"
                       onClick={() => setConfig((c) => ({ ...c, starterShipId: bp.id }))}
                       className={`cursor-pointer rounded border px-2.5 py-1.5 text-xs font-medium ${
-                        config.starterShipId === bp.id
+                        effectiveConfig.starterShipId === bp.id
                           ? 'border-sky-400 bg-sky-900/60 text-sky-200'
                           : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
                       }`}
@@ -239,7 +248,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
 
           <button
             type="button"
-            onClick={() => onLaunch(config)}
+            onClick={() => onLaunch(effectiveConfig)}
             className="w-full cursor-pointer rounded bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-500"
           >
             Launch Campaign →

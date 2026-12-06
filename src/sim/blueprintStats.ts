@@ -117,7 +117,7 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     totalPoints += def.pointCost;
     weightedX += cx * def.massT;
     weightedY += cy * def.massT;
-    wettedSum += def.shape === 'wedge' ? 0.5 : 1.0;
+    wettedSum += (def.shape === 'wedge' ? 0.5 : 1.0) * def.dragMult;
 
     if (def.thrustKN > 0) {
       thrusterCount += 1;
@@ -137,8 +137,9 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     if (w !== undefined) {
       weaponCount += 1;
       if (w.pointDefense) ciwsCount += 1;
-      if (w.projectileStyle === 'missile' || w.projectileStyle === 'torpedo') missileCount += 1;
-      const dps = (w.damage * w.salvoCount) / w.cooldownS;
+      if (w.projectileStyle === 'missile' || w.projectileStyle === 'torpedo' || w.projectileStyle === 'hypersonic') missileCount += 1;
+      const cycleS = Math.max(w.cooldownS, (w.burstCount - 1) * w.burstIntervalS);
+      const dps = (w.damage * w.salvoCount * w.burstCount) / cycleS;
       const pref = w.preferredRange_M ?? (w.splashRadius_M > 0 ? 82 : 42);
       totalDps += dps;
       allWeightedRange += pref * dps;
@@ -217,7 +218,9 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
 }
 
 export function sanitizeSlugId(name: string): string {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36);
+  const raw = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const prefixed = /^[0-9]/.test(raw) ? `v_${raw}` : raw;
+  const slug = prefixed.slice(0, 36).replace(/_+$/g, '');
   return `custom:${slug.length > 0 ? slug : 'vessel'}`;
 }
 

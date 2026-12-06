@@ -101,7 +101,7 @@ function findNearestEnemyHullAim(
     if (!ignoreObstacles && obstacles !== undefined && isSegmentBlockedByObstacle(wx, wy, com.x, com.y, obstacles, 0.3)) {
       continue;
     }
-    if (friendlyFire && !ignoreObstacles && isLineOfFireBlockedByAlly(wx, wy, com.x, com.y, shipId, faction, ships)) {
+    if (friendlyFire && isLineOfFireBlockedByAlly(wx, wy, com.x, com.y, shipId, faction, ships)) {
       continue;
     }
     bestDistSq = dSq;
@@ -229,7 +229,10 @@ export function stepShipTurrets(
       const tLead = Math.min(Math.min(weapon.lifetimeS * 0.9, 2.2), dist / Math.max(weapon.muzzleSpeed_MS, 1));
       aimX = aiTargetCom.x + (aiTargetVel.x - shipVel.x) * tLead;
       aimY = aiTargetCom.y + (aiTargetVel.y - shipVel.y) * tLead;
-      if (friendlyFire && ship.aiMem.ffHoldFire && !weapon.fliesOverLand) wantsFire = false;
+      if (!weapon.fliesOverLand && obstacles !== undefined && isSegmentBlockedByObstacle(wx, wy, aimX, aimY, obstacles, 0.3)) {
+        wantsFire = false;
+      }
+      if (friendlyFire && ship.aiMem.ffHoldFire) wantsFire = false;
     }
 
     let intercepted = false;
@@ -241,7 +244,7 @@ export function stepShipTurrets(
       const threat = findNearestThreatOrdnance(
         wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, activeProjectiles, obstacles,
       );
-      if (threat !== null) {
+      if (threat !== null && (!friendlyFire || ships === undefined || !isLineOfFireBlockedByAlly(wx, wy, threat.aimX, threat.aimY, ship.id, ship.faction, ships))) {
         aimX = threat.aimX; aimY = threat.aimY; wantsFire = true; intercepted = true;
       }
     }
@@ -268,7 +271,12 @@ export function stepShipTurrets(
         : wrapAngleSigned(slot.turretAngleRad + Math.sign(diff) * maxTurn);
     }
 
+    const remainingErr = weapon.omniFire ? 0 : Math.abs(wrapAngleSigned(desiredLocal - slot.turretAngleRad));
     if (slot.burstRemaining > 0) {
+      if ((weapon.antiMissileOnly && !intercepted) || (friendlyFire && ship.aiControlled && ship.aiMem.ffHoldFire) || remainingErr > FIRE_ALIGNMENT_TOL_RAD * 2) {
+        slot.burstRemaining = 0;
+        continue;
+      }
       slot.burstTimerS -= dt;
       if (slot.burstTimerS <= 0) {
         emitWeaponSalvo(ship, wx, wy, slot.turretAngleRad, weapon, prng, onSpawnProjectile);
@@ -278,7 +286,6 @@ export function stepShipTurrets(
       continue;
     }
 
-    const remainingErr = weapon.omniFire ? 0 : Math.abs(wrapAngleSigned(desiredLocal - slot.turretAngleRad));
     if (!wantsFire || slot.weaponCooldownS > 0 || remainingErr > FIRE_ALIGNMENT_TOL_RAD) continue;
 
     slot.weaponCooldownS = weapon.cooldownS;

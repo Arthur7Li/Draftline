@@ -19,10 +19,11 @@ interface HudProps {
   readonly chartOpen: boolean; readonly onOpenDrydock: () => void; readonly onToggleChart: () => void; readonly onExitToMenu: () => void;
   readonly onSaveCampaign: (slotId: string, slotName: string) => CampaignSave | null;
   readonly onLoadCampaign: (save: CampaignSave) => void;
+  readonly onModalPaused: (open: boolean) => void;
 }
 
 export function Hud({
-  world, viewport, shipRenderer, combatRenderer, chartOpen, onOpenDrydock, onToggleChart, onExitToMenu, onSaveCampaign, onLoadCampaign,
+  world, viewport, shipRenderer, combatRenderer, chartOpen, onOpenDrydock, onToggleChart, onExitToMenu, onSaveCampaign, onLoadCampaign, onModalPaused,
 }: HudProps) {
   const [snap, setSnap] = useState<HudSnapshot>(() => captureHudSnapshot(world, viewport, shipRenderer));
   const [arenaEnemyFaction, setArenaEnemyFaction] = useState<ArsenalFactionId | 'mixed'>('mixed');
@@ -80,10 +81,15 @@ export function Hud({
   const pilotAi = snap.ship?.aiControlled ?? false;
   const isCampaign = snap.mode === 'campaign';
   const prog = snap.progression;
+  const showVictory = isCampaign && prog !== null && prog.victory.phase === 'victory' && !prog.victory.dismissed;
+  useEffect(() => {
+    onModalPaused(showSaves || showVictory);
+    return () => onModalPaused(false);
+  }, [showSaves, showVictory, onModalPaused]);
 
   return (
     <div className="p-4 flex flex-col items-start gap-2">
-      <section className="pointer-events-auto w-80 rounded-lg border border-slate-700/70 bg-slate-950/88 px-4 py-3 shadow-xl backdrop-blur-sm">
+      <section className="pointer-events-auto max-h-[calc(100vh-2rem)] w-80 overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-950/88 px-4 py-3 shadow-xl backdrop-blur-sm">
         <header className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
           <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold">
             <span className="text-sky-300">{isCampaign ? 'CAMPAIGN' : 'ARENA'}</span>
@@ -272,16 +278,16 @@ export function Hud({
           onSetTradeTaxShare={handleSetTradeTaxShare} onSetPortUpgradePolicy={handleSetPortUpgradePolicy}
         />
       )}
-      {isCampaign && showSaves && (
-        <CampaignSavesModal mode="ingame" onSaveToSlot={onSaveCampaign} onLoadSave={onLoadCampaign} onClose={() => setShowSaves(false)} />
-      )}
-      {isCampaign && prog !== null && prog.victory.phase === 'victory' && !prog.victory.dismissed && (
+      {showVictory && prog !== null && (
         <CampaignVictoryModal
           victory={prog.victory} factionName={getFactionPack(prog.playerFaction).meta.name}
           portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} bankedC={prog.bankedC} simTimeS={snap.simTimeS}
           onContinueSandbox={() => { world.enqueueCommand({ type: 'dismiss_victory' }); world.drainCommands(); refresh(); }}
           onOpenSaves={() => setShowSaves(true)} onExitToMenu={onExitToMenu}
         />
+      )}
+      {isCampaign && showSaves && (
+        <CampaignSavesModal mode="ingame" canSave={snap.ship !== null} onSaveToSlot={onSaveCampaign} onLoadSave={onLoadCampaign} onClose={() => setShowSaves(false)} />
       )}
     </div>
   );

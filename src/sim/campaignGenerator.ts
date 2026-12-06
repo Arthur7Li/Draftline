@@ -96,8 +96,18 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
     let minSpacing = baseMinSpacing;
     for (let attempt = 0; attempt < 90; attempt += 1) {
       if (attempt === 45) minSpacing = baseMinSpacing * 0.72;
-      const x = prng.nextRange(-half + portMargin, half - portMargin);
-      const y = prng.nextRange(-half + portMargin, half - portMargin);
+      let x = 0;
+      let y = 0;
+      if (pIdx === 0) {
+        const ang = prng.nextRange(0, Math.PI * 2);
+        const dist = prng.nextRange(380, Math.min(Math.max(420, half * 0.28), 1200));
+        x = Math.cos(ang) * dist;
+        y = Math.sin(ang) * dist;
+      } else {
+        x = prng.nextRange(-half + portMargin, half - portMargin);
+        y = prng.nextRange(-half + portMargin, half - portMargin);
+      }
+      if (Math.abs(x) > half - portMargin || Math.abs(y) > half - portMargin) continue;
       let ok = true;
       for (let j = 0; j < ports.length; j += 1) {
         const other = ports[j];
@@ -135,6 +145,18 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
         isHomePort: false,
       });
       break;
+    }
+  }
+
+  // Ensure >= 2 hostile enemy ports even on tiny 0.3× portScale maps.
+  let enemyPortCount = ports.filter((p) => p.faction === 'enemy').length;
+  if (enemyPortCount < 2) {
+    const candidates = ports.slice(2).sort((a, b) => Math.hypot(b.x_M, b.y_M) - Math.hypot(a.x_M, a.y_M));
+    for (const c of candidates) {
+      if (c.faction === 'enemy') continue;
+      ports[ports.indexOf(c)] = { ...c, faction: 'enemy' };
+      enemyPortCount += 1;
+      if (enemyPortCount >= 2) break;
     }
   }
 
@@ -247,9 +269,16 @@ export function generateCampaignWorld(rawConfig: Partial<CampaignConfig> = {}): 
     const baseAngle = (e / eliteCount) * Math.PI * 2 + prng.nextRange(-0.25, 0.25);
     const waypoints: CampaignWaypoint[] = [];
     for (let w = 0; w < 4; w += 1) {
-      const wa = baseAngle + w * 0.85 + prng.nextRange(-0.2, 0.2);
-      const wr = half * prng.nextRange(0.38, 0.85);
-      waypoints.push({ x_M: Math.round(Math.cos(wa) * wr), y_M: Math.round(Math.sin(wa) * wr) });
+      let wx = 0;
+      let wy = 0;
+      for (let t = 0; t < 16; t += 1) {
+        const wa = baseAngle + w * 0.85 + prng.nextRange(-0.2 + t * 0.08, 0.2 + t * 0.08);
+        const wr = half * prng.nextRange(0.38, 0.85);
+        wx = Math.round(Math.cos(wa) * wr);
+        wy = Math.round(Math.sin(wa) * wr);
+        if (isClearOfPortsAndBounds(wx, wy, 20, ports, half, 32, 85) && islandGrid.isClear(wx, wy, 14, 10)) break;
+      }
+      waypoints.push({ x_M: wx, y_M: wy });
     }
     const spawnPt = waypoints[0] ?? { x_M: half * 0.6, y_M: 0 };
     const rNorm = Math.hypot(spawnPt.x_M, spawnPt.y_M) / half;

@@ -26,6 +26,7 @@ export class Ship {
   blueprint: ShipBlueprint;
   readonly body: RAPIER.RigidBody;
   readonly slots: ShipSlot[];
+  readonly boundingRadius_M: number;
 
   private readonly rapier: typeof RAPIER;
   private readonly rapierWorld: RAPIER.World;
@@ -98,6 +99,9 @@ export class Ship {
       this.coordToSlot.set(packGridCoord(block.gx, block.gy), index);
       return slot;
     });
+    let maxR = 2;
+    for (let i = 0; i < this.slots.length; i += 1) { const sl = this.slots[i]; if (sl !== undefined) maxR = Math.max(maxR, Math.hypot(sl.localX_M, sl.localY_M) + CELL_SIZE_M); }
+    this.boundingRadius_M = maxR;
     this.buildAdjacency();
 
     this.body = rapierWorld.createRigidBody(
@@ -156,15 +160,10 @@ export class Ship {
     if (slot === undefined || slot.alive) return;
     const colDesc = createBlockColliderDesc(this.rapier, slot.def, slot.rotation, slot.localX_M, slot.localY_M);
     const collider = this.rapierWorld.createCollider(colDesc, this.body);
-    slot.collider = collider;
-    slot.alive = true;
-    slot.hp = slot.def.maxHp;
-    slot.weaponCooldownS = 0;
-    slot.burstRemaining = 0;
-    slot.burstTimerS = 0;
+    slot.collider = collider; slot.alive = true; slot.hp = slot.def.maxHp;
+    slot.weaponCooldownS = 0; slot.burstRemaining = 0; slot.burstTimerS = 0;
     slot.turretAngleRad = slot.rotation * (Math.PI * 0.5);
-    this.aliveCount += 1;
-    this.hullRevision += 1;
+    this.aliveCount += 1; this.hullRevision += 1;
     this.registry.onAttach(collider.handle, this.id, slotIndex);
   }
 
@@ -172,38 +171,18 @@ export class Ship {
     const slot = this.slots[slotIndex];
     if (slot === undefined || !slot.alive) return;
     if (slot.collider !== null) {
-      this.registry.onDetach(slot.collider.handle);
-      this.rapierWorld.removeCollider(slot.collider, false);
-      slot.collider = null;
+      this.registry.onDetach(slot.collider.handle); this.rapierWorld.removeCollider(slot.collider, false); slot.collider = null;
     }
-    slot.alive = false;
-    slot.hp = 0;
-    slot.thrustRatio = 0;
-    slot.gimbalRad = 0;
-    slot.weaponCooldownS = 0;
-    slot.burstRemaining = 0;
-    slot.burstTimerS = 0;
-    slot.justRegrewS = 0;
-    this.aliveCount -= 1;
-    this.hullRevision += 1;
+    slot.alive = false; slot.hp = 0; slot.thrustRatio = 0; slot.gimbalRad = 0;
+    slot.weaponCooldownS = 0; slot.burstRemaining = 0; slot.burstTimerS = 0; slot.justRegrewS = 0;
+    this.aliveCount -= 1; this.hullRevision += 1;
   }
-
-  recomputeMassProperties(): void {
-    if (!this.disposed) this.body.recomputeMassPropertiesFromColliders();
-  }
-
-  triggerDamageCooldown(): void {
-    this.regrowth.cooldownS = REGROW_COOLDOWN_S;
-    this.regrowth.stepTimerS = 0;
-  }
-
+  recomputeMassProperties(): void { if (!this.disposed) this.body.recomputeMassPropertiesFromColliders(); }
+  triggerDamageCooldown(): void { this.regrowth.cooldownS = REGROW_COOLDOWN_S; this.regrowth.stepTimerS = 0; }
   applySlotDamage(slotIndex: number, damage: number): boolean {
     if (this.disposed || damage <= 0) return false;
-    const slot = this.slots[slotIndex];
-    if (slot === undefined || !slot.alive) return false;
-    slot.hp = Math.max(0, slot.hp - damage);
-    this.hullRevision += 1;
-    this.triggerDamageCooldown();
+    const slot = this.slots[slotIndex]; if (slot === undefined || !slot.alive) return false;
+    slot.hp = Math.max(0, slot.hp - damage); this.hullRevision += 1; this.triggerDamageCooldown();
     return slot.hp <= 0;
   }
 
@@ -221,44 +200,55 @@ export class Ship {
   applyBlueprintWeaponBindings(blueprint: ShipBlueprint): void {
     if (this.disposed) return;
     const byCoord = new Map<number, BlueprintBlock>();
-    for (let i = 0; i < blueprint.blocks.length; i += 1) {
-      const b = blueprint.blocks[i];
-      if (b !== undefined) byCoord.set(packGridCoord(b.gx, b.gy), b);
-    }
+    for (let i = 0; i < blueprint.blocks.length; i += 1) { const b = blueprint.blocks[i]; if (b !== undefined) byCoord.set(packGridCoord(b.gx, b.gy), b); }
     for (let i = 0; i < this.slots.length; i += 1) {
-      const slot = this.slots[i];
-      if (slot === undefined) continue;
+      const slot = this.slots[i]; if (slot === undefined) continue;
       const match = byCoord.get(packGridCoord(slot.gx, slot.gy));
       if (match !== undefined) slot.fireGroup = resolveBlockWeaponGroup(slot.def, match.fireGroup);
     }
-    this.blueprint = blueprint;
-    this.view.blueprintId = blueprint.id;
-    this.view.name = blueprint.name;
-    this.bumpHullRevision();
+    this.blueprint = blueprint; this.view.blueprintId = blueprint.id; this.view.name = blueprint.name; this.bumpHullRevision();
   }
 
   /** Preserves per-block integrity, cooldowns, and motion onto matching blocks after an undocked refit. */
   copyDamageStateFrom(prev: Ship): void {
     if (this.disposed) return;
-    this.body.setLinvel(prev.body.linvel(), true);
-    this.body.setAngvel(prev.body.angvel(), true);
-    this.regrowth.cooldownS = prev.regrowth.cooldownS;
-    this.regrowth.stepTimerS = prev.regrowth.stepTimerS;
+    this.body.setLinvel(prev.body.linvel(), true); this.body.setAngvel(prev.body.angvel(), true);
+    this.regrowth.cooldownS = prev.regrowth.cooldownS; this.regrowth.stepTimerS = prev.regrowth.stepTimerS;
     const prevByCoord = new Map<number, ShipSlot>();
-    for (let i = 0; i < prev.slots.length; i += 1) {
-      const ps = prev.slots[i];
-      if (ps !== undefined) prevByCoord.set(packGridCoord(ps.gx, ps.gy), ps);
-    }
+    for (let i = 0; i < prev.slots.length; i += 1) { const ps = prev.slots[i]; if (ps !== undefined) prevByCoord.set(packGridCoord(ps.gx, ps.gy), ps); }
     for (let i = this.slots.length - 1; i >= 0; i -= 1) {
-      const slot = this.slots[i];
-      if (slot === undefined) continue;
+      const slot = this.slots[i]; if (slot === undefined) continue;
       const match = prevByCoord.get(packGridCoord(slot.gx, slot.gy));
-      if (match === undefined || match.def.id !== slot.def.id) continue;
+      if (match === undefined) continue;
       if (!match.alive && i !== 0) this.detachSlotCollider(i);
-      else if (match.hp < match.def.maxHp) slot.hp = Math.min(slot.def.maxHp, match.hp);
+      else if (match.hp < match.def.maxHp) slot.hp = Math.max(1, Math.min(slot.def.maxHp, (match.hp / match.def.maxHp) * slot.def.maxHp));
     }
-    this.recomputeMassProperties();
-    this.bumpHullRevision();
+    this.pruneUnreachableSlots(); this.recomputeMassProperties(); this.bumpHullRevision();
+  }
+
+  private pruneUnreachableSlots(): void {
+    const visited = new Set<number>([0]);
+    const queue = [0];
+    for (let head = 0; head < queue.length; head += 1) {
+      const sl = this.slots[queue[head]!];
+      if (sl === undefined || !sl.alive) continue;
+      for (let d = 0; d < 4; d += 1) {
+        const nIdx = sl.neighbors[d]!;
+        if (nIdx >= 0 && !visited.has(nIdx) && this.slots[nIdx]?.alive) { visited.add(nIdx); queue.push(nIdx); }
+      }
+    }
+    for (let i = this.slots.length - 1; i >= 1; i -= 1) if (this.slots[i]?.alive && !visited.has(i)) this.detachSlotCollider(i);
+  }
+
+  exportSlotDamage(): number[] { return this.slots.map((s) => (s.alive ? s.hp : 0)); }
+  importSlotDamage(hps: readonly number[]): void {
+    for (let i = this.slots.length - 1; i >= 1; i -= 1) {
+      const hp = hps[i]; if (hp === undefined) continue;
+      if (hp <= 0) this.detachSlotCollider(i);
+      else this.slots[i]!.hp = Math.min(this.slots[i]!.def.maxHp, hp);
+    }
+    if ((hps[0] ?? 1) > 0 && this.slots[0] !== undefined) this.slots[0].hp = Math.min(this.slots[0].def.maxHp, hps[0] ?? this.slots[0].def.maxHp);
+    this.pruneUnreachableSlots(); this.recomputeMassProperties(); this.bumpHullRevision();
   }
 
   getView(): ReadonlyShipView {
@@ -273,8 +263,7 @@ export class Ship {
     this.view.fireGroupsMask = this.fireGroupsMask; this.view.aiControlled = this.aiControlled; this.view.isElite = this.isElite;
     this.view.aiState = this.aiState; this.view.aiRole = this.aiMem.role; this.view.aiEvading = this.aiMem.evading;
     this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship; this.view.isGrandArmada = this.aiMem.isGrandArmada;
-    this.view.aiTargetId = this.aiTargetId;
-    this.view.aliveCount = this.aliveCount; this.view.regrowCooldownS = this.regrowth.cooldownS;
+    this.view.aiTargetId = this.aiTargetId; this.view.aliveCount = this.aliveCount; this.view.regrowCooldownS = this.regrowth.cooldownS;
     this.view.isReconstructing = this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
     this.view.hullRevision = this.hullRevision;
     return this.view;
@@ -285,10 +274,7 @@ export class Ship {
     this.disposed = true;
     for (let i = 0; i < this.slots.length; i += 1) {
       const slot = this.slots[i];
-      if (slot !== undefined && slot.collider !== null) {
-        this.registry.onDetach(slot.collider.handle);
-        slot.collider = null;
-      }
+      if (slot !== undefined && slot.collider !== null) { this.registry.onDetach(slot.collider.handle); slot.collider = null; }
     }
     this.rapierWorld.removeRigidBody(this.body);
   }

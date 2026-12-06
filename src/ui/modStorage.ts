@@ -17,9 +17,15 @@ export function getLastModLoadReport(): ModLoadReport | null {
 }
 
 function seedDefaults(entries: StoredModEntry[]): StoredModEntry[] {
-  const hasExample = entries.some((e) => e.pack.id === EXAMPLE_MOD_PACK.id);
-  if (hasExample) return entries;
-  return [{ pack: EXAMPLE_MOD_PACK, enabled: false, builtIn: true }, ...entries];
+  let hasExample = false;
+  const refreshed = entries.map((e) => {
+    if (e.pack.id === EXAMPLE_MOD_PACK.id) {
+      hasExample = true;
+      return { pack: EXAMPLE_MOD_PACK, enabled: e.enabled, builtIn: true };
+    }
+    return e;
+  });
+  return hasExample ? refreshed : [{ pack: EXAMPLE_MOD_PACK, enabled: false, builtIn: true }, ...refreshed];
 }
 
 export function loadStoredMods(): StoredModEntry[] {
@@ -32,13 +38,13 @@ export function loadStoredMods(): StoredModEntry[] {
     for (const item of parsed) {
       if (typeof item !== 'object' || item === null) continue;
       const obj = item as { pack?: unknown; enabled?: unknown; builtIn?: unknown };
+      if (typeof obj.pack === 'object' && obj.pack !== null && (obj.pack as { id?: unknown }).id === EXAMPLE_MOD_PACK.id) {
+        out.push({ pack: EXAMPLE_MOD_PACK, enabled: Boolean(obj.enabled), builtIn: true });
+        continue;
+      }
       const res = ModPackSchema.safeParse(obj.pack);
       if (res.success) {
-        out.push({
-          pack: res.data,
-          enabled: Boolean(obj.enabled),
-          builtIn: obj.builtIn === true || res.data.id === EXAMPLE_MOD_PACK.id,
-        });
+        out.push({ pack: res.data, enabled: Boolean(obj.enabled), builtIn: obj.builtIn === true });
       }
     }
     return seedDefaults(out);
@@ -121,5 +127,5 @@ export function downloadJsonFile(filename: string, data: unknown): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.URL.revokeObjectURL(url);
+  window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 }

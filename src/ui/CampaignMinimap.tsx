@@ -69,11 +69,25 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
     if (props.expanded && fullRef.current !== null) drawChartCanvas(fullRef.current, props, view, true);
   }, [props, view]);
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setView((v) => ({ ...v, zoom: Math.min(6, Math.max(1, v.zoom * factor)) }));
-  };
+  useEffect(() => {
+    if (!props.expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); props.onToggleExpanded(); }
+    };
+    window.addEventListener('keydown', onKey);
+    const canvas = fullRef.current;
+    if (canvas === null) return () => window.removeEventListener('keydown', onKey);
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      setView((v) => ({ ...v, zoom: Math.min(6, Math.max(1, v.zoom * factor)) }));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, [props.expanded, props.onToggleExpanded]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current = { active: true, moved: false, lx: e.clientX, ly: e.clientY };
@@ -117,8 +131,9 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
   };
 
   const selectedPort = props.ports.find((p) => p.id === view.selectedPortId) ?? null;
-  const enemyBlockingTransit = props.flagship !== null && props.ships.some(
-    (s) => s.faction === 'enemy' && Math.hypot(s.x_M - props.flagship!.x_M, s.y_M - props.flagship!.y_M) <= 220,
+  const flagship = props.flagship;
+  const enemyBlockingTransit = flagship !== null && props.ships.some(
+    (s) => s.faction === 'enemy' && Math.hypot(s.x_M - flagship.x_M, s.y_M - flagship.y_M) <= 220,
   );
   const alertBadge = ALERT_BADGES[props.theaterAlert ?? 0];
 
@@ -135,7 +150,10 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
       </div>
 
       {props.expanded && (
-        <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-4 font-mono backdrop-blur-xs">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) props.onToggleExpanded(); }}
+          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-4 font-mono backdrop-blur-xs"
+        >
           <div className="max-h-[96vh] overflow-y-auto rounded-xl border border-sky-500/50 bg-slate-950/95 p-4 shadow-2xl">
             <div className="mb-2 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -150,8 +168,8 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
             </div>
             <canvas
               ref={fullRef} width={500} height={500}
-              onWheel={handleWheel} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}
-              className="mx-auto block cursor-grab rounded border border-slate-800 active:cursor-grabbing"
+              onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}
+              className="mx-auto block max-h-[55vh] w-auto aspect-square cursor-grab rounded border border-slate-800 active:cursor-grabbing"
             />
             {selectedPort !== null && (
               <div className="mt-2 flex items-center justify-between gap-2 rounded border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs">

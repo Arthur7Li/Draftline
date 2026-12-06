@@ -30,7 +30,8 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     id: 'nato:hull_composite', name: 'Composite Fast Hull', category: 'hull', shape: 'square',
     massT: 2.2, maxHp: 65, fillColor: 0x1a3f5c, strokeColor: 0x38bdf8,
     faction: 'nato', paletteGroup: 'structure', emblem: 'composite_ribs', pointCost: 5, unlockCost: 100, techTier: 1,
-    summary: 'Carbon-composite LCS hull (45% lighter) built for 50+ kn fast craft.',
+    summary: 'Carbon-composite LCS hull (45% lighter, -10% drag) built for 50+ kn fast craft.',
+    dragMult: 0.90,
   }),
   b({
     id: 'nato:hull_composite_wedge', name: 'Composite Fast Wedge', category: 'hull', shape: 'wedge',
@@ -111,8 +112,8 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     faction: 'nato', paletteGroup: 'guns', pointCost: 14, unlockCost: 0, techTier: 1,
     summary: 'Fast-tracking 25mm stabilized chain gun for stripping fast gunboats & CIWS mounts.',
     weapon: {
-      cooldownS: 0.16, turnRateRadS: 4.2, muzzleSpeed_MS: 95, lifetimeS: 1.5, damage: 28,
-      splashRadius_M: 0, impulseKNS: 12, spreadRad: 0.03, barrelLength_M: 1.35, color: 0x38bdf8,
+      cooldownS: 0.24, turnRateRadS: 4.2, muzzleSpeed_MS: 95, lifetimeS: 1.05, damage: 25,
+      splashRadius_M: 0, impulseKNS: 11, spreadRad: 0.03, barrelLength_M: 1.35, color: 0x38bdf8,
       mountStyle: 'autocannon', projectileStyle: 'tracer',
     },
   }),
