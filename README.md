@@ -1,15 +1,21 @@
-# Draftline
+# Draftline (`v0.1.0` — Systems MVP)
 
-Modular 2D **"Naval *Reassembly*"** warship physics and fleet skirmish game built with TypeScript, Rapier2D (WASM), PixiJS v8, React 19, Tailwind CSS v4, Zod, and Vitest.
+Modular 2D **"Naval *Reassembly*"** warship physics, shipbuilding, and campaign fleet skirmish game built with TypeScript, Rapier2D (WASM), PixiJS v8, React 19, Tailwind CSS v4, Zod, and Vitest.
+
+> **Current Status:** **Systems MVP (`v0.1.0`) Complete & Hardened** — Next dedicated milestone: **Post-MVP Visual & Audio Overhaul**.
 
 ## Key Features
-- **Compound Rigid-Body Physics (`src/sim/`):** Warships are assembled on a `2.0 m` orthogonal grid of squares and oriented wedges anchored at a `(0, 0)` Command Core, with live `CoM`/inertia recomputation and anisotropic hydrodynamic keel drag.
-- **Fracture & Live Reconstruction:** Severed hull sections detach via BFS into drifting `DebrisChunk` bodies while surviving hulls regrow missing blocks outward (deferring cells blocked by rocks, walls, or ships).
-- **Interactive Naval Drydock (`B`):** *Reassembly*-inspired category-tabbed editor (`Tab` categories, `1–7` blocks, `Q/E` rotate) with live Port/Starboard symmetry (`M`), Smart Wedge Auto-Fairing (`F`), live Block Spec Inspector, `CoM`/`CoT`/top-speed/BFS diagnostics (`V`), `Ctrl+Z/Y` undo/redo, `Shift+Drag` box fill, `Ctrl+Drag` + `C/X/V` stamps, `localStorage` Hangar, JSON import/export, and 1-click Arena hot-swap & self-duel spawning.
-- **3-Faction Modern Naval Architecture (`M4a.5`):** Expanded **Faction 1 (Western / NATO)** arsenal (`17` playable blocks + `Aegis CIC Core` including Phalanx CIWS, 32MJ Railgun, `360°` homing Harpoon VLS, Mk 32 Torpedoes, LM2500 turbines, Azimuth bow thrusters, and composite stealth hulls) alongside showcase NATO warships (*Visby*, *Zumwalt*, *Aegis DDG-1*), with drop-in registry support for Faction 2 (Soviet/Russian) and Faction 3 (East Asia) in Campaign Mode (`M4c+`).
-- **Massive Continuous Worldgen, Specialized Ports & Living Economy (`M4b + M4c`):** Switch cleanly between **Campaign Mode** and **Arena Mode**. Generate `3.0–24.0 km` sea theaters (`Regional 4 km`, `Theater 8 km`, `Oceanic 14 km`, `Massive 20 km` presets + continuous sliders), harvest regenerating **Resource Shoals** alongside autonomous Trade Harvesters (`nato:salvage_tender`), capture specialized **Home, Defense (armed sentry turrets + CIWS), Trade (convoys + `0–90%` tax split into **Port Leveling Tier 1–3**), and Shipyard (autonomous fleet construction)** ports, unlock blocks via R&D or **Combat Reverse-Engineering**, upgrade **Flagship `P`-Budget (`260 → 5,000 P`)**, commission **Allied Escorts**, and manage upgrade priority & **Allied Fast-Transit** from the zoomable **`M` World Chart**.
-- **3-Layer Campaign AI & Per-Weapon Fire Control (`M3–M4c Part 3`):** `360°` rotating turrets with per-weapon ballistic lead, Hardcore reaction-lagged friendly-fire gating (`0.34 s / 0.20 s`), swept Rapier raycast projectiles with HE splash craters, `brawler / skirmisher / sniper / escort` tactical doctrines, 3-ray archipelago steering, torpedo evasion, friendly-port retreat, and strategic theater alert scrambles.
-- **Headless Determinism:** `src/sim/` has zero DOM/Pixi/React imports and uses a seeded PRNG (`SeededPrng`), enforced by running Vitest in `environment: 'node'`.
+- **Compound Rigid-Body Physics (`src/sim/`):** Warships are assembled on a `2.0 m` orthogonal grid of squares and oriented wedges anchored at a `(0, 0)` faction `*:command` core, with instant `CoM`/inertia recomputation, anisotropic hydrodynamic keel drag, hydrofoil/trimaran drag modifiers, and ERA splash resistance.
+- **Fracture & Live Reconstruction:** Severed hull sections detach via single-root BFS into destructible, sub-fracturable `DebrisChunk` bodies while surviving hulls regrow missing blocks outward (deferring occupied cells and scaling with repair-bay bonuses).
+- **Three Asymmetric Factions & External Mod Pack Loader (`M4d` + `M4e`):**
+  - **TF-1 NATO — Atlantic Alliance** (`25` playable blocks + core, `9` blueprints): Precision 57/76mm bursts, 127/155mm artillery, piercing 32MJ railguns, Phalanx CIWS, SeaRAM SAMs, Mk 41 Harpoon/ESSM/Tomahawk VLS, Mk 32 torpedoes, and Aegis Repair Bays.
+  - **RF-2 NORTHERN — Northern Red Fleet** (`24` playable blocks + core, `7` blueprints): Heavy Kontakt-5 ERA armor belts, twin 130/180mm siege turrets, RBU-6000 ripple mortars, Kinzhal SAMs, 533mm torpedoes, and supersonic Granit/Oniks salvos.
+  - **PF-3 PACIFIC — Pacific Combine** (`24` playable blocks + core, `7` blueprints): Low-drag wave-piercer trimarans, 3-round burst stealth guns, layered Type 1130 + HQ-10 + LW-30 PD wall, YJ-83 racks, Yu-8 torpedoes, and YJ-18/YJ-21 hypersonic UVLS.
+  - **Drop-In JSON Mod Packs (`src/mods/`):** Zod-validated `ModPackSchema` (`manifestVersion: 1`) supporting default-free partial block overrides, custom blocks, blueprints, and drop-in playable factions via the in-game **Mod Manager** (ships with toggleable/exportable **`NL-4 NORDIC`** 14-block, 4-ship example 4th-faction mod pack).
+- **Interactive Naval Drydock (`B`):** *Reassembly*-inspired category-tabbed editor (`Tab` categories, `1–7` blocks, `Q/E` rotate, `K` weapon group binding) with live Port/Starboard symmetry (`M`), Smart Wedge Auto-Fairing (`F`), live Block Spec Inspector, `CoM`/`CoT`/top-speed/BFS diagnostics (`V`), atomic `Ctrl+Z/Y` undo/redo, `Shift+Drag` box fill/erase, `Ctrl+Drag` + `C/X/V` stamps, faction switching, `localStorage` Hangar, JSON import/export, and 1-click Arena hot-swap & self-duel spawning.
+- **Procedural Campaign, Living Ports, Save/Load & Grand Armada Finale (`M4b–M4e`):** Switch cleanly between **Campaign Mode** (`Casual` vs `Hardcore` Friendly Fire ON) and **Arena Mode**. Generate `3.0–24.0 km` sea theaters (`Regional 4 km` to `Massive 20 km`), harvest regenerating **Resource Shoals** alongside autonomous harvesters, capture & level specialized **Home, Defense, Trade, and Shipyard** ports (`Tier 1–3`, configurable `0–90%` tax split), reverse-engineer rival tech (`>= 25%` Combat Intel), upgrade Flagship `P`-Budget (`260 → 5,000 P`), commission Allied Escorts, persist full campaign runs via **Quick Autosave + 3 manual slots + JSON export/import** (with mod-dependency validation), and trigger the **Rival Grand Armada** endgame at `60%` Port Control.
+- **3-Layer Campaign AI & Ordnance Interception Matrix:** `360°` rotating turrets with per-weapon ballistic lead, Hardcore reaction-lagged friendly-fire gating (`0.34 s / 0.20 s`), island-overflying missiles, submerged terminal-homing torpedoes (`30 m` surfacing latch), universal gun/SAM point-defense, `brawler / skirmisher / sniper / escort` tactical doctrines, 3-ray archipelago steering, torpedo evasion, and flagship-led Counter-Attack Task Forces.
+- **Headless Determinism:** Zero DOM/Pixi/React imports across `src/sim/`, `src/schemas/`, `src/data/`, and `src/mods/`, using `SeededPrng` and verified in Node Vitest.
 
 ## Quickstart
 ```bash
@@ -20,21 +26,22 @@ npm run dev
 ## Controls
 | Input | Action |
 | :--- | :--- |
-| `W` / `S` or `↑` / `↓` | Throttle forward / reverse |
-| `A` / `D` or `←` / `→` | Steer Port / Starboard (zero-speed pivot supported) |
+| `W` / `S` or `↑` / `↓` | Throttle forward / reverse *(also pans camera in Drydock)* |
+| `A` / `D` or `←` / `→` | Steer Port / Starboard (zero-speed pivot supported) *(also pans camera in Drydock)* |
 | Mouse Move | Aim all turrets toward cursor (`Manual` pilot) |
 | Edge of Screen (or `MMB Drag`) | Pan camera (switches to `Free` mode; pauses on HUD) |
-| `LMB` / `1` | Fire Weapon Group `1` (Primary Batteries / Guns) |
-| `RMB` / `2` | Fire Weapon Group `2` (Secondary Ordnance / Missiles) |
+| `LMB` / `1` | Fire Weapon Group `1` (Primary Batteries / Guns — supports chorded `LMB + RMB`) |
+| `RMB` / `2` | Fire Weapon Group `2` (Secondary Ordnance / Missiles — supports chorded `LMB + RMB`) |
 | `Space` / `3` | Fire Weapon Group `3` (Tertiary Ordnance / Torpedoes) |
 | `R` | Fire All manual weapon groups (`1 + 2 + 3`) (`AUTO` fires PD & auto turrets automatically) |
 | `Scroll Wheel` | Zoom viewport (`px/m`) |
 | `C` | Toggle camera `Follow` / `Free` |
-| `M` | *(Campaign)* Toggle Zoomable Tactical World Chart + Fast-Transit |
+| `M` | *(Campaign)* Toggle Zoomable Tactical World Chart + Fast-Transit (locks combat hotkeys while open) |
+| `Escape` | Close open modal (`M` World Chart / Saves / Mod Manager), exit Drydock `Bind (K)` mode, or cancel Drydock |
 | `Tab` | *(Fleet)* Switch Flagship command to nearest surviving Ally |
 | `G` | Toggle flagship pilot (`Manual` / `AI`) |
 | `B` | Open Ship Drydock / Launch updated Flagship |
-| `K` | *(Drydock)* Toggle Weapon Group Binding Mode (click turret or press `1–4`) |
+| `K` | *(Drydock)* Toggle Weapon Group Binding Mode (click turret or press `1–4`; `Escape` exits) |
 | `Tab` / `1–7` / `Q, E` | *(Drydock)* Switch category / Select block / Rotate `90°` (`[`/`]` step) |
 | `M` / `F` / `V` | *(Drydock)* Toggle Mirror Symmetry / Auto-Fair Wedges / Vectors |
 | `Shift+Drag` / `Alt+Click` | *(Drydock)* Rectangle fill or erase / Eyedropper clone |
@@ -50,6 +57,6 @@ npm run build       # Production Vite bundle
 ```
 
 ## Documentation
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Coordinate frame (`+X` East, `+Y` South, CW `+θ`), SI-scaled units `(m, t, s, rad)`, subsystem contracts, and M4+ roadmap.
-- [STATUS.md](STATUS.md) — Active milestone progress and recent verification notes.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Coordinate frame (`+X` East, `+Y` South, CW `+θ`), SI-scaled units `(m, t, s, rad)`, subsystem contracts, and Post-MVP roadmap.
+- [STATUS.md](STATUS.md) — `v0.1.0` MVP declaration, verified test/build status, and next-thread priorities.
 - [AGENTS.md](AGENTS.md) — Coding invariants and workflow conventions.

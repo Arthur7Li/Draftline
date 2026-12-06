@@ -5,10 +5,10 @@ Tactile, responsive, addictive *Reassembly*-style gameplay on water takes priori
 
 1. **Compound Rigid-Body Ship Physics:** Losing or regrowing blocks immediately shifts ship mass, moment of inertia, and Center of Mass (`localCom`).
 2. **Block-by-Block Destruction, Fracture & Live Reconstruction:** Ships hold an immutable `Blueprint` alongside a mutable `LiveHull`; severed sections detached from the Command Core split into drifting/sinking `DebrisChunk` bodies while surviving hulls regrow missing blocks over time.
-3. **Procedural Vector Rendering:** Crisp PixiJS v8 vector geometry (squares, wedges, rotating deck turrets, damage cracks, tracer streaks, shockwaves) for zero sprite-art bottlenecks and high combat readability (custom GLSL shaders optional later).
-4. **Lightweight State-Based Fleet AI:** Zero-allocation state machines (`Approach`, `Orbit`, `Kite`, `Regroup`) scaling smoothly to dozens of ships (`~25–75` blocks per ship).
-5. **Declarative Procedural Regions (M4+):** Large open regions generated from biome/sector rules.
-6. **Schema-Validated Moddability:** Zod schemas + `"namespace:id"` string IDs, starting with typed static core configs (`src/data/`) and layering external mod packs later.
+3. **Procedural Vector Rendering (MVP):** Crisp PixiJS v8 vector geometry (squares, wedges, rotating deck turrets, damage cracks, tracer streaks, shockwaves) for zero sprite-art bottlenecks and high combat readability; full ship/hull art, custom GLSL water shaders, persistent wakes, and combat SFX are queued for the **Post-MVP Visual & Audio Overhaul**.
+4. **Lightweight State-Based Fleet AI:** Zero-allocation state machines (`Approach`, `Orbit`, `Kite`, `Regroup`) scaling smoothly across active simulation bubbles (`~25–150+` blocks per ship).
+5. **Declarative Procedural Regions (Implemented):** Open `3.0–24.0 km` Campaign sea theaters generated deterministically from radial tier rules and `SpatialCircleGrid` spatial indexing.
+6. **Schema-Validated Moddability:** Zod schemas + `"namespace:id"` string IDs with typed static core faction packs (`src/data/factions/`) layered with runtime JSON `ModPackSchema` v1 overlays (`src/mods/`).
 
 ---
 
@@ -17,7 +17,7 @@ Tactile, responsive, addictive *Reassembly*-style gameplay on water takes priori
 - **Build & Dev:** Vite 8 (fast HMR in browser, runs cleanly on macOS).
 - **Physics:** `@dimforge/rapier2d-compat` (`0.21.x`, Rust WASM compiled with bundled compat loader so `RAPIER.init()` works identically in Vite browser builds and headless Node/Vitest tests).
 - **Rendering:** PixiJS v8 (procedural vector rendering; custom GLSL shaders optional later polish).
-- **UI Overlays:** React 19 + Tailwind CSS v4 (minimal ~10 Hz HUD & telemetry controls first; Blueprint Editor, Port Trade UI, and CVar panels deferred).
+- **UI Overlays:** React 19 + Tailwind CSS v4 (`10 Hz` HUD & telemetry, Interactive Naval Drydock, Zoomable World Chart, Campaign Saves & Mod Manager overlays).
 - **Schemas & Validation:** Zod v4 (single source of truth for runtime validation and static TypeScript types).
 - **Testing:** Vitest (`environment: 'node'` to structurally enforce headless purity).
 
@@ -53,16 +53,16 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 
 ---
 
-## 4. Implemented Simulation & Combat Contracts (M1–M3)
+## 4. Implemented Simulation & Combat Contracts
 
 ### Orthogonal Block + Wedge Grid
 - **Cell Size:** `1 grid cell = 2.0 m × 2.0 m` (`CELL_SIZE_M = 2.0`).
-- **Implemented Block Shapes:** `1×1` `square` and `1×1` right-triangle `wedge` (`0..3` CW `90°` rotations with cardinal solid-face masks `[east, south, west, north]`; multi-cell blocks optional in M4+).
+- **Implemented Block Shapes:** `1×1` `square` and `1×1` right-triangle `wedge` (`0..3` CW `90°` rotations with cardinal solid-face masks `[east, south, west, north]`).
 - **Single Block Layer:** One block occupies a cell; `Turret` blocks are structural deck blocks whose `360°` rotating barrels ignore same-ship colliders.
-- **Current Fleet Block Counts:** Gunboat Striker `25` blocks; Corvette Mk I `61` blocks; Artillery Frigate `75` blocks (Capital Ships `150–450` blocks planned for M4+).
+- **MVP Fleet Scale:** `25–150+` block warships across patrol boats, autonomous harvesters, corvettes, frigates, destroyers, cruisers, and Grand Armada capital flagships governed by the `260 P → 5,000 P` Naval Rank budget.
 
 ### `1×1` Command Core at `(0, 0)` & Rapier Mass Invariant
-- Every blueprint anchors a single `"core:command"` block at `(gx: 0, gy: 0)`, guaranteeing a true centerline spine (`gy = 0`) for mirror symmetry (`(gx, +gy)` ↔ `(gx, -gy)`).
+- Every blueprint anchors a single faction `*:command` block (e.g., `"core:command"`, `"soviet:command"`, `"pacific:command"`, `"nordic:command"`) at `(gx: 0, gy: 0)`, guaranteeing a true centerline spine (`gy = 0`) for mirror symmetry (`(gx, +gy)` ↔ `(gx, -gy)`).
 - Rapier `RigidBody` local origin `(0, 0)` is permanently pinned to the Command Core (`body.translation()` = world position of `(0, 0)`), preventing visual jumps when blocks break off or regrow.
 - Live attached blocks mount one Rapier `cuboid` or `triangle` collider at `(gx * CELL_SIZE_M, gy * CELL_SIZE_M)` with `friction = 0` and explicit `setMass(massT)`.
 - `body.recomputeMassPropertiesFromColliders()` is called immediately whenever colliders are attached or detached so `mass`, `principalInertia`, and `localCom` update instantaneously (even while `PAUSED`).
@@ -75,7 +75,7 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 - **Physical Thrusters & Smart Helm (`applyShipHelm`):** Engine blocks apply force at their physical mount via `addForceAtPoint` with `±30°` nozzle gimbal vectoring, port/starboard differential thrust, zero-speed pivot boost, and a capped `35%` yaw-rate stabilizer.
 
 ### Weapons, Swept Projectiles & Ordnance Interception Contract (M2–M4a.7)
-- **Ship-Agnostic Aim & Multi-Group Fire State:** Every `Ship` exposes `(aimWorldX_M, aimWorldY_M, fireGroupsMask)` driven identically by player `InputController` (`1` = `LMB`, `2` = `RMB`, `3` = `Space`, `R` = Fire All) or fleet AI (`0b111`, or `overLandGroupsMask` when islands block direct line-of-sight). Each turret carries a customizable `WeaponGroup` (`1 | 2 | 3 | 'auto'`) configured in Drydock `Bind (K)` mode, with role defaults (`1` Guns/Railguns, `2` Missiles, `3` Torpedoes, `'auto'` Phalanx CIWS).
+- **Ship-Agnostic Aim & Multi-Group Fire State:** Every `Ship` exposes `(aimWorldX_M, aimWorldY_M, fireGroupsMask)` driven identically by player `InputController` (`1` = `LMB`, `2` = `RMB`, `3` = `Space`, `R` = Fire All, including chorded `LMB + RMB` firing; combat hotkeys lock when `M` World Chart is open and combat auto-pauses behind Saves/Victory/Mod modals) or fleet AI (`0b111`, or `overLandGroupsMask` when islands block direct line-of-sight). Each turret carries a customizable `WeaponGroup` (`1 | 2 | 3 | 'auto'`) configured in Drydock `Bind (K)` mode (`Escape` exits bind mode), with role defaults (`1` Guns/Railguns, `2` Missiles, `3` Torpedoes, `'auto'` CIWS/PD).
 - **Ordnance Overflight, Torpedo Surfacing & 3×3 Interception Matrix:**
   - **Flying Missiles (`fliesOverLand: true`):** Ignore rock island colliders (`ArenaTerrain.isObstacleCollider`) to fly over islands while still impacting ships, sinking debris, and Arena perimeter walls; missiles pass cleanly through other missiles and torpedoes (never intercepting ordnance even on `AUTO`).
   - **Submerged Terminal-Homing Torpedoes:** Launch `surfaced = false` (immune to all deck batteries & CIWS), home within their close forward acoustic cone (`homingRange_M = 48 m`, `homingFovRad = 0.72 rad`), **latch `surfaced = true` permanently** once within `30 m` of an opposing ship (remaining targetable afterward), and physically collide/detonate against opposing torpedoes whether submerged or surfaced.
@@ -83,7 +83,7 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 - **Turrets (`stepShipTurrets`):** Rotate via shortest signed angle (`turnRateRadS`), apply deterministic `SeededPrng` spread, inherit mount velocity (`velocityAtPoint`), and impart equal-and-opposite physical recoil (`applyImpulseAtPoint`).
 - **Swept Raycast Projectiles (`ProjectileManager`):** Step via pooled `rapierWorld.castRay`:
   - Always ignore `ownerShipId` colliders.
-  - Ignore same-faction colliders by default (`friendlyFire: false`), with `friendlyFire: true` wired in `WorldOptions` for **M4+ Hardcore / Realistic Mode**.
+  - Ignore same-faction colliders by default (`friendlyFire: false`), with `friendlyFire: true` wired in `WorldOptions` for **Hardcore / Realistic Mode**.
   - Collide with opposing hulls, floating debris, static rock islands, and bounded Arena perimeter walls.
   - Apply impact knockback (`applyImpulseAtPoint`), direct block HP damage, and linear-falloff HE splash damage feeding M1 BFS fracture.
 
@@ -93,7 +93,7 @@ Autonomous AI spans three pure headless layers (`src/sim/campaignStrategy.ts`, `
    - *Active Simulation Bubble:* Streams fleets into Rapier inside `420 m` of the flagship (capped at `18` active AI ships) and hibernates outside `620 m` (`760 m` if in combat); cleared fleets respawn after `120 s` out of bubble range.
    - *Theater Alert & Port Defense:* `CampaignStrategy` tracks dynamic `theaterAlert` (`0..3`: Calm / Elevated / High Alert / Mobilized) driven by player captures, kills, and enemy port pressure. Threatened Enemy Ports trigger a **Garrison Scramble** (`2.0 s` check) redirecting dormant nearby enemy patrols (`missionType: 'scramble'`).
    - *Flagship-Led Counter-Attack Task Forces & Sector Hunt:* Periodically (and on Allied Port captures), Command dispatches Counter-Attack Task Forces (`missionType: 'counter_attack'`) prioritizing Enemy Shipyards as origin, whose **strongest ship (`bIdx === 0`) is designated Command Flagship (`isTaskForceFlagship: true`)**. Non-Home Allied Outposts (`!port.isHome`) can only be reclaimed (`18 s` unopposed) while the task force's Command Flagship stays alive inside the basin; destroying the Command Flagship immediately lifts reclamation threat (`Alpha Home Harbor` is permanently safe). High alert also vector-directs dormant Elite Hunters toward the player's sector.
-   - *Living Port Logistics, Defenses & Off-Screen Skirmishes (`M4c Part 4`):* Ports differentiate into `'home'`, `'defense'`, `'trade'`, and `'shipyard'` roles governed by faction-extensible doctrines (`src/data/portSpecs.ts`). Trade Ports dispatch autonomous `nato:salvage_tender` Harvesters to real regenerating Shoals (`reserveR`), apply Supply Convoy tariff multiplier stacks (`+25%`, max `+75%`), and split `C` between player `bankedC` (`0–90%`, default `50%`) and Home Treasury (`>= 10%`) to level up Allied/Enemy ports (`Tier 1 → 2 → 3`) equally or by ranked type priority (`portLogistics.ts`, `portUpgrades.ts`). Defense/HQ ports mount bombardable rotating coastal guns & CIWS (`portDefenses.ts`), while Shipyards continuously construct and launch autonomous fleets with deterministic off-screen skirmish auto-resolution (`portEcosystem.ts`).
+   - *Living Port Logistics, Defenses & Off-Screen Skirmishes (`M4c Part 4`):* Ports differentiate into `'home'`, `'defense'`, `'trade'`, and `'shipyard'` roles governed by faction doctrines (`src/data/portSpecs.ts`, `pack.portDoctrine`). Trade Ports dispatch faction-specific Harvesters (`pack.harvesterBlueprintId`, e.g., `nato:salvage_tender`, `soviet:barge_tender`, `pacific:drone_tender`, `nordic:fjord_tender`) to real regenerating Shoals (`reserveR`), apply Supply Convoy tariff multiplier stacks (`+25%`, max `+75%`), and split `C` between player `bankedC` (`0–90%`, default `50%`) and Home Treasury (`>= 10%`) to level up Allied/Enemy ports (`Tier 1 → 2 → 3`) equally or by ranked type priority (`portLogistics.ts`, `portUpgrades.ts`). Defense/HQ ports mount bombardable rotating coastal guns & CIWS (`portDefenses.ts`) that slow capture speed (`0.35×`) while active coastal guns survive, while Shipyards continuously construct and launch autonomous fleets with deterministic off-screen skirmish auto-resolution (`portEcosystem.ts`).
 2. **Tactical Helm & Doctrines (`ai.ts` + `aiTactics.ts`):**
    - *Class Doctrines (`inferAiRole`):* Infers `'brawler'`, `'skirmisher'`, `'sniper'`, or `'escort'` from weapon DPS ranges and orders (`escort` holds a `220 m` protective leash around Allied flagships and prioritizes attackers).
    - *Tactical Focus-Fire & Target Hysteresis:* Scores targets using `0.85×` current-lock bias, `1.18×` switch hysteresis, squad focus-fire proximity bonuses, and damaged-target finishing priority.
@@ -130,7 +130,7 @@ src/render/ (PixiJS v8)    src/input/ (Keyboard & Mouse)
 
 ## 6. Three-Faction Naval Arsenal & Drop-In Expansion Workflow (Campaign Design)
 
-To mirror *Reassembly*'s replayability and distinct visual identities in a modern naval setting, Draftline separates **Campaign Arsenal Doctrine** (`ArsenalFactionId = 'nato' | 'soviet' | 'east_asia'` in [faction.ts](file:///Users/arthurli/Draftline/src/schemas/faction.ts)) from **Tactical Combat Team Allegiance** (`FactionId = 'player' | 'enemy'` in [shipTypes.ts](file:///Users/arthurli/Draftline/src/sim/shipTypes.ts)).
+To mirror *Reassembly*'s replayability and distinct visual identities in a modern naval setting, Draftline separates **Campaign Arsenal Doctrine** (open slug `ArsenalFactionId` via `ArsenalFactionIdSchema` in [faction.ts](file:///Users/arthurli/Draftline/src/schemas/faction.ts), defaulting to `CORE_FACTION_IDS = ['nato', 'soviet', 'east_asia']`) from **Tactical Combat Team Allegiance** (`FactionId = 'player' | 'enemy'` in [shipTypes.ts](file:///Users/arthurli/Draftline/src/sim/shipTypes.ts)). Beyond the three core factions below, **`NL-4 NORDIC`** (`mod:nordic_corsairs`, `13` playable blocks + core, `4` coastal warships) ships as the built-in toggleable/exportable `M4e` example 4th-faction mod pack.
 
 | # | Faction ID | Display Code & Name | Modern Naval Style & *Reassembly* Silhouette | Weapon & Hull Doctrine | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -146,17 +146,17 @@ Because schemas (`ArsenalFactionId` slug + `*:command` core convention), the sel
 
 ---
 
-## 7. Milestone Status & Modular M4+ Roadmap
+## 7. Milestone Status & Post-MVP Roadmap
 
-| Locked Foundations | Deferred / M4+ Systems |
+| Locked MVP Foundations (`v0.1.0`) | Post-MVP Roadmap |
 | :--- | :--- |
-| Headless `src/sim/`, `src/schemas/`, `src/data/` purity | Interactive Ship Blueprint Editor (M4a) |
-| `(m, t, s, rad -> kN, kJ)` unit system & Y-down CW frame | Hardcore Mode UI & Flagship Re-Possession (M4b) |
-| `2.0 m` grid + `1×1` Command Core pinned at `(0, 0)` | Declarative Procedural Regions & Biomes (M4c) |
-| Unidirectional `World.enqueueCommand(...)` + `Readonly` views | Persistent Vector Wakes & Custom GLSL Shaders (M4d) |
-| Deterministic `SeededPrng` + explicit Rapier body/collider cleanup | External `ModLoader` JSON pack/override pipeline (M4e) |
+| Headless `src/sim/`, `src/schemas/`, `src/data/`, `src/mods/` purity | **Visual & Audio Overhaul (Next Thread):** Ship/hull/turret art polish & HUD restyle |
+| `(m, t, s, rad -> kN, kJ)` unit system & Y-down CW frame | Persistent Vector Wakes & Custom GLSL Water Shaders |
+| `2.0 m` grid + `1×1` `*:command` core pinned at `(0, 0)` | Weapon Impact/Muzzle VFX & Procedural/Audio Engine SFX |
+| Unidirectional `World.enqueueCommand(...)` + `Readonly` views | Future Base Factions (`#4+`) & Mod Art/Audio Hooks |
+| Deterministic `SeededPrng`, Campaign Save/Load & `ModPackSchema` v1 | Ongoing Gameplay Balance & Drydock/Fleet QoL Refinements |
 
-### Completed Milestones
+### Completed Milestones (`M0–M4e` + MVP Hardening)
 - **M0 — Minimal Barebones Scaffold & Core Loop `[Complete]`:** Vite 8 + TypeScript + Tailwind CSS v4 + Vitest (Node), Zod identifier/grid schemas, `SeededPrng`, `World` fixed-step loop + command queue, PixiJS v8 meter grid & pan/zoom `Viewport`, and `10 Hz` React `Hud`.
 - **M1 — Compound Ship Physics, Water Keel Drag & Debug Break/Regrow Toy `[Complete]`:** Block/blueprint schemas (`square`, `wedge`), anisotropic water keel drag, physical `addForceAtPoint` gimbaled thrusters, live `recomputeMassPropertiesFromColliders()` `CoM`/inertia updates, single-root BFS fracture into `DebrisChunk`s, timed outward reconstruction, and `F1` physics debug vectors.
 - **M2 — Weapons & Combat Loop `[Complete]`:** `360°` rotating turret blocks (`core:turret_autocannon`, `core:turret_cannon`), swept `castRay` projectiles with owner-hull immunity & rock occlusion, recoil/knockback impulses, per-block HP & HE splash craters, tracer/shockwave rendering, and `Follow (C)` / `Free (C)` camera switching.
@@ -171,9 +171,13 @@ Because schemas (`ArsenalFactionId` slug + `*:command` core convention), the sel
 - **M4c (Part 3) — Campaign Tactical & Strategic AI Overhaul `[Complete]`:** Implemented per-weapon relative-velocity ballistic lead + range gating (`0.98×`) and Hardcore reaction-lagged friendly-fire gating (`0.34 s / 0.20 s` lag so accidental crossfire occurs only on sudden crossings); class doctrines (`brawler`, `skirmisher`, `sniper`, `escort` `220 m` leash), squad focus-fire, torpedo evasion combing (`aiEvading`), friendly-port `regroup` retreats, and `40 m` 3-ray archipelago lookahead steering; plus `CampaignStrategy` (`theaterAlert` `0..3`, `2.0 s` Garrison Scramble, Elite Sector Hunt, and **Command Flagship-led Counter-Attack Task Forces** where only a living Flagship (`isTaskForceFlagship: true`) can reclaim non-Home Allied Outposts, visualized via Command Flagship rings and `M` Chart chevrons/`ALERT` badge).
 - **M4c (Part 4) — Grounded Port Logistics Network, Port Leveling & Living Autonomous World `[Complete]`:** Added four faction-extensible Naval Port types (`home`, `defense`, `trade`, `shipyard` in `src/data/portSpecs.ts`); armed Home & Defense Ports with destructible rotating coastal artillery + CIWS (`portDefenses.ts`); replaced passive income with autonomous `nato:salvage_tender` Harvesters harvesting real `reserveR` shoals, Inter-Port Supply Convoys (`+25%` tariff stacks / build surges / turret repairs), configurable **`0–90%` Player vs `>= 10%` Home Treasury split**, and **`Equal All` / `Priority Rank` Port Leveling (`Tier 1 → 2 → 3`)**; plus autonomous Shipyard fleet production and off-screen skirmish auto-resolution with pulsing `skirmishBlips` and live `M` Chart **Port Logistics Bar** controls.
 
-### Planned / Completed M4+ Slices (Modular, Piece-by-Piece)
-- **M4d — Three-Faction Naval Arsenals, Asymmetric Combat Mechanics & Extensible `FactionPack` Pipeline `[Complete]`:** Replaced closed faction enums with open slug IDs, `*:command` cores, and self-contained `FactionPack` registration; added data-driven Burst Fire, Armor Piercing (`pierceCount`), 2-Stage Cruise-to-Sprint Missiles (`sprintRange_M` / `sprintSpeedMult`), Homing SAM Interception (`sam_interceptor` / `antiMissileOnly`), ERA Splash Resistance (`splashResist`), Hydrofoil/Trimaran Low-Drag (`dragMult`), and Repair-Bay Regrowth (`regrowBonus`); expanded **TF-1 NATO** (`25` playable blocks + `Ticonderoga` Cruiser) and launched **RF-2 Northern** (`24` playable blocks + `7` ships) & **PF-3 Pacific** (`24` playable blocks + `7` ships); added Campaign Faction Selection, angular Rival Faction Sectors, Rival Combat-Intel reverse-engineering gates (`>= 25%` Intel), distinct Home Citadel visuals, Drydock faction switching, and Arena Wave Opponent selector. (Visual GLSL/wake overhaul deferred to post-MVP visual pass.)
+- **M4d — Three-Faction Naval Arsenals, Asymmetric Combat Mechanics & Extensible `FactionPack` Pipeline `[Complete]`:** Replaced closed faction enums with open slug IDs, `*:command` cores, and self-contained `FactionPack` registration; added data-driven Burst Fire, Armor Piercing (`pierceCount`), 2-Stage Cruise-to-Sprint Missiles (`sprintRange_M` / `sprintSpeedMult`), Homing SAM Interception (`sam_interceptor` / `antiMissileOnly`), ERA Splash Resistance (`splashResist`), Hydrofoil/Trimaran Low-Drag (`dragMult`), and Repair-Bay Regrowth (`regrowBonus`); expanded **TF-1 NATO** (`25` playable blocks + core, `9` blueprints) and launched **RF-2 Northern** (`24` playable blocks + core, `7` ships) & **PF-3 Pacific** (`24` playable blocks + core, `7` ships); added Campaign Faction Selection, angular Rival Faction Sectors, Rival Combat-Intel reverse-engineering gates (`>= 25%` Intel), distinct Home Citadel visuals, Drydock faction switching, and Arena Wave Opponent selector.
 - **M4e + Systems MVP — External Mod Pack Loader, Campaign Save/Load & Rival Grand Armada Victory Loop `[Complete]`:**
-  - **Mod Pack Loader (`src/schemas/mod.ts`, `src/mods/modLoader.ts`, `src/mods/exampleModPack.ts`):** Added Zod `ModPackSchema` (`manifestVersion: 1`) supporting default-free partial `blockOverrides`, new blocks, blueprints, and drop-in playable factions (`applyRuntimeFactionOverlay` & `applyRuntimeBlueprints` with monotonic `registryRevision`, hijack/disconnect/duplicate guards, and per-mod atomic staged rollback on load errors), plus built-in toggleable/exportable `NL-4 NORDIC` (`mod:nordic_corsairs`, 14 blocks incl. T3 weapons, `fjord_tender`, 4 warships) and `ModManagerModal` JSON file/paste manager persisted in `localStorage`.
+  - **Mod Pack Loader (`src/schemas/mod.ts`, `src/mods/modLoader.ts`, `src/mods/exampleModPack.ts`):** Added Zod `ModPackSchema` (`manifestVersion: 1`) supporting default-free partial `blockOverrides`, new blocks, blueprints, and drop-in playable factions (`applyRuntimeFactionOverlay` & `applyRuntimeBlueprints` with monotonic `registryRevision`, hijack/disconnect/duplicate guards, and per-mod atomic staged rollback on load errors), plus built-in toggleable/exportable `NL-4 NORDIC` (`mod:nordic_corsairs`, `13` playable blocks + `nordic:command`, `fjord_tender`, `4` warships) and `ModManagerModal` JSON file/paste manager persisted in `localStorage`.
   - **Campaign Save/Load (`src/schemas/campaignSave.ts`, `src/sim/campaignSave.ts`, `src/ui/campaignSaveStorage.ts`, `src/ui/CampaignSavesModal.tsx`):** Backwards-compatible `CampaignSaveSchema` (`v1`) snapshotting PRNG state, config, flagship alive/pos/lastDeathPos/slotHp & escort slotHp, progression (`capturedOncePortIds`), logistics treasury/policy, strategy, victory state, port states/turret HP+regen/builds/convoys, surviving off-screen/active fleets, shoal reserves, and multi-buoy persistence; wired Quick Autosave + 3 manual slots + JSON export/import + strict mod-dependency checks.
   - **Rival Grand Armada Finale (`src/sim/campaignVictory.ts`, `src/ui/CampaignVictoryModal.tsx`):** Triggers at `60%` Port Control (`GRAND_ARMADA_PORT_THRESHOLD = 0.6`), spawning one offensive Grand Armada per rival faction marching on Allied ports with distinct pulsing world rings and `M` Chart diamonds; sinking all Grand Flagships (`+500 C` bounty each) unlocks the Victory Summary modal with *"Continue Sandbox"*.
+- **MVP Holistic Hardening & Polish Pass (`v0.1.0`) `[Complete]`:** Audited all 4 layers (Schemas/Mods, Combat/AI Physics, Strategic Campaign/Saves, PixiJS/Input/UI) and completed Phases 1–6: hardened `ModPackSchema` partial weapon patches & validation + expanded `NL-4 NORDIC`, balanced base-faction T1 autocannons/rosters & `turretHpByTier` + `visby_stealth` hydrofoil + `ciws_phalanx` T3 defense, upgraded `ProjectileManager` multi-phase interception + `sam_interceptor` lead & ship exclusion + island-LOS turret firing + AI `regroup` zero-speed oscillation + `boundingRadius_M` splash + atomic Drydock undo, added Grand Armada tiny-map floor (`>= 4`) + rolling non-Home targets + `0.35×` live-turret capture slowdown + complete combat/port save fidelity, and fixed PixiJS v8 `beginPath()` arcs, wedge damage overlays, always-visible crosshair & Elite rings, chorded `LMB+RMB` firing, modal hotkey/auto-pause locks, `Escape` closing, two-click `Confirm?`, and 720p overflow guards.
+
+### Post-MVP Roadmap
+1. **Post-MVP Visual & Audio Overhaul (Next Dedicated Thread):** Elevate visual & audio presentation atop the locked Systems MVP — detailed procedural/custom ship & turret art, GLSL water shaders, persistent wake/smoke trails, impact/muzzle VFX, combat & UI audio/SFX, and modernized HUD/Chart styling.
+2. **Future Content & Polish:** Additional built-in playable factions beyond the 3 core + `NL-4 NORDIC` example mod pack, custom mod visual/audio hooks, and post-MVP gameplay/balance refinements.

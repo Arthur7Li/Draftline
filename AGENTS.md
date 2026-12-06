@@ -6,14 +6,14 @@ You are working on a modular modern naval warfare game built with TypeScript, Ra
 Before editing code or proposing a plan at the start of a session:
 1. Read `ARCHITECTURE.md` to refresh coordinate conventions, module boundaries, and subsystem contracts.
 2. Read `STATUS.md` to see the active milestone, recently completed tasks, and known issues.
-3. Inspect the relevant Zod schemas in `src/schemas/` (once scaffolded) before changing shared data structures.
+3. Inspect the relevant Zod schemas in `src/schemas/` before changing shared data structures.
 
 ---
 
 ## 2. Hard Invariants (Never Violate)
 - **Headless Simulation Purity:** NEVER import `pixi.js`, `react`, `window`, `document`, or browser globals anywhere inside `src/sim/`, `src/schemas/`, `src/data/`, or `src/mods/`.
 - **Consistent Naval Units & Coordinate Frame:** `src/sim/` uses `(m, t, s, rad)` exclusively (`+X` East, `+Y` South, `0 rad` = East, `+θ` = Clockwise, ship bow = `+X`), with forces in `kN`, energy in `kJ`, and seawater density in `t/m³` (`~1.025 t/m³`). Never convert to pixels inside `src/sim/`. See `ARCHITECTURE.md` for the full derived unit table.
-- **Data-Driven Definitions (Pragmatic Early Stage):** Entity and equipment definitions use Zod schemas and `"namespace:id"` string identifiers (e.g., `"core:hull_basic"`). Never introduce numeric block/faction IDs. During early prototyping, typed TypeScript config/constants modules are allowed instead of forcing every tuning number into external JSON files or `cvars.json` upfront.
+- **Data-Driven Definitions:** Entity and equipment definitions use Zod schemas and `"namespace:id"` string identifiers (e.g., `"nato:hull_stealth"`, `"core:hull_basic"`) with runtime JSON `ModPackSchema` overlays in `src/mods/`. Never introduce numeric block/faction IDs. Typed TypeScript config/constants modules in `src/data/` remain allowed for base tuning constants rather than forcing every parameter into external JSON.
 - **Unidirectional State & Commands:** `src/render/` reads `Readonly` views of `World` state (no per-frame deep-clone snapshots), and `src/ui/` subscribes to coarse summaries/events. Both mutate simulation state solely via `World.enqueueCommand(...)`.
 - **Deterministic Simulation:** Never call `Math.random()` inside `src/sim/`. Always use a seeded PRNG module inside `src/sim/`.
 
@@ -40,7 +40,7 @@ For feature or bugfix tasks, follow this sequence as applicable to the task scop
 ---
 
 ## 5. Mandatory Verification Gates
-Once project tooling (`package.json`) is initialized in M0, a code task is NOT complete until all relevant commands succeed cleanly in the terminal:
+A code task is NOT complete until all relevant commands succeed cleanly in the terminal:
 ```bash
 npm run typecheck   # tsc --noEmit (must report 0 errors)
 npm test            # vitest run (all sim & schema tests must pass)
