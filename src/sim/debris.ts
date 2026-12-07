@@ -34,6 +34,9 @@ export interface ReadonlyDebrisView {
   readonly x_M: number;
   readonly y_M: number;
   readonly rotationRad: number;
+  readonly vx_MS: number;
+  readonly vy_MS: number;
+  readonly angvelRadS: number;
   readonly ageS: number;
   readonly fadeAlpha: number;
   readonly aliveCount: number;
@@ -74,17 +77,7 @@ export class DebrisChunk {
   private revision = 1;
   private disposed = false;
 
-  private readonly view: {
-    id: number;
-    x_M: number;
-    y_M: number;
-    rotationRad: number;
-    ageS: number;
-    fadeAlpha: number;
-    aliveCount: number;
-    revision: number;
-    blocks: readonly ReadonlyDebrisBlockView[];
-  };
+  private readonly view: { -readonly [K in keyof ReadonlyDebrisView]: ReadonlyDebrisView[K] };
 
   constructor(
     id: number,
@@ -184,6 +177,9 @@ export class DebrisChunk {
       x_M: parentPos.x,
       y_M: parentPos.y,
       rotationRad: parentRot,
+      vx_MS: inheritedVel.x + sepVx,
+      vy_MS: inheritedVel.y + sepVy,
+      angvelRadS: parentBody.angvel(),
       ageS: this.ageS,
       fadeAlpha: 1,
       aliveCount: this.aliveCount,
@@ -263,9 +259,13 @@ export class DebrisChunk {
 
   getView(): ReadonlyDebrisView {
     const pos = this.body.translation();
+    const vel = this.body.linvel();
     this.view.x_M = pos.x;
     this.view.y_M = pos.y;
     this.view.rotationRad = this.body.rotation();
+    this.view.vx_MS = vel.x;
+    this.view.vy_MS = vel.y;
+    this.view.angvelRadS = this.body.angvel();
     this.view.ageS = this.ageS;
     const remainingRatio = Math.max(0, 1 - this.ageS / DEBRIS_LIFETIME_S);
     this.view.fadeAlpha = Math.min(1, remainingRatio * 1.4);

@@ -110,7 +110,7 @@ const EDGE_STYLE_CONFIG = {
   rounded: { insetM: 0.12, bevelColor: 0xe2e8f0, bevelAlpha: 0.16, bevelWidth: 0.10, trimWidth: 0.14, trimCap: 'round', rimWidth: 0.10, rimCap: 'round', rimOffset: 0.12 },
 } as const;
 
-/** Builds a clean hull-only silhouette (no IFF chevron, team rim, or debug ghosts) for drop shadows. */
+/** Builds a white hull-only silhouette (tinted per consumer for shadows & hit flashes) with no chevrons/rims. */
 export function buildHullShadowContext(ctx: GraphicsContext, slots: readonly HullSlotInput[]): void {
   ctx.clear();
   const fillHalf = CELL_SIZE_M * 0.5 + 0.015;
@@ -118,7 +118,7 @@ export function buildHullShadowContext(ctx: GraphicsContext, slots: readonly Hul
     const slot = slots[i];
     if (slot === undefined || !slot.alive) continue;
     fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, fillHalf);
-    ctx.fill({ color: 0x000000, alpha: 1 });
+    ctx.fill({ color: 0xffffff, alpha: 1 });
   }
 }
 
@@ -246,6 +246,28 @@ export function buildHullContext(
       continue;
     }
     const hpRatio = slot.hp / slot.def.maxHp;
+    if (hpRatio > 0 && hpRatio < 0.75) {
+      const sev = Math.min(1, (0.75 - hpRatio) / 0.6);
+      const h = Math.imul(slot.gx * 73 + 17, slot.gy * 131 + 29) >>> 0;
+      const jx = (((h & 0xf) / 15) - 0.5) * 0.52;
+      const jy = ((((h >> 4) & 0xf) / 15) - 0.5) * 0.52;
+      let sx = slot.localX_M + jx;
+      let sy = slot.localY_M + jy;
+      if (slot.def.shape === 'wedge') {
+        const [v0, v1, v2] = getWedgeVertices(halfM - 0.06, slot.rotation);
+        sx = slot.localX_M + (v0.x + v1.x + v2.x) / 3;
+        sy = slot.localY_M + (v0.y + v1.y + v2.y) / 3;
+      }
+      const r1 = slot.def.shape === 'wedge' ? Math.min(0.24, 0.28 * sev) : 0.34 * sev;
+      const r2 = slot.def.shape === 'wedge' ? r1 * 0.65 : 0.22 * sev;
+      ctx.circle(sx, sy, r1);
+      ctx.circle(sx - jx * 0.45, sy - jy * 0.45, r2);
+      ctx.fill({ color: 0x090d16, alpha: 0.38 + 0.36 * sev });
+      if (hpRatio < 0.35) {
+        ctx.circle(sx, sy, r2 * 0.72);
+        ctx.fill({ color: 0x7c2d12, alpha: 0.35 });
+      }
+    }
     if (hpRatio > 0 && hpRatio < 0.999) {
       const dmgAlpha = (1 - hpRatio) * 0.5;
       const c = (halfM - 0.08) * 0.65;

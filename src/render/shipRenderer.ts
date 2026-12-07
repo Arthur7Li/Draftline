@@ -1,14 +1,14 @@
 import { Container, Graphics, GraphicsContext } from 'pixi.js';
 import { getRegistryRevision } from '../data/blocks';
 import { CELL_SIZE_M, FIXED_DT } from '../sim/constants';
-import type { ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { DebrisRenderer } from './debrisRenderer';
 import { getShipArsenalFaction, resolveFactionTheme } from './factionTheme';
 import { buildHullContext, buildHullShadowContext } from './hullArt';
 import { drawSalvageAndBeams } from './salvageRenderer';
 import { drawShipDebugOverlay } from './shipDebugOverlay';
-import { drawBlockGeometry, drawTurretBarrel } from './vectorShapes';
+import { drawTurretBarrel } from './vectorShapes';
 
 interface ShipVisualEntry {
   readonly container: Container;
@@ -16,6 +16,7 @@ interface ShipVisualEntry {
   readonly shadowCtx: GraphicsContext;
   readonly hull: Graphics;
   readonly hullCtx: GraphicsContext;
+  readonly hitFlash: Graphics;
   readonly turrets: Graphics;
   readonly plumes: Graphics;
   renderedRevision: number;
@@ -25,31 +26,27 @@ interface ShipVisualEntry {
   renderedRegistryRev: number;
 }
 
-interface DebrisVisualEntry {
-  readonly graphics: Graphics;
-  renderedRevision: number;
-}
-
 const SHADOW_OFFSET_X_M = 0.5;
 const SHADOW_OFFSET_Y_M = 0.8;
+const HIT_FLASH_DURATION_S = 0.11;
 
 /**
  * Procedural PixiJS v8 vector renderer for continuous merged-hull ships (cached hull &
- * silhouette shadow GraphicsContexts + rotating turrets with recoil), salvage, debris, and F1 debug vectors.
+ * silhouette shadow/flash GraphicsContexts + rotating turrets with burst recoil), salvage,
+ * interpolated sinking debris, and F1 debug vectors.
  */
 export class ShipRenderer {
   private readonly rootLayer: Container;
   private readonly salvageGraphics = new Graphics();
-  private readonly debrisLayer = new Container();
+  private readonly debrisRenderer = new DebrisRenderer();
   private readonly shadowLayer: Container;
   private readonly shipLayer = new Container();
   private readonly debugGraphics = new Graphics();
 
   private readonly shipVisuals = new Map<number, ShipVisualEntry>();
-  private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
-  private readonly activeDebrisIds = new Set<number>();
   private readonly activeShipIds = new Set<number>();
   private readonly recoilTimesByShip = new Map<number, Float64Array>();
+  private readonly hitFlashTimesByShip = new Map<number, number>();
   private debugEnabled = false;
   private colorblindTeams = false;
 
@@ -57,7 +54,7 @@ export class ShipRenderer {
     this.rootLayer = new Container();
     this.shadowLayer = shadowLayer ?? new Container();
     this.debugGraphics.visible = false;
-    this.rootLayer.addChild(this.salvageGraphics, this.debrisLayer, this.shadowLayer, this.shipLayer, this.debugGraphics);
+    this.rootLayer.addChild(this.salvageGraphics, this.debrisRenderer.layer, this.shadowLayer, this.shipLayer, this.debugGraphics);
     worldLayer.addChild(this.rootLayer);
   }
 
@@ -89,6 +86,7 @@ export class ShipRenderer {
     entry.shadowCtx.destroy();
     this.shipLayer.removeChild(entry.container);
     entry.hull.destroy({ context: false });
+    entry.hitFlash.destroy({ context: false });
     entry.turrets.destroy();
     entry.plumes.destroy();
     entry.container.destroy({ children: false });
@@ -99,13 +97,15 @@ export class ShipRenderer {
     this.salvageGraphics.clear();
     for (const entry of this.shipVisuals.values()) this.destroyShipEntry(entry);
     this.shipVisuals.clear();
-    for (const entry of this.debrisVisuals.values()) {
-      this.debrisLayer.removeChild(entry.graphics);
-      entry.graphics.destroy();
-    }
-    this.debrisVisuals.clear();
+    this.debrisRenderer.resetCaches();
     this.recoilTimesByShip.clear();
+    this.hitFlashTimesByShip.clear();
     this.debugGraphics.clear();
+  }
+
+  /** Records a brief silhouette hit-flash timestamp on `shipId` (zero hullCtx rebuilds). */
+  triggerHitFlash(shipId: number, simTimeS: number): void {
+    this.hitFlashTimesByShip.set(shipId, simTimeS);
   }
 
   /** Records muzzle fire timestamp on the closest turret barrel of `ship` for burst-accurate recoil. */
@@ -135,56 +135,10 @@ export class ShipRenderer {
 
   render(state: ReadonlyWorldState, alpha = 1): void {
     drawSalvageAndBeams(this.salvageGraphics, state);
-    this.syncDebris(state.debris);
+    this.debrisRenderer.render(state.debris, alpha);
     this.syncShips(state.ships, alpha, state.simTimeS);
     if (this.debugEnabled) drawShipDebugOverlay(this.debugGraphics, state.ships, alpha);
     else this.debugGraphics.clear();
-  }
-
-  private syncDebris(debris: readonly ReadonlyDebrisView[]): void {
-    const activeIds = this.activeDebrisIds;
-    activeIds.clear();
-    const halfM = CELL_SIZE_M * 0.5;
-
-    for (let i = 0; i < debris.length; i += 1) {
-      const chunk = debris[i];
-      if (chunk === undefined) continue;
-      activeIds.add(chunk.id);
-      let entry = this.debrisVisuals.get(chunk.id);
-      if (entry === undefined) {
-        const graphics = new Graphics();
-        entry = { graphics, renderedRevision: -1 };
-        this.debrisVisuals.set(chunk.id, entry);
-        this.debrisLayer.addChild(graphics);
-      }
-      if (entry.renderedRevision !== chunk.revision) {
-        const g = entry.graphics;
-        g.clear();
-        for (let b = 0; b < chunk.blocks.length; b += 1) {
-          const blk = chunk.blocks[b];
-          if (blk === undefined || !blk.alive) continue;
-          drawBlockGeometry(
-            g, blk.def, blk.rotation, blk.localX_M, blk.localY_M, halfM,
-            0.78, 0x94a3b8, 0.1, { hpRatio: blk.hp / blk.def.maxHp },
-          );
-          if (blk.def.category === 'turret') {
-            drawTurretBarrel(g, blk.def, blk.localX_M, blk.localY_M, blk.rotation * (Math.PI * 0.5), 0.78);
-          }
-        }
-        entry.renderedRevision = chunk.revision;
-      }
-      entry.graphics.position.set(chunk.x_M, chunk.y_M);
-      entry.graphics.rotation = chunk.rotationRad;
-      entry.graphics.alpha = chunk.fadeAlpha;
-    }
-
-    for (const [id, entry] of this.debrisVisuals.entries()) {
-      if (!activeIds.has(id)) {
-        this.debrisLayer.removeChild(entry.graphics);
-        entry.graphics.destroy();
-        this.debrisVisuals.delete(id);
-      }
-    }
   }
 
   private syncShips(ships: readonly ReadonlyShipView[], alpha: number, simTimeS: number): void {
@@ -206,10 +160,15 @@ export class ShipRenderer {
         const shadowCtx = new GraphicsContext();
         const hull = new Graphics(hullCtx);
         const shadow = new Graphics(shadowCtx);
+        shadow.tint = 0x000000;
         shadow.alpha = 0.34;
+        const hitFlash = new Graphics(shadowCtx);
+        hitFlash.tint = 0xfff7ed;
+        hitFlash.alpha = 0;
+        hitFlash.visible = false;
         const turrets = new Graphics();
-        container.addChild(plumes, hull, turrets);
-        entry = { container, shadow, shadowCtx, hull, hullCtx, turrets, plumes,
+        container.addChild(plumes, hull, hitFlash, turrets);
+        entry = { container, shadow, shadowCtx, hull, hullCtx, hitFlash, turrets, plumes,
           renderedRevision: -1, renderedShadowRevision: -1, renderedDebug: !this.debugEnabled,
           renderedColorblind: !this.colorblindTeams, renderedRegistryRev: -1 };
         this.shipVisuals.set(ship.id, entry);
@@ -239,6 +198,13 @@ export class ShipRenderer {
         entry.renderedColorblind = this.colorblindTeams;
         entry.renderedRegistryRev = registryRev;
       }
+      const flashTime = this.hitFlashTimesByShip.get(ship.id);
+      if (flashTime !== undefined && simTimeS >= flashTime && simTimeS - flashTime < HIT_FLASH_DURATION_S) {
+        entry.hitFlash.visible = true;
+        entry.hitFlash.alpha = 0.42 * (1 - (simTimeS - flashTime) / HIT_FLASH_DURATION_S);
+      } else {
+        entry.hitFlash.visible = false;
+      }
       this.drawShipTurrets(entry.turrets, ship, simTimeS);
       this.drawShipPlumes(entry.plumes, ship, halfM, theme.engineTint ?? 0x38bdf8);
     }
@@ -248,6 +214,7 @@ export class ShipRenderer {
         this.destroyShipEntry(entry);
         this.shipVisuals.delete(id);
         this.recoilTimesByShip.delete(id);
+        this.hitFlashTimesByShip.delete(id);
       }
     }
   }

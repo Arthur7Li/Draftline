@@ -1,8 +1,11 @@
 import { BlurFilter, Container, Text, TextStyle } from 'pixi.js';
 import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsSettings } from '../schemas/graphicsSettings';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { CameraTrauma } from './cameraTrauma';
 import { CombatRenderer } from './combatRenderer';
+import { DamageEmitter } from './fx/damageEmitter';
 import { FxSystem } from './fx/fxSystem';
+import { OilSlickRenderer } from './fx/oilSlickRenderer';
 import { TrailRenderer } from './fx/trailRenderer';
 import { QUALITY_PROFILES } from './qualityProfiles';
 import { ShipRenderer } from './shipRenderer';
@@ -13,8 +16,8 @@ import { WaterMesh } from './water/waterMesh';
 
 /**
  * Unified world & overlay scene coordinator. Owns WaterMesh, TerrainRenderer, WakeRenderer,
- * TrailRenderer (underwater/airband), ShipRenderer, FxSystem, CombatRenderer, split shadow layers,
- * interpolation clamping, and F1 FPS readout.
+ * OilSlickRenderer, TrailRenderer, ShipRenderer, DamageEmitter, FxSystem, CombatRenderer,
+ * CameraTrauma, split shadow layers, interpolation clamping, and F1 FPS readout.
  */
 export class SceneRenderer {
   private readonly viewport: Viewport;
@@ -25,10 +28,14 @@ export class SceneRenderer {
   readonly waterMesh: WaterMesh;
   readonly terrainRenderer: TerrainRenderer;
   readonly wakeRenderer: WakeRenderer;
+  readonly oilSlickRenderer: OilSlickRenderer;
   readonly trailRenderer: TrailRenderer;
   readonly shipRenderer: ShipRenderer;
+  private readonly damageEmitter: DamageEmitter;
   readonly fxSystem: FxSystem;
   readonly combatRenderer: CombatRenderer;
+  private readonly cameraTrauma = new CameraTrauma();
+  private readonly shakeOut = { dxM: 0, dyM: 0, zoomMult: 1 };
   private readonly fpsText: Text;
 
   private settings: GraphicsSettings;
@@ -38,6 +45,7 @@ export class SceneRenderer {
   private emaFrameMs = 16.67;
   private fpsUpdateCooldownS = 0;
   private lastVisualSeq = 0;
+  private lastSimTimeS = -1;
 
   constructor(viewport: Viewport, initialSettings: GraphicsSettings = DEFAULT_GRAPHICS_SETTINGS) {
     this.viewport = viewport;
@@ -46,9 +54,12 @@ export class SceneRenderer {
     viewport.worldLayer.addChild(this.terrainShadowLayer);
     this.terrainRenderer = new TerrainRenderer(viewport.worldLayer, this.terrainShadowLayer);
     this.wakeRenderer = new WakeRenderer(viewport.worldLayer);
+    this.oilSlickRenderer = new OilSlickRenderer();
+    viewport.worldLayer.addChild(this.oilSlickRenderer.layer);
     this.trailRenderer = new TrailRenderer();
     viewport.worldLayer.addChild(this.trailRenderer.waterLayer);
     this.shipRenderer = new ShipRenderer(viewport.worldLayer, this.shipShadowLayer);
+    this.damageEmitter = new DamageEmitter(initialSettings.quality);
     viewport.worldLayer.addChild(this.trailRenderer.airLayer);
     this.fxSystem = new FxSystem(viewport.worldLayer, initialSettings.quality);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
@@ -97,12 +108,17 @@ export class SceneRenderer {
     this.waterMesh.setVisible(visible);
     this.terrainRenderer.setVisible(visible);
     this.wakeRenderer.setVisible(visible);
+    this.oilSlickRenderer.setVisible(visible);
     this.trailRenderer.setVisible(visible);
     this.shipRenderer.setVisible(visible);
     this.fxSystem.setVisible(visible);
     this.combatRenderer.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
     this.viewport.setGridVisible(visible && this.debugEnabled);
+    if (!visible) {
+      this.cameraTrauma.reset();
+      this.viewport.setShakeOffset(0, 0, 1);
+    }
   }
 
   applySettings(settings: GraphicsSettings): void {
@@ -112,7 +128,9 @@ export class SceneRenderer {
     this.shipShadowLayer.filters = profile.shadowBlur ? [this.shipBlurFilter] : [];
     this.wakeRenderer.setQuality(settings.quality);
     this.trailRenderer.setQuality(settings.quality);
+    this.damageEmitter.setQuality(settings.quality);
     this.fxSystem.setQuality(settings.quality);
+    this.cameraTrauma.setEnabled(profile.shakeScale > 0 && !settings.reduceMotion);
     this.terrainRenderer.setColorblindTeams(settings.colorblindTeams);
     this.shipRenderer.setColorblindTeams(settings.colorblindTeams);
   }
@@ -123,22 +141,43 @@ export class SceneRenderer {
 
   resetCaches(): void {
     this.lastVisualSeq = 0;
+    this.lastSimTimeS = -1;
     this.waterMesh.resetCaches();
     this.terrainRenderer.resetCaches();
     this.wakeRenderer.resetCaches();
+    this.oilSlickRenderer.resetCaches();
     this.trailRenderer.resetCaches();
     this.shipRenderer.resetCaches();
+    this.damageEmitter.resetCaches();
     this.fxSystem.resetCaches();
+    this.cameraTrauma.reset();
+    this.viewport.setShakeOffset(0, 0, 1);
   }
 
   render(state: ReadonlyWorldState, alpha: number): void {
     const effectiveAlpha = state.paused ? 1 : Math.max(0, Math.min(1, alpha));
+    const dtSim = this.lastSimTimeS >= 0 && state.simTimeS >= this.lastSimTimeS
+      ? Math.min(0.1, state.simTimeS - this.lastSimTimeS)
+      : 0;
+    if (state.simTimeS < this.lastSimTimeS) {
+      this.cameraTrauma.reset();
+      this.damageEmitter.resetCaches();
+      this.oilSlickRenderer.resetCaches();
+    }
+    this.lastSimTimeS = state.simTimeS;
+
     this.drainVisualEvents(state);
-    this.waterMesh.update(state, this.viewport.getCameraView(), this.settings.quality);
+    const cam = this.viewport.getCameraView();
+    this.cameraTrauma.step(dtSim, cam.pixelsPerMeter, state.paused, this.shakeOut);
+    this.viewport.setShakeOffset(this.shakeOut.dxM, this.shakeOut.dyM, this.shakeOut.zoomMult);
+
+    this.waterMesh.update(state, this.viewport.getRenderCameraView(), this.settings.quality);
     this.terrainRenderer.render(state);
     this.wakeRenderer.render(state, effectiveAlpha);
+    this.oilSlickRenderer.render(state.simTimeS);
     this.trailRenderer.render(state);
     this.shipRenderer.render(state, effectiveAlpha);
+    this.damageEmitter.step(state, effectiveAlpha, this.fxSystem);
     this.fxSystem.step(state.simTimeS);
     this.combatRenderer.render(state, effectiveAlpha);
     if (this.debugEnabled && this.visible) {
@@ -152,21 +191,55 @@ export class SceneRenderer {
       this.lastVisualSeq = 0;
       this.fxSystem.resetCaches();
       this.trailRenderer.resetCaches();
+      this.oilSlickRenderer.resetCaches();
+      this.damageEmitter.resetCaches();
+      this.cameraTrauma.reset();
     }
     if (ring.latestSeq === this.lastVisualSeq) return;
+    const ownShipId = state.flagship?.id ?? -1;
+    const cam = this.viewport.getCameraView();
     const startSeq = Math.max(this.lastVisualSeq + 1, ring.latestSeq - ring.capacity + 1);
+
     for (let seq = startSeq; seq <= ring.latestSeq; seq += 1) {
       const ev = ring.entries[seq % ring.capacity];
       if (ev === undefined || ev.seq !== seq) continue;
       this.fxSystem.emitEvent(ev);
-      if (ev.kind === 'muzzle' && ev.shipId >= 0) {
-        for (let s = 0; s < state.ships.length; s += 1) {
-          const ship = state.ships[s];
-          if (ship !== undefined && ship.id === ev.shipId) {
-            this.shipRenderer.triggerMuzzleRecoil(ship, ev.x_M, ev.y_M, state.simTimeS);
-            break;
+      if (ev.kind === 'muzzle') {
+        if (ev.shipId >= 0) {
+          for (let s = 0; s < state.ships.length; s += 1) {
+            const ship = state.ships[s];
+            if (ship !== undefined && ship.id === ev.shipId) {
+              this.shipRenderer.triggerMuzzleRecoil(ship, ev.x_M, ev.y_M, state.simTimeS);
+              break;
+            }
           }
         }
+        if (ev.shipId === ownShipId && ev.scale >= 1.35) {
+          this.cameraTrauma.addTrauma(Math.min(0.18, ev.scale * 0.07));
+          this.cameraTrauma.addZoomPunch(0.012);
+        }
+      } else if (ev.kind === 'launch') {
+        if (ev.shipId === ownShipId && ev.scale >= 1.35) {
+          this.cameraTrauma.addTrauma(0.08);
+          this.cameraTrauma.addZoomPunch(0.008);
+        }
+      } else if (ev.kind === 'hull_hit') {
+        if (ev.shipId >= 0) this.shipRenderer.triggerHitFlash(ev.shipId, state.simTimeS);
+        if (ev.shipId === ownShipId) this.cameraTrauma.addTrauma(Math.min(0.32, 0.12 + ev.scale * 0.08));
+      } else if (ev.kind === 'explosion') {
+        const dist = Math.hypot(ev.x_M - cam.centerX_M, ev.y_M - cam.centerY_M);
+        if (dist < 140) {
+          const att = 1 - dist / 140;
+          this.cameraTrauma.addTrauma(Math.min(0.38, (0.1 + ev.scale * 0.04) * att * att));
+        }
+      } else if (ev.kind === 'ship_sunk') {
+        this.oilSlickRenderer.spawnSlick(ev.x_M, ev.y_M, Math.max(4.5, Math.min(18, ev.scale * 3.4)), ev.angleRad, state.simTimeS);
+        const dist = Math.hypot(ev.x_M - cam.centerX_M, ev.y_M - cam.centerY_M);
+        if (dist < 200) {
+          const att = 1 - dist / 200;
+          this.cameraTrauma.addTrauma(Math.min(0.65, (0.28 + ev.scale * 0.05) * att));
+        }
+        if (ev.shipId === ownShipId) this.cameraTrauma.addZoomPunch(0.02);
       }
     }
     this.lastVisualSeq = ring.latestSeq;
@@ -198,6 +271,7 @@ export class SceneRenderer {
     this.fxSystem.destroy();
     this.shipRenderer.destroy();
     this.trailRenderer.destroy();
+    this.oilSlickRenderer.destroy();
     this.wakeRenderer.destroy();
     this.terrainRenderer.destroy();
     this.waterMesh.destroy();

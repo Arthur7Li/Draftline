@@ -52,10 +52,11 @@ export class Viewport {
   private onPrimaryFireChange: ((firing: boolean) => void) | null = null;
   private onSecondaryFireChange: ((firing: boolean) => void) | null = null;
   private onDebugBreakClick: ((worldX_M: number, worldY_M: number) => void) | null = null;
-  private readonly cameraView = {
-    centerX_M: 0, centerY_M: 0, pixelsPerMeter: DEFAULT_PPM,
-    viewportWidthPx: 0, viewportHeightPx: 0, followEnabled: true,
-  };
+  private readonly cameraView = { centerX_M: 0, centerY_M: 0, pixelsPerMeter: DEFAULT_PPM, viewportWidthPx: 0, viewportHeightPx: 0, followEnabled: true };
+  private readonly renderCameraView = { centerX_M: 0, centerY_M: 0, pixelsPerMeter: DEFAULT_PPM, viewportWidthPx: 0, viewportHeightPx: 0, followEnabled: true };
+  private shakeX_M = 0;
+  private shakeY_M = 0;
+  private shakeZoomMult = 1;
 
   private constructor(app: Application, container: HTMLElement) {
     this.app = app;
@@ -113,7 +114,12 @@ export class Viewport {
   }
   setMode(mode: 'skirmish' | 'drydock'): void {
     this.mode = mode; this.edgeDwellS = 0;
-    if (mode === 'drydock') this.resetInteraction();
+    if (mode === 'drydock') { this.resetInteraction(); this.setShakeOffset(0, 0, 1); }
+  }
+  setShakeOffset(dxM: number, dyM: number, zoomMult: number): void {
+    if (Math.abs(this.shakeX_M - dxM) > 1e-6 || Math.abs(this.shakeY_M - dyM) > 1e-6 || Math.abs(this.shakeZoomMult - zoomMult) > 1e-6) {
+      this.shakeX_M = dxM; this.shakeY_M = dyM; this.shakeZoomMult = zoomMult; this.dirty = true;
+    }
   }
   setCamera(x_M: number, y_M: number, ppm: number, followEnabled: boolean): void {
     this.centerX_M = x_M;
@@ -129,19 +135,9 @@ export class Viewport {
     this.clampCenter(); this.dirty = true;
   }
 
-  isFollowEnabled(): boolean {
-    return this.followEnabled;
-  }
-
-  setFollowEnabled(enabled: boolean): void {
-    this.followEnabled = enabled;
-    this.syncCameraView();
-  }
-
-  toggleFollow(): boolean {
-    this.setFollowEnabled(!this.followEnabled);
-    return this.followEnabled;
-  }
+  isFollowEnabled(): boolean { return this.followEnabled; }
+  setFollowEnabled(enabled: boolean): void { this.followEnabled = enabled; this.syncCameraView(); }
+  toggleFollow(): boolean { this.setFollowEnabled(!this.followEnabled); return this.followEnabled; }
 
   updateFollowTarget(worldX_M: number, worldY_M: number): void {
     if (!this.followEnabled || this.panning) return;
@@ -151,15 +147,10 @@ export class Viewport {
   }
 
   getCursorWorldPosition(): { readonly worldX_M: number; readonly worldY_M: number } | null {
-    return this.hasCursor
-      ? {
-          worldX_M: this.screenToWorldX(this.cursorScreenX),
-          worldY_M: this.screenToWorldY(this.cursorScreenY),
-        }
-      : null;
+    return this.hasCursor ? { worldX_M: this.screenToWorldX(this.cursorScreenX), worldY_M: this.screenToWorldY(this.cursorScreenY) } : null;
   }
-
   private readonly onContextMenu = (event: MouseEvent): void => { event.preventDefault(); };
+  private syncCameraView(): void { this.writeCameraView(this.cameraView, this.centerX_M, this.centerY_M, this.pixelsPerMeter); }
 
   private updateCursorFromEvent(event: PointerEvent): void {
     const rect = this.app.canvas.getBoundingClientRect();
@@ -253,16 +244,18 @@ export class Viewport {
   readonly worldToScreenY = (worldY_M: number): number => this.app.screen.height * 0.5 + (worldY_M - this.centerY_M) * this.pixelsPerMeter;
   readonly screenToWorldX = (screenX_Px: number): number => this.centerX_M + (screenX_Px - this.app.screen.width * 0.5) / this.pixelsPerMeter;
   readonly screenToWorldY = (screenY_Px: number): number => this.centerY_M + (screenY_Px - this.app.screen.height * 0.5) / this.pixelsPerMeter;
-  private syncCameraView(): void {
-    this.cameraView.centerX_M = this.centerX_M; this.cameraView.centerY_M = this.centerY_M;
-    this.cameraView.pixelsPerMeter = this.pixelsPerMeter;
-    this.cameraView.viewportWidthPx = this.app.screen.width;
-    this.cameraView.viewportHeightPx = this.app.screen.height;
-    this.cameraView.followEnabled = this.followEnabled;
-  }
+  private writeCameraView(
+    t: { centerX_M: number; centerY_M: number; pixelsPerMeter: number; viewportWidthPx: number; viewportHeightPx: number; followEnabled: boolean },
+    cx: number, cy: number, ppm: number,
+  ): void { t.centerX_M = cx; t.centerY_M = cy; t.pixelsPerMeter = ppm; t.viewportWidthPx = this.app.screen.width; t.viewportHeightPx = this.app.screen.height; t.followEnabled = this.followEnabled; }
   private syncWorldLayerTransform(): void {
-    this.worldLayer.scale.set(this.pixelsPerMeter, this.pixelsPerMeter);
-    this.worldLayer.position.set(this.app.screen.width * 0.5 - this.centerX_M * this.pixelsPerMeter, this.app.screen.height * 0.5 - this.centerY_M * this.pixelsPerMeter);
+    const ppm = this.pixelsPerMeter * this.shakeZoomMult;
+    this.worldLayer.scale.set(ppm, ppm);
+    this.worldLayer.position.set(this.app.screen.width * 0.5 - (this.centerX_M + this.shakeX_M) * ppm, this.app.screen.height * 0.5 - (this.centerY_M + this.shakeY_M) * ppm);
+  }
+  getRenderCameraView(): ReadonlyCameraView {
+    this.writeCameraView(this.renderCameraView, this.centerX_M + this.shakeX_M, this.centerY_M + this.shakeY_M, this.pixelsPerMeter * this.shakeZoomMult);
+    return this.renderCameraView;
   }
   render(worldState: ReadonlyWorldState): void {
     if (this.destroyed) return;
@@ -279,9 +272,9 @@ export class Viewport {
       }
       this.syncWorldLayerTransform(); this.dirty = false;
     }
-    this.syncCameraView(); this.app.render();
+    this.writeCameraView(this.cameraView, this.centerX_M, this.centerY_M, this.pixelsPerMeter); this.app.render();
   }
-  resetCamera(): void { this.centerX_M = 0; this.centerY_M = 0; this.pixelsPerMeter = DEFAULT_PPM; this.followEnabled = true; this.dirty = true; }
+  resetCamera(): void { this.centerX_M = 0; this.centerY_M = 0; this.pixelsPerMeter = DEFAULT_PPM; this.followEnabled = true; this.shakeX_M = 0; this.shakeY_M = 0; this.shakeZoomMult = 1; this.dirty = true; }
   getCameraView(): ReadonlyCameraView { this.syncCameraView(); return this.cameraView; }
   destroy(): void {
     if (this.destroyed) return;
