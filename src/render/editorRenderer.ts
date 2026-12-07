@@ -1,9 +1,12 @@
-import { Container, Graphics } from 'pixi.js';
-import { getBlockDef } from '../data/blocks';
+import { Container, Graphics, GraphicsContext } from 'pixi.js';
+import { getBlockDef, getRegistryRevision } from '../data/blocks';
 import { getWeaponGroupMeta, resolveBlockWeaponGroup } from '../data/weaponGroups';
 import { isCoreBlockId, type WeaponGroup } from '../schemas/blueprint';
 import { BlueprintEditor, DRY_MAX_GX, DRY_MAX_GY } from '../sim/blueprintEditor';
 import { CELL_SIZE_M } from '../sim/constants';
+import { buildBlueprintHullSlots, drawDrydockBackdrop } from './drydockBackdrop';
+import { resolveFactionTheme } from './factionTheme';
+import { buildHullContext, buildHullShadowContext, type HullSlotInput } from './hullArt';
 import { drawArrow, drawBlockGeometry, drawTurretBarrel } from './vectorShapes';
 
 export interface DrydockOverlayState {
@@ -15,21 +18,34 @@ export interface DrydockOverlayState {
 }
 
 /**
- * PixiJS v8 Drydock renderer: cell-aligned grid, gy=0 symmetry spine, cached ship hull,
+ * PixiJS v8 Drydock renderer: blueprint drafting sheet backdrop, WYSIWYG merged-hull
+ * warship art + silhouette shadow, optional per-block grid overlay (`G`), weapon badges,
  * live BFS structural warnings, CoM/CoT naval diagnostics, range rings, and dual ghost previews.
  */
 export class EditorRenderer {
   private readonly rootLayer = new Container();
-  private readonly gridGraphics = new Graphics();
-  private readonly hullGraphics = new Graphics();
+  private readonly backdropGraphics = new Graphics();
+  private readonly shadowCtx = new GraphicsContext();
+  private readonly hullCtx = new GraphicsContext();
+  private readonly shadowGraphics = new Graphics(this.shadowCtx);
+  private readonly hullGraphics = new Graphics(this.hullCtx);
+  private readonly detailsGraphics = new Graphics();
   private readonly overlayGraphics = new Graphics();
+  private readonly slotsScratch: HullSlotInput[] = [];
   private drawnRevision = -1;
+  private renderedRegistryRev = -1;
+  private colorblindTeams = false;
 
   constructor(worldLayer: Container) {
     this.rootLayer.visible = false;
-    this.rootLayer.addChild(this.gridGraphics, this.hullGraphics, this.overlayGraphics);
+    this.shadowGraphics.tint = 0x000000;
+    this.shadowGraphics.alpha = 0.32;
+    this.shadowGraphics.position.set(0.5, 0.8);
+    this.rootLayer.addChild(
+      this.backdropGraphics, this.shadowGraphics, this.hullGraphics, this.detailsGraphics, this.overlayGraphics,
+    );
     worldLayer.addChild(this.rootLayer);
-    this.drawDrydockGrid();
+    drawDrydockBackdrop(this.backdropGraphics);
   }
 
   setVisible(visible: boolean): void {
@@ -37,65 +53,34 @@ export class EditorRenderer {
     if (visible) this.drawnRevision = -1;
   }
 
-  private drawDrydockGrid(): void {
-    const g = this.gridGraphics;
-    g.clear();
-    const minX = (-DRY_MAX_GX - 0.5) * CELL_SIZE_M;
-    const maxX = (DRY_MAX_GX + 0.5) * CELL_SIZE_M;
-    const minY = (-DRY_MAX_GY - 0.5) * CELL_SIZE_M;
-    const maxY = (DRY_MAX_GY + 0.5) * CELL_SIZE_M;
-
-    // Highlight centerline spine row (gy = 0) and Bow (+X) heading band
-    g.rect(minX, -CELL_SIZE_M * 0.5, maxX - minX, CELL_SIZE_M);
-    g.fill({ color: 0x0c243b, alpha: 0.45 });
-
-    // Cell grid at half-cell boundaries so each 2.0 m block sits cleanly inside a square
-    g.beginPath();
-    for (let gx = -DRY_MAX_GX; gx <= DRY_MAX_GX + 1; gx += 1) {
-      const wx = (gx - 0.5) * CELL_SIZE_M;
-      g.moveTo(wx, minY);
-      g.lineTo(wx, maxY);
+  setColorblindTeams(enabled: boolean): void {
+    if (this.colorblindTeams !== enabled) {
+      this.colorblindTeams = enabled;
+      this.drawnRevision = -1;
     }
-    for (let gy = -DRY_MAX_GY; gy <= DRY_MAX_GY + 1; gy += 1) {
-      const wy = (gy - 0.5) * CELL_SIZE_M;
-      g.moveTo(minX, wy);
-      g.lineTo(maxX, wy);
-    }
-    g.stroke({ width: 0.05, color: 0x1e3a5f, alpha: 0.72 });
-
-    // Major 5-cell guide lines centered around gx=0 / gy=0
-    g.beginPath();
-    for (let gx = -30; gx <= 30; gx += 5) {
-      const wx = (gx - 0.5) * CELL_SIZE_M;
-      g.moveTo(wx, minY);
-      g.lineTo(wx, maxY);
-    }
-    for (let gy = -20; gy <= 20; gy += 5) {
-      const wy = (gy - 0.5) * CELL_SIZE_M;
-      g.moveTo(minX, wy);
-      g.lineTo(maxX, wy);
-    }
-    g.stroke({ width: 0.08, color: 0x2a527a, alpha: 0.65 });
-
-    g.rect(minX, minY, maxX - minX, maxY - minY);
-    g.stroke({ width: 0.25, color: 0x38bdf8, alpha: 0.55 });
-
-    const bowX = maxX + 3.0;
-    g.poly([bowX + 3.2, 0, bowX - 1.0, -2.4, bowX - 1.0, 2.4]);
-    g.fill({ color: 0x38bdf8, alpha: 0.5 });
   }
 
   render(editor: BlueprintEditor, uiState: DrydockOverlayState, timeS: number): void {
     if (!this.rootLayer.visible) return;
-    if (this.drawnRevision !== editor.revision) {
+    const registryRev = getRegistryRevision();
+    if (this.drawnRevision !== editor.revision || this.renderedRegistryRev !== registryRev) {
       this.drawHull(editor);
       this.drawnRevision = editor.revision;
+      this.renderedRegistryRev = registryRev;
     }
     this.drawOverlay(editor, uiState, timeS);
   }
 
   private drawHull(editor: BlueprintEditor): void {
-    const g = this.hullGraphics;
+    const arsenalFaction = buildBlueprintHullSlots(editor.getCells(), this.slotsScratch);
+    const theme = resolveFactionTheme(arsenalFaction);
+    buildHullShadowContext(this.shadowCtx, this.slotsScratch);
+    buildHullContext(this.hullCtx, this.slotsScratch, theme, 'player', {
+      colorblind: this.colorblindTeams,
+      debug: false,
+    });
+
+    const g = this.detailsGraphics;
     g.clear();
     const halfM = CELL_SIZE_M * 0.5;
     const analysis = editor.getAnalysis();
@@ -105,10 +90,12 @@ export class EditorRenderer {
       const cx = b.gx * CELL_SIZE_M;
       const cy = b.gy * CELL_SIZE_M;
       const disconnected = analysis.disconnectedCoords.has(key);
-      const stroke = disconnected ? 0xf59e0b : isCoreBlockId(b.blockId) ? 0x67e8f9 : def.strokeColor;
-      drawBlockGeometry(g, def, b.rotation, cx, cy, halfM, 0.96, stroke, disconnected ? 0.18 : 0.1, { faction: 'player' });
+      if (editor.showBlocksGrid) {
+        const stroke = disconnected ? 0xf59e0b : isCoreBlockId(b.blockId) ? 0x67e8f9 : def.strokeColor;
+        drawBlockGeometry(g, def, b.rotation, cx, cy, halfM, 0.24, stroke, disconnected ? 0.16 : 0.1, { faction: 'player' });
+      }
       if (def.category === 'turret') {
-        drawTurretBarrel(g, def, cx, cy, b.rotation * (Math.PI * 0.5), 0.96);
+        drawTurretBarrel(g, def, cx, cy, b.rotation * (Math.PI * 0.5), 0.98);
       }
       if (def.weapon !== undefined) {
         this.drawWeaponGroupBadge(g, cx, cy, resolveBlockWeaponGroup(def, b.fireGroup), editor.bindingMode);
@@ -267,6 +254,14 @@ export class EditorRenderer {
   }
 
   destroy(): void {
+    this.rootLayer.removeChildren();
+    this.backdropGraphics.destroy();
+    this.shadowGraphics.destroy({ context: false });
+    this.hullGraphics.destroy({ context: false });
+    this.detailsGraphics.destroy();
+    this.overlayGraphics.destroy();
+    this.shadowCtx.destroy();
+    this.hullCtx.destroy();
     this.rootLayer.destroy({ children: true });
   }
 }

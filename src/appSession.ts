@@ -62,6 +62,7 @@ export class AppSession {
     this.viewport = viewport;
     this.sceneRenderer = new SceneRenderer(viewport, this.graphicsSettings);
     this.editorRenderer = new EditorRenderer(viewport.worldLayer);
+    this.editorRenderer.setColorblindTeams(this.graphicsSettings.colorblindTeams);
     this.editor = new BlueprintEditor(loadWorkingDraft() ?? STARTER_KEEL_BLUEPRINT);
 
     this.inputController = new InputController(null, viewport, this.sceneRenderer, this.enterDrydock, this.toggleChart, this.takeCommandAllied);
@@ -85,7 +86,8 @@ export class AppSession {
   }
 
   updateGraphicsSettings = (next: GraphicsSettings): void => {
-    this.graphicsSettings = next; saveGraphicsSettings(next); this.sceneRenderer.applySettings(next); this.emit();
+    this.graphicsSettings = next; saveGraphicsSettings(next); this.sceneRenderer.applySettings(next);
+    this.editorRenderer.setColorblindTeams(next.colorblindTeams); this.emit();
   };
 
   private hideAllWorldLayers(): void { this.sceneRenderer.setVisible(false); this.editorRenderer.setVisible(false); }

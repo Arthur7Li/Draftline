@@ -233,6 +233,7 @@ export class EditorController {
     }
     if (e.code === 'KeyF' && !e.repeat) { this.editor.toggleAutoFair(); return; }
     if (e.code === 'KeyV' && !e.repeat) { this.editor.toggleVectors(); return; }
+    if (e.code === 'KeyG' && !e.repeat) { this.editor.toggleBlocksGrid(); return; }
     if (e.code === 'KeyX' || e.code === 'Delete' || e.code === 'Backspace') {
       e.preventDefault();
       if (this.editor.selection.size > 0) this.editor.deleteSelection();

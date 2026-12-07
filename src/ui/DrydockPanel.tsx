@@ -217,6 +217,7 @@ export function DrydockPanel({
             <button type="button" onClick={() => editor.toggleMirrorSymmetry()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.mirrorSymmetry ? 'border-sky-500/70 bg-sky-950/70 text-sky-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Sym (M): {editor.mirrorSymmetry ? 'ON' : 'OFF'}</button>
             <button type="button" onClick={() => editor.toggleAutoFair()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.autoFair ? 'border-emerald-500/70 bg-emerald-950/70 text-emerald-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Auto-Fair (F): {editor.autoFair ? 'ON' : 'OFF'}</button>
             <button type="button" onClick={() => editor.toggleVectors()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.showVectors ? 'border-amber-500/70 bg-amber-950/70 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Vectors (V): {editor.showVectors ? 'ON' : 'OFF'}</button>
+            <button type="button" onClick={() => editor.toggleBlocksGrid()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.showBlocksGrid ? 'border-cyan-400/80 bg-cyan-950/70 text-cyan-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Blocks (G): {editor.showBlocksGrid ? 'ON' : 'OFF'}</button>
             <button type="button" onClick={() => editor.toggleBindingMode()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.bindingMode ? 'border-yellow-400/80 bg-yellow-950/70 text-yellow-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Bind (K): {editor.bindingMode ? 'ON' : 'OFF'}</button>
           </div>
         </div>
@@ -263,7 +264,7 @@ export function DrydockPanel({
         <div className="text-[10px] text-slate-400">
           {editor.bindingMode
             ? <span className="font-semibold text-yellow-300">BIND MODE: Click weapon to cycle • [1] LMB Guns • [2] RMB Missiles • [3] Space Torpedoes • [4] AUTO/PD</span>
-            : 'LMB: Paint • RMB Block/Empty: Erase/Pan • Shift+Drag: Rect • K: Bind Weapons • Alt/MMB: Eyedropper • Ctrl+Drag + C/X/V: Stamp • Ctrl+Z/Y: Undo/Redo'}
+            : 'LMB: Paint • RMB Block/Empty: Erase/Pan • Shift+Drag: Rect • G: Blocks Grid • K: Bind Weapons • Alt/MMB: Eyedropper • Ctrl+Drag + C/X/V: Stamp • Ctrl+Z/Y: Undo/Redo'}
         </div>
       </footer>
 

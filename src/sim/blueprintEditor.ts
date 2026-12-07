@@ -36,6 +36,7 @@ export class BlueprintEditor {
   mirrorSymmetry = true;
   autoFair = true;
   showVectors = true;
+  showBlocksGrid = false;
   bindingMode = false;
   readonly selection = new Set<number>();
   clipboard: StampBlock[] = [];
@@ -149,6 +150,7 @@ export class BlueprintEditor {
   toggleMirrorSymmetry(): void { this.mirrorSymmetry = !this.mirrorSymmetry; this.emitChange(false); }
   toggleAutoFair(): void { this.autoFair = !this.autoFair; this.manualRotOverride = false; this.emitChange(false); }
   toggleVectors(): void { this.showVectors = !this.showVectors; this.emitChange(false); }
+  toggleBlocksGrid(): void { this.showBlocksGrid = !this.showBlocksGrid; this.emitChange(false); }
   toggleBindingMode(): void { this.bindingMode = !this.bindingMode; this.stampActive = false; this.emitChange(false); }
   rotateActive(delta: 1 | -1, hoverGx = this.hoverGx, hoverGy = this.hoverGy): void {
     if (this.stampActive && this.clipboard.length > 0) { this.clipboard = rotateStampBlocks(this.clipboard, delta); this.emitChange(false); return; }
