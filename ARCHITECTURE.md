@@ -16,7 +16,7 @@ Tactile, responsive, addictive *Reassembly*-style gameplay on water takes priori
 - **Language:** TypeScript 5+ (`strict: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`).
 - **Build & Dev:** Vite 8 (fast HMR in browser, runs cleanly on macOS).
 - **Physics:** `@dimforge/rapier2d-compat` (`0.21.x`, Rust WASM compiled with bundled compat loader so `RAPIER.init()` works identically in Vite browser builds and headless Node/Vitest tests).
-- **Rendering:** PixiJS v8 (procedural vector rendering; custom GLSL shaders optional later polish).
+- **Rendering:** PixiJS v8 forced WebGL (`preference: 'webgl'`) via `SceneRenderer`, render-only sub-tick frame interpolation, and `FactionVisualTheme`-driven procedural merged-hull art (custom GLSL water shaders and expanded FX queued in Phases 2–5).
 - **UI Overlays:** React 19 + Tailwind CSS v4 (`10 Hz` HUD & telemetry, Interactive Naval Drydock, Zoomable World Chart, Campaign Saves & Mod Manager overlays).
 - **Schemas & Validation:** Zod v4 (single source of truth for runtime validation and static TypeScript types).
 - **Testing:** Vitest (`environment: 'node'` to structurally enforce headless purity).
@@ -68,7 +68,7 @@ Because mass is in **metric tons** (`1 t = 1,000 kg`) to keep warship physics nu
 - `body.recomputeMassPropertiesFromColliders()` is called immediately whenever colliders are attached or detached so `mass`, `principalInertia`, and `localCom` update instantaneously (even while `PAUSED`).
 - Rapier `ColliderHandle` values are treated strictly as opaque `number` keys (`Map<number, ColliderSlotRef>`, never bitwise-truncated).
 - Single-root BFS from slot `0` (`(0, 0)`) across mutually solid cardinal faces detaches severed pieces into destructible, hydrodynamically damped `DebrisChunk` bodies (`8.0 s` lifetime, explicit body/collider cleanup); sinking chunks inherit remaining block HP, display progressive damage cracks, shatter block-by-block under direct/HE fire, and sub-fracture via connected-component BFS while preserving sink age; surviving hulls regrow adjacent missing blocks outward after a `3.0 s` post-damage cooldown (`0.30 s`/block), checking `rapierWorld.intersectionWithShape` so cells blocked by rocks, walls, debris, or foreign ships wait until clear.
-- **Static Hull Visual Revision:** `Ship` tracks a monotonic `hullRevision` counter bumped only on block damage, attach/detach, or regrow flash expiry so `ShipRenderer` caches static hull `Graphics` and only redraws rotating turrets and plumes per frame.
+- **Static Hull Visual Revision:** `Ship` tracks a monotonic `hullRevision` counter bumped only on block damage, attach/detach, or regrow flash expiry so `ShipRenderer` caches continuous merged-hull geometry (`hullGeometry.ts` + `hullArt.ts`) into a per-ship `GraphicsContext` with drop shadows on `ShadowLayer`, rebuilding only on `hullRevision`, debug/colorblind toggle, or mod `registryRevision` changes while redrawing rotating turrets and plumes per frame.
 
 ### Propulsion & Anisotropic Hydrodynamics
 - **Anisotropic Water Drag ("Keel Feel"):** Shared per-block drag (`applyHydrodynamicDrag`) applies low longitudinal drag (`±X`) and `~30×` stronger lateral keel drag (`±Y`) weighted by block area (`1.0` square, `0.5` wedge) across both `Ship` and `DebrisChunk`, producing carving turns and length-scaled angular damping.
@@ -139,7 +139,7 @@ To mirror *Reassembly*'s replayability and distinct visual identities in a moder
 | **3** | `'east_asia'` | **PF-3 PACIFIC — Pacific Combine** (China / Japan / Korea) | Sleek wave-piercer trimaran hulls, ceramic-Ti composites, modular repair bays, Type 1130 11-barrel domes, optical PD lenses, concentric UVLS & fast coilguns | High-speed low-drag trimarans, 3-round burst stealth guns, layered Type 1130 + HQ-10 + LW-30 PD, early YJ-83 racks, Yu-8 torpedoes, YJ-18 cruise-sprint & piercing YJ-21 hypersonics | **Active (`M4d`, 24 playable + core, 7 blueprints)** |
 
 ### Drop-In Workflow for Adding Faction #4+ or Mod Packs (`M4e`)
-Because schemas (`ArsenalFactionId` slug + `*:command` core convention), the self-contained **`FactionPack`** registry (`src/data/factions/index.ts`), renderer emblems/mounts (`weaponShapes.ts`, `combatRenderer.ts`), and tactical/ordnance mechanics (`burstCount`, `pierceCount`, `sprintRange_M`, `sam_interceptor`, `splashResist`, `dragMult`, `regrowBonus`) are **100% data-driven**, adding a 4th naval faction requires zero core engine edits:
+Because schemas (`ArsenalFactionId` slug + `*:command` core convention, optional `meta.visual` via `FactionVisualThemeSchema` with accent-color fallback in `factionTheme.ts`), the self-contained **`FactionPack`** registry (`src/data/factions/index.ts`), renderer emblems/mounts (`weaponShapes.ts`, `combatRenderer.ts`), and tactical/ordnance mechanics (`burstCount`, `pierceCount`, `sprintRange_M`, `sam_interceptor`, `splashResist`, `dragMult`, `regrowBonus`) are **100% data-driven**, adding a 4th naval faction requires zero core engine edits:
 1. **Create `<faction>.ts`, `<faction>Blueprints.ts`, and `<faction>Pack.ts` under `src/data/factions/`:** Export a `FactionPack` containing its `meta`, `coreBlockId`, `BlockDef[]`, connected symmetric `ShipBlueprint[]`, starter/harvester IDs, and `FactionPortDoctrine`.
 2. **Register in `src/data/factions/index.ts`:** Append the pack to `FACTION_PACKS` (`ALL_BLOCKS`, `BUILTIN_BLUEPRINTS`, Campaign rival sectors, Port logistics, and Drydock/Setup UI update automatically).
 3. **Verify:** Run `npm run typecheck && npm test && npm run build`.
@@ -148,13 +148,13 @@ Because schemas (`ArsenalFactionId` slug + `*:command` core convention), the sel
 
 ## 7. Milestone Status & Post-MVP Roadmap
 
-| Locked MVP Foundations (`v0.1.0`) | Post-MVP Roadmap |
+| Locked MVP Foundations (`v0.1.0`) | Post-MVP Visual & Audio Overhaul |
 | :--- | :--- |
-| Headless `src/sim/`, `src/schemas/`, `src/data/`, `src/mods/` purity | **Visual & Audio Overhaul (Next Thread):** Ship/hull/turret art polish & HUD restyle |
-| `(m, t, s, rad -> kN, kJ)` unit system & Y-down CW frame | Persistent Vector Wakes & Custom GLSL Water Shaders |
-| `2.0 m` grid + `1×1` `*:command` core pinned at `(0, 0)` | Weapon Impact/Muzzle VFX & Procedural/Audio Engine SFX |
-| Unidirectional `World.enqueueCommand(...)` + `Readonly` views | Future Base Factions (`#4+`) & Mod Art/Audio Hooks |
-| Deterministic `SeededPrng`, Campaign Save/Load & `ModPackSchema` v1 | Ongoing Gameplay Balance & Drydock/Fleet QoL Refinements |
+| Headless `src/sim/`, `src/schemas/`, `src/data/`, `src/mods/` purity | **Phase 1 `[Complete — Awaiting Sign-Off]`:** `VisualEventRing`, `FactionVisualTheme`, `GraphicsSettings`, `SceneRenderer`, interpolation, merged-hull art, drop shadows & turret recoil |
+| `(m, t, s, rad -> kN, kJ)` unit system & Y-down CW frame | **Phases 2–3 `[Queued]`:** Organic islands, static/dynamic ports, seawalls, GLSL WebGL water & persistent wakes |
+| `2.0 m` grid + `1×1` `*:command` core pinned at `(0, 0)` | **Phases 4–5 `[Queued]`:** `ParticleContainer` combat FX, projectile trails, damage smoke/fire/scorch, sinking & camera juice |
+| Unidirectional `World.enqueueCommand(...)` + `Readonly` views | **Phases 6–7 `[Queued]`:** Drydock WYSIWYG (`G` blocks/grid toggle) & Naval CIC HUD/UI restyle |
+| Deterministic `SeededPrng`, Campaign Save/Load & `ModPackSchema` v1 | **Deferred Next Thread:** Procedural/Audio SFX engine reusing `VisualEventRing` & optional time-of-day/weather (Phase 8) |
 
 ### Completed Milestones (`M0–M4e` + MVP Hardening)
 - **M0 — Minimal Barebones Scaffold & Core Loop `[Complete]`:** Vite 8 + TypeScript + Tailwind CSS v4 + Vitest (Node), Zod identifier/grid schemas, `SeededPrng`, `World` fixed-step loop + command queue, PixiJS v8 meter grid & pan/zoom `Viewport`, and `10 Hz` React `Hud`.
@@ -179,5 +179,7 @@ Because schemas (`ArsenalFactionId` slug + `*:command` core convention), the sel
 - **MVP Holistic Hardening & Polish Pass (`v0.1.0`) `[Complete]`:** Audited all 4 layers (Schemas/Mods, Combat/AI Physics, Strategic Campaign/Saves, PixiJS/Input/UI) and completed Phases 1–6: hardened `ModPackSchema` partial weapon patches & validation + expanded `NL-4 NORDIC`, balanced base-faction T1 autocannons/rosters & `turretHpByTier` + `visby_stealth` hydrofoil + `ciws_phalanx` T3 defense, upgraded `ProjectileManager` multi-phase interception + `sam_interceptor` lead & ship exclusion + island-LOS turret firing + AI `regroup` zero-speed oscillation + `boundingRadius_M` splash + atomic Drydock undo, added Grand Armada tiny-map floor (`>= 4`) + rolling non-Home targets + `0.35×` live-turret capture slowdown + complete combat/port save fidelity, and fixed PixiJS v8 `beginPath()` arcs, wedge damage overlays, always-visible crosshair & Elite rings, chorded `LMB+RMB` firing, modal hotkey/auto-pause locks, `Escape` closing, two-click `Confirm?`, and 720p overflow guards.
 
 ### Post-MVP Roadmap
-1. **Post-MVP Visual & Audio Overhaul (Next Dedicated Thread):** Elevate visual & audio presentation atop the locked Systems MVP — detailed procedural/custom ship & turret art, GLSL water shaders, persistent wake/smoke trails, impact/muzzle VFX, combat & UI audio/SFX, and modernized HUD/Chart styling.
-2. **Future Content & Polish:** Additional built-in playable factions beyond the 3 core + `NL-4 NORDIC` example mod pack, custom mod visual/audio hooks, and post-MVP gameplay/balance refinements.
+1. **Post-MVP Visual Overhaul (Active — Phase 1 Complete, Awaiting Sign-Off):**
+   - **Phase 1 `[Complete]`:** Headless `VisualEventRing`, `FactionVisualTheme` & `GraphicsSettings` schemas, `SceneRenderer`, WebGL preference + interpolation, merged-hull procedural warship art, shared drop shadows, and turret gun-house recoil.
+   - **Phases 2–7 `[Queued]`:** Phase 1b polish/fixes + Organic islands & ports (Phase 2) -> GLSL water & persistent wakes (Phase 3) -> `ParticleContainer` combat FX & trails (Phase 4) -> Damage/sinking/camera juice (Phase 5) -> Drydock WYSIWYG (Phase 6) -> Naval CIC HUD/UI restyle (Phase 7).
+2. **Post-MVP Audio & Future Content (Deferred):** Combat/UI SFX engine consuming `VisualEventRing`, optional time-of-day/weather presets (Phase 8), and additional built-in factions beyond the 3 core + `NL-4 NORDIC` example mod pack.
