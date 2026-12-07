@@ -49,6 +49,7 @@ export class ShipRenderer {
   private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
   private readonly activeDebrisIds = new Set<number>();
   private readonly activeShipIds = new Set<number>();
+  private readonly recoilTimesByShip = new Map<number, Float64Array>();
   private debugEnabled = false;
   private colorblindTeams = false;
 
@@ -56,10 +57,7 @@ export class ShipRenderer {
     this.rootLayer = new Container();
     this.shadowLayer = shadowLayer ?? new Container();
     this.debugGraphics.visible = false;
-    this.rootLayer.addChild(
-      this.salvageGraphics,
-      this.debrisLayer, this.shadowLayer, this.shipLayer, this.debugGraphics,
-    );
+    this.rootLayer.addChild(this.salvageGraphics, this.debrisLayer, this.shadowLayer, this.shipLayer, this.debugGraphics);
     worldLayer.addChild(this.rootLayer);
   }
 
@@ -106,13 +104,39 @@ export class ShipRenderer {
       entry.graphics.destroy();
     }
     this.debrisVisuals.clear();
+    this.recoilTimesByShip.clear();
     this.debugGraphics.clear();
+  }
+
+  /** Records muzzle fire timestamp on the closest turret barrel of `ship` for burst-accurate recoil. */
+  triggerMuzzleRecoil(ship: ReadonlyShipView, wx: number, wy: number, simTimeS: number): void {
+    const cos = Math.cos(-ship.rotationRad);
+    const sin = Math.sin(-ship.rotationRad);
+    const lx = (wx - ship.x_M) * cos - (wy - ship.y_M) * sin;
+    const ly = (wx - ship.x_M) * sin + (wy - ship.y_M) * cos;
+    let bestIdx = -1;
+    let bestDistSq = 36;
+    for (let i = 0; i < ship.slots.length; i += 1) {
+      const slot = ship.slots[i];
+      if (slot === undefined || !slot.alive || slot.def.category !== 'turret') continue;
+      const tipDist = slot.def.weapon?.barrelLength_M ?? 0;
+      const dx = lx - (slot.localX_M + Math.cos(slot.turretAngleRad) * tipDist);
+      const dy = ly - (slot.localY_M + Math.sin(slot.turretAngleRad) * tipDist);
+      if (dx * dx + dy * dy < bestDistSq) { bestDistSq = dx * dx + dy * dy; bestIdx = i; }
+    }
+    if (bestIdx < 0) return;
+    let times = this.recoilTimesByShip.get(ship.id);
+    if (times === undefined || times.length < ship.slots.length) {
+      times = new Float64Array(ship.slots.length).fill(-1);
+      this.recoilTimesByShip.set(ship.id, times);
+    }
+    times[bestIdx] = simTimeS;
   }
 
   render(state: ReadonlyWorldState, alpha = 1): void {
     drawSalvageAndBeams(this.salvageGraphics, state);
     this.syncDebris(state.debris);
-    this.syncShips(state.ships, alpha);
+    this.syncShips(state.ships, alpha, state.simTimeS);
     if (this.debugEnabled) drawShipDebugOverlay(this.debugGraphics, state.ships, alpha);
     else this.debugGraphics.clear();
   }
@@ -163,7 +187,7 @@ export class ShipRenderer {
     }
   }
 
-  private syncShips(ships: readonly ReadonlyShipView[], alpha: number): void {
+  private syncShips(ships: readonly ReadonlyShipView[], alpha: number, simTimeS: number): void {
     const activeIds = this.activeShipIds;
     activeIds.clear();
     const halfM = CELL_SIZE_M * 0.5;
@@ -185,11 +209,9 @@ export class ShipRenderer {
         shadow.alpha = 0.34;
         const turrets = new Graphics();
         container.addChild(plumes, hull, turrets);
-        entry = {
-          container, shadow, shadowCtx, hull, hullCtx, turrets, plumes,
+        entry = { container, shadow, shadowCtx, hull, hullCtx, turrets, plumes,
           renderedRevision: -1, renderedShadowRevision: -1, renderedDebug: !this.debugEnabled,
-          renderedColorblind: !this.colorblindTeams, renderedRegistryRev: -1,
-        };
+          renderedColorblind: !this.colorblindTeams, renderedRegistryRev: -1 };
         this.shipVisuals.set(ship.id, entry);
         this.shadowLayer.addChild(shadow);
         this.shipLayer.addChild(container);
@@ -209,22 +231,15 @@ export class ShipRenderer {
       }
 
       const theme = resolveFactionTheme(getShipArsenalFaction(ship));
-      if (
-        entry.renderedRevision !== ship.hullRevision ||
-        entry.renderedDebug !== this.debugEnabled ||
-        entry.renderedColorblind !== this.colorblindTeams ||
-        entry.renderedRegistryRev !== registryRev
-      ) {
-        buildHullContext(entry.hullCtx, ship.slots, theme, ship.faction, {
-          colorblind: this.colorblindTeams,
-          debug: this.debugEnabled,
-        });
+      if (entry.renderedRevision !== ship.hullRevision || entry.renderedDebug !== this.debugEnabled ||
+        entry.renderedColorblind !== this.colorblindTeams || entry.renderedRegistryRev !== registryRev) {
+        buildHullContext(entry.hullCtx, ship.slots, theme, ship.faction, { colorblind: this.colorblindTeams, debug: this.debugEnabled });
         entry.renderedRevision = ship.hullRevision;
         entry.renderedDebug = this.debugEnabled;
         entry.renderedColorblind = this.colorblindTeams;
         entry.renderedRegistryRev = registryRev;
       }
-      this.drawShipTurrets(entry.turrets, ship);
+      this.drawShipTurrets(entry.turrets, ship, simTimeS);
       this.drawShipPlumes(entry.plumes, ship, halfM, theme.engineTint ?? 0x38bdf8);
     }
 
@@ -232,23 +247,26 @@ export class ShipRenderer {
       if (!activeIds.has(id)) {
         this.destroyShipEntry(entry);
         this.shipVisuals.delete(id);
+        this.recoilTimesByShip.delete(id);
       }
     }
   }
 
-  private drawShipTurrets(g: Graphics, ship: ReadonlyShipView): void {
+  private drawShipTurrets(g: Graphics, ship: ReadonlyShipView, simTimeS: number): void {
     g.clear();
+    const recoilTimes = this.recoilTimesByShip.get(ship.id);
     for (let i = 0; i < ship.slots.length; i += 1) {
       const slot = ship.slots[i];
       if (slot === undefined || !slot.alive || slot.def.category !== 'turret') continue;
       const w = slot.def.weapon;
-      let recoilM = 0;
-      if (w !== undefined && slot.weaponCooldownS > 0 && w.cooldownS > 0) {
-        const elapsed = w.cooldownS - slot.weaponCooldownS;
-        if (elapsed >= 0 && elapsed < 0.12) {
-          recoilM = Math.min(0.32, w.barrelLength_M * 0.24) * (1 - elapsed / 0.12);
-        }
+      const lastShotS = recoilTimes !== undefined && i < recoilTimes.length ? (recoilTimes[i] ?? -1) : -1;
+      let elapsed = lastShotS >= 0 && simTimeS >= lastShotS ? simTimeS - lastShotS : -1;
+      if (elapsed < 0 && w !== undefined && slot.weaponCooldownS > 0 && w.cooldownS > 0) {
+        elapsed = w.cooldownS - slot.weaponCooldownS;
       }
+      const recoilM = elapsed >= 0 && elapsed < 0.12 && w !== undefined
+        ? Math.min(0.32, w.barrelLength_M * 0.24) * (1 - elapsed / 0.12)
+        : 0;
       drawTurretBarrel(g, slot.def, slot.localX_M, slot.localY_M, slot.turretAngleRad, 0.98, recoilM);
     }
   }
@@ -267,12 +285,8 @@ export class ShipRenderer {
       const baseX = slot.localX_M + ex * halfM;
       const baseY = slot.localY_M + ey * halfM;
       const plumeLen = (0.7 + Math.abs(slot.thrustRatio) * 1.9) * CELL_SIZE_M * 0.5;
-      const halfWidth = 0.45;
-      g.poly([
-        baseX + px * halfWidth, baseY + py * halfWidth,
-        baseX + ex * plumeLen, baseY + ey * plumeLen,
-        baseX - px * halfWidth, baseY - py * halfWidth,
-      ]);
+      const hw = 0.45;
+      g.poly([baseX + px * hw, baseY + py * hw, baseX + ex * plumeLen, baseY + ey * plumeLen, baseX - px * hw, baseY - py * hw]);
       g.fill({ color: slot.thrustRatio >= 0 ? engineTint : 0xfbbf24, alpha: 0.78 });
     }
   }

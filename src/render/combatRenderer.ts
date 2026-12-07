@@ -181,15 +181,8 @@ export class CombatRenderer {
       const progress = Math.min(1, b.ageS / b.durationS);
       const ringR = b.radius_M * (0.25 + 0.75 * progress);
       const alpha = Math.max(0, 1 - progress);
-
-      if (progress < 0.45) {
-        const flashAlpha = (1 - progress / 0.45) * 0.65;
-        g.circle(b.x_M, b.y_M, ringR * 0.55);
-        g.fill({ color: 0xffffff, alpha: flashAlpha });
-      }
-
       g.circle(b.x_M, b.y_M, ringR);
-      g.stroke({ width: 0.16, color: b.color, alpha: alpha * 0.9 });
+      g.stroke({ width: 0.09, color: b.color, alpha: alpha * 0.32 });
     }
   }
 

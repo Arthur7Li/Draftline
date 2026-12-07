@@ -1,8 +1,9 @@
 import { BlurFilter, Container, Text, TextStyle } from 'pixi.js';
 import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsSettings } from '../schemas/graphicsSettings';
-import type { ReadonlyVisualEventRing } from '../sim/visualEvents';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { CombatRenderer } from './combatRenderer';
+import { FxSystem } from './fx/fxSystem';
+import { TrailRenderer } from './fx/trailRenderer';
 import { QUALITY_PROFILES } from './qualityProfiles';
 import { ShipRenderer } from './shipRenderer';
 import { TerrainRenderer } from './terrainRenderer';
@@ -12,7 +13,8 @@ import { WaterMesh } from './water/waterMesh';
 
 /**
  * Unified world & overlay scene coordinator. Owns WaterMesh, TerrainRenderer, WakeRenderer,
- * ShipRenderer, CombatRenderer, split shadow layers, interpolation clamping, and F1 FPS readout.
+ * TrailRenderer (underwater/airband), ShipRenderer, FxSystem, CombatRenderer, split shadow layers,
+ * interpolation clamping, and F1 FPS readout.
  */
 export class SceneRenderer {
   private readonly viewport: Viewport;
@@ -23,7 +25,9 @@ export class SceneRenderer {
   readonly waterMesh: WaterMesh;
   readonly terrainRenderer: TerrainRenderer;
   readonly wakeRenderer: WakeRenderer;
+  readonly trailRenderer: TrailRenderer;
   readonly shipRenderer: ShipRenderer;
+  readonly fxSystem: FxSystem;
   readonly combatRenderer: CombatRenderer;
   private readonly fpsText: Text;
 
@@ -42,7 +46,11 @@ export class SceneRenderer {
     viewport.worldLayer.addChild(this.terrainShadowLayer);
     this.terrainRenderer = new TerrainRenderer(viewport.worldLayer, this.terrainShadowLayer);
     this.wakeRenderer = new WakeRenderer(viewport.worldLayer);
+    this.trailRenderer = new TrailRenderer();
+    viewport.worldLayer.addChild(this.trailRenderer.waterLayer);
     this.shipRenderer = new ShipRenderer(viewport.worldLayer, this.shipShadowLayer);
+    viewport.worldLayer.addChild(this.trailRenderer.airLayer);
+    this.fxSystem = new FxSystem(viewport.worldLayer, initialSettings.quality);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
 
     this.fpsText = new Text({
@@ -89,7 +97,9 @@ export class SceneRenderer {
     this.waterMesh.setVisible(visible);
     this.terrainRenderer.setVisible(visible);
     this.wakeRenderer.setVisible(visible);
+    this.trailRenderer.setVisible(visible);
     this.shipRenderer.setVisible(visible);
+    this.fxSystem.setVisible(visible);
     this.combatRenderer.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
     this.viewport.setGridVisible(visible && this.debugEnabled);
@@ -101,6 +111,8 @@ export class SceneRenderer {
     this.terrainShadowLayer.filters = profile.shadowBlur ? [this.terrainBlurFilter] : [];
     this.shipShadowLayer.filters = profile.shadowBlur ? [this.shipBlurFilter] : [];
     this.wakeRenderer.setQuality(settings.quality);
+    this.trailRenderer.setQuality(settings.quality);
+    this.fxSystem.setQuality(settings.quality);
     this.terrainRenderer.setColorblindTeams(settings.colorblindTeams);
     this.shipRenderer.setColorblindTeams(settings.colorblindTeams);
   }
@@ -114,26 +126,48 @@ export class SceneRenderer {
     this.waterMesh.resetCaches();
     this.terrainRenderer.resetCaches();
     this.wakeRenderer.resetCaches();
+    this.trailRenderer.resetCaches();
     this.shipRenderer.resetCaches();
+    this.fxSystem.resetCaches();
   }
 
   render(state: ReadonlyWorldState, alpha: number): void {
     const effectiveAlpha = state.paused ? 1 : Math.max(0, Math.min(1, alpha));
-    this.syncVisualCursor(state.visualEvents);
+    this.drainVisualEvents(state);
     this.waterMesh.update(state, this.viewport.getCameraView(), this.settings.quality);
     this.terrainRenderer.render(state);
     this.wakeRenderer.render(state, effectiveAlpha);
+    this.trailRenderer.render(state);
     this.shipRenderer.render(state, effectiveAlpha);
+    this.fxSystem.step(state.simTimeS);
     this.combatRenderer.render(state, effectiveAlpha);
     if (this.debugEnabled && this.visible) {
       this.updateFpsReadout(state);
     }
   }
 
-  private syncVisualCursor(ring: ReadonlyVisualEventRing): void {
+  private drainVisualEvents(state: ReadonlyWorldState): void {
+    const ring = state.visualEvents;
     if (ring.latestSeq < this.lastVisualSeq) {
-      this.lastVisualSeq = ring.latestSeq;
-      return;
+      this.lastVisualSeq = 0;
+      this.fxSystem.resetCaches();
+      this.trailRenderer.resetCaches();
+    }
+    if (ring.latestSeq === this.lastVisualSeq) return;
+    const startSeq = Math.max(this.lastVisualSeq + 1, ring.latestSeq - ring.capacity + 1);
+    for (let seq = startSeq; seq <= ring.latestSeq; seq += 1) {
+      const ev = ring.entries[seq % ring.capacity];
+      if (ev === undefined || ev.seq !== seq) continue;
+      this.fxSystem.emitEvent(ev);
+      if (ev.kind === 'muzzle' && ev.shipId >= 0) {
+        for (let s = 0; s < state.ships.length; s += 1) {
+          const ship = state.ships[s];
+          if (ship !== undefined && ship.id === ev.shipId) {
+            this.shipRenderer.triggerMuzzleRecoil(ship, ev.x_M, ev.y_M, state.simTimeS);
+            break;
+          }
+        }
+      }
     }
     this.lastVisualSeq = ring.latestSeq;
   }
@@ -161,7 +195,9 @@ export class SceneRenderer {
     this.terrainBlurFilter.destroy();
     this.shipBlurFilter.destroy();
     this.combatRenderer.destroy();
+    this.fxSystem.destroy();
     this.shipRenderer.destroy();
+    this.trailRenderer.destroy();
     this.wakeRenderer.destroy();
     this.terrainRenderer.destroy();
     this.waterMesh.destroy();
