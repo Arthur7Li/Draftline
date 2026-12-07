@@ -83,13 +83,13 @@ export class ShipRenderer {
   private destroyShipEntry(entry: ShipVisualEntry): void {
     this.shadowLayer.removeChild(entry.shadow);
     entry.shadow.destroy({ context: false });
-    entry.shadowCtx.destroy();
     this.shipLayer.removeChild(entry.container);
     entry.hull.destroy({ context: false });
     entry.hitFlash.destroy({ context: false });
     entry.turrets.destroy();
     entry.plumes.destroy();
     entry.container.destroy({ children: false });
+    entry.shadowCtx.destroy();
     entry.hullCtx.destroy();
   }
 

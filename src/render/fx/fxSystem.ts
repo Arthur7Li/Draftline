@@ -5,6 +5,24 @@ import { QUALITY_PROFILES } from '../qualityProfiles';
 import { createFxAtlas, type FxAtlas } from './fxTextures';
 import { FxPrng, ParticlePool, type FxSpriteKind } from './particlePool';
 
+interface MutableParticleSpawnParams {
+  kind: FxSpriteKind;
+  x_M: number;
+  y_M: number;
+  vx_MS: number;
+  vy_MS: number;
+  drag: number;
+  lifeS: number;
+  sizeStart_M: number;
+  sizeEnd_M: number;
+  alphaStart: number;
+  alphaEnd: number;
+  color: number;
+  rotationRad: number;
+  spinRadS: number;
+  windFactor: number;
+}
+
 /**
  * Maps headless VisualEventRing combat events into single-atlas ParticleContainer VFX
  * synchronized to simulation time (freezes cleanly on Pause).
@@ -14,6 +32,23 @@ export class FxSystem {
   private readonly atlas: FxAtlas;
   private readonly pool: ParticlePool;
   private readonly prng = new FxPrng();
+  private readonly spawnBuf: MutableParticleSpawnParams = {
+    kind: 'softDot',
+    x_M: 0,
+    y_M: 0,
+    vx_MS: 0,
+    vy_MS: 0,
+    drag: 0,
+    lifeS: 0.1,
+    sizeStart_M: 1,
+    sizeEnd_M: 1,
+    alphaStart: 1,
+    alphaEnd: 0,
+    color: 0xffffff,
+    rotationRad: 0,
+    spinRadS: 0,
+    windFactor: 0,
+  };
   private lastSimTimeS = -1;
 
   constructor(worldLayer: Container, initialQuality: GraphicsQuality = 'high') {
@@ -65,11 +100,23 @@ export class FxSystem {
     spinRadS: number,
     windFactor: number,
   ): void {
-    this.pool.spawn({
-      kind, x_M, y_M, vx_MS, vy_MS, drag, lifeS,
-      sizeStart_M, sizeEnd_M, alphaStart, alphaEnd,
-      color, rotationRad, spinRadS, windFactor,
-    });
+    const b = this.spawnBuf;
+    b.kind = kind;
+    b.x_M = x_M;
+    b.y_M = y_M;
+    b.vx_MS = vx_MS;
+    b.vy_MS = vy_MS;
+    b.drag = drag;
+    b.lifeS = lifeS;
+    b.sizeStart_M = sizeStart_M;
+    b.sizeEnd_M = sizeEnd_M;
+    b.alphaStart = alphaStart;
+    b.alphaEnd = alphaEnd;
+    b.color = color;
+    b.rotationRad = rotationRad;
+    b.spinRadS = spinRadS;
+    b.windFactor = windFactor;
+    this.pool.spawn(b);
   }
 
   emitEvent(ev: VisualEvent): void {

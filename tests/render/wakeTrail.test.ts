@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeForwardSpeed,
   computeKelvinWakePoint,
+  isWakeSegmentContinuous,
   KELVIN_TAN,
   MAX_WAKE_SAMPLES,
   WAKE_SAMPLE_INTERVAL_S,
@@ -69,5 +71,29 @@ describe('wakeTrail: Pure Ring Buffer & Kelvin Wake Geometry', () => {
     computeKelvinWakePoint(40, 8.0, 8, 2.0, out);
     expect(out.lateral_M).toBe(16.0);
     expect(out.alpha).toBe(0);
+  });
+
+  it('computes signed forward speed accurately for ahead, reverse, and lateral drift', () => {
+    // Heading East (cos=1, sin=0)
+    expect(computeForwardSpeed(12, 0, 1, 0)).toBeCloseTo(12, 5);
+    expect(computeForwardSpeed(-5, 0, 1, 0)).toBeCloseTo(-5, 5);
+    expect(computeForwardSpeed(0, 8, 1, 0)).toBeCloseTo(0, 5);
+
+    // Heading 45 deg SE
+    const s = Math.SQRT1_2;
+    expect(computeForwardSpeed(10 * s, 10 * s, s, s)).toBeCloseTo(10, 5);
+    expect(computeForwardSpeed(-10 * s, -10 * s, s, s)).toBeCloseTo(-10, 5);
+  });
+
+  it('rejects Fast-Transit teleport jumps, time gaps, and backward timestamps in wake segments', () => {
+    // Normal consecutive 0.08 s sample step (~1.2 m apart)
+    expect(isWakeSegmentContinuous(1.2, 0.4, 10.08, 0, 0, 10.0)).toBe(true);
+    // Exact 20 m step still continuous; > 20 m teleport breaks
+    expect(isWakeSegmentContinuous(20, 0, 10.08, 0, 0, 10.0)).toBe(true);
+    expect(isWakeSegmentContinuous(25, 0, 10.08, 0, 0, 10.0)).toBe(false);
+    expect(isWakeSegmentContinuous(4000, -3000, 10.08, 0, 0, 10.0)).toBe(false);
+    // Large time gap (> 0.35 s) or backward timestamp breaks
+    expect(isWakeSegmentContinuous(2, 0, 10.5, 0, 0, 10.0)).toBe(false);
+    expect(isWakeSegmentContinuous(2, 0, 9.9, 0, 0, 10.0)).toBe(false);
   });
 });

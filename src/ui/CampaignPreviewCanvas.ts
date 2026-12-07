@@ -11,26 +11,36 @@ export function drawCampaignPreview(canvas: HTMLCanvasElement, plan: CampaignWor
   const scale = (size - pad * 2) / (half * 2);
   const toPx = (x: number, y: number): [number, number] => [size * 0.5 + x * scale, size * 0.5 + y * scale];
 
-  ctx.fillStyle = '#07111a';
+  ctx.fillStyle = '#040c15';
   ctx.fillRect(0, 0, size, size);
+
+  // Subtle CIC radar bearing crosshairs
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(size * 0.5, pad);
+  ctx.lineTo(size * 0.5, size - pad);
+  ctx.moveTo(pad, size * 0.5);
+  ctx.lineTo(size - pad, size * 0.5);
+  ctx.stroke();
 
   // Radial threat tier rings
   for (const frac of [0.36, 0.68, 1.0]) {
     ctx.beginPath();
     ctx.arc(size * 0.5, size * 0.5, half * frac * scale, 0, Math.PI * 2);
-    ctx.strokeStyle = frac > 0.9 ? '#1e3a5f' : 'rgba(56, 189, 248, 0.16)';
+    ctx.strokeStyle = frac > 0.9 ? '#15324a' : 'rgba(56, 189, 248, 0.14)';
     ctx.lineWidth = 1;
     ctx.stroke();
   }
 
   // Outer theater border
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(103, 232, 249, 0.45)';
+  ctx.lineWidth = 1.4;
   ctx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
 
   // Archipelago islands
-  ctx.fillStyle = '#334155';
-  ctx.strokeStyle = '#64748b';
+  ctx.fillStyle = '#1a3044';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
   ctx.lineWidth = 0.7;
   for (let i = 0; i < plan.islands.length; i += 1) {
     const isl = plan.islands[i];

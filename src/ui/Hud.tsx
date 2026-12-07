@@ -91,9 +91,9 @@ export function Hud({
   }, [showSaves, showVictory, onModalPaused]);
 
   return (
-    <div className="p-4 flex flex-col items-start gap-2">
-      <CicPanel as="section" tone={snap.ship === null ? 'hostile' : snap.paused ? 'warn' : 'default'} className="pointer-events-auto max-h-[calc(100vh-2rem)] w-80 overflow-y-auto px-3.5 py-2.5">
-        <header className="flex items-center justify-between border-b border-cic-line/70 pb-2 mb-2">
+    <div className="p-3 flex flex-col items-start gap-2">
+      <CicPanel as="section" tone={snap.ship === null ? 'hostile' : snap.paused ? 'warn' : 'default'} className="pointer-events-auto max-h-[calc(100vh-1.5rem)] w-80 overflow-y-auto px-3 py-2">
+        <header className="flex items-center justify-between border-b border-cic-line/70 pb-1.5 mb-1.5">
           <div className="flex items-center gap-1.5">
             <span className="cic-title text-sm font-bold text-cic-accent-bright">{isCampaign ? 'CAMPAIGN' : 'ARENA'}</span>
             <CicBadge tone={snap.difficulty === 'hardcore' ? 'hostile' : 'accent'}>
@@ -105,7 +105,7 @@ export function Hud({
           </CicBadge>
         </header>
 
-        <dl className="grid grid-cols-2 gap-y-1 text-xs text-slate-300">
+        <dl className="grid grid-cols-2 gap-y-0.5 text-xs leading-snug text-slate-300">
           <dt className="text-slate-400">Tick / Time</dt>
           <dd className="text-right tabular-nums text-slate-100">{snap.tick} ({snap.simTimeS.toFixed(1)} s)</dd>
           <dt className="text-slate-400">Active Ships</dt>
@@ -117,7 +117,7 @@ export function Hud({
         </dl>
 
         {isCampaign && prog !== null && (
-          <div className="mt-2 space-y-1.5">
+          <div className="mt-1.5 space-y-1">
             <CampaignObjectiveBar victory={prog.victory} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} />
             <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 rounded-sm border border-cic-line/70 bg-cic-bg/80 px-2 py-1.5 text-[11px]">
               <div>
@@ -132,7 +132,7 @@ export function Hud({
         )}
 
         {isCampaign && snap.dockedPortName !== null && (
-          <div className="mt-2 flex items-center justify-between rounded-sm border border-cyan-500/60 bg-cyan-950/60 px-2 py-1 text-[11px] text-cyan-200">
+          <div className="mt-1.5 flex items-center justify-between rounded-sm border border-cyan-500/60 bg-cyan-950/60 px-2 py-1 text-[11px] text-cyan-200">
             <span>
               DOCKED: {snap.dockedPortName}
               {snap.dockedPortType !== null && snap.dockedPortTier !== null
@@ -144,7 +144,7 @@ export function Hud({
         )}
 
         {isCampaign && snap.activeCapturePort !== null && (
-          <div className={`mt-2 rounded-sm border px-2 py-1 text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/70 bg-amber-950/60 text-amber-200' : 'border-sky-500/70 bg-sky-950/60 text-sky-200'}`}>
+          <div className={`mt-1.5 rounded-sm border px-2 py-1 text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/70 bg-amber-950/60 text-amber-200' : 'border-sky-500/70 bg-sky-950/60 text-sky-200'}`}>
             <div className="flex items-center justify-between">
               <span className="cic-title font-semibold">
                 {snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name} [{getPortTypeSpec(snap.activeCapturePort.portType).shortTag}]
@@ -155,10 +155,10 @@ export function Hud({
           </div>
         )}
 
-        <div className="mt-2.5 border-t border-cic-line/70 pt-2">
+        <div className="mt-2 border-t border-cic-line/70 pt-1.5">
           {snap.ship !== null ? (
             <>
-              <dl className="grid grid-cols-2 gap-y-1 text-xs text-slate-300">
+              <dl className="grid grid-cols-2 gap-y-0.5 text-xs leading-snug text-slate-300">
                 <dt className="text-slate-400">Flagship</dt>
                 <dd className="cic-title text-right font-bold text-cic-accent-bright">{snap.ship.name}</dd>
                 <dt className="text-slate-400">Pilot / Speed</dt>
@@ -184,7 +184,7 @@ export function Hud({
           {snap.ship !== null && <HudWeaponGroups groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} />}
         </div>
 
-        <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-xs">
+        <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px]">
           <CicButton variant="secondary" chamfer onClick={onOpenDrydock} className="col-span-2 border-cyan-500/70 bg-cyan-950/65 text-cyan-100 font-semibold">Open Ship Drydock (B)</CicButton>
           <CicButton variant="primary" onClick={handleTogglePause}>{snap.paused ? 'Resume' : 'Pause'}</CicButton>
           <CicButton variant="secondary" onClick={handleStepOnce}>Step +1</CicButton>
@@ -209,13 +209,13 @@ export function Hud({
               <CicButton variant="ok" onClick={() => setShowSaves(true)}>Saves</CicButton>
             </>
           )}
-          <CicButton variant="secondary" active={pilotAi} onClick={handleTogglePilot} className={pilotAi ? 'border-violet-500/80 bg-violet-950/65 text-violet-200' : ''}>Pilot: {pilotAi ? 'AI (G)' : 'Manual (G)'}</CicButton>
-          <CicButton variant={snap.followEnabled ? 'ok' : 'secondary'} onClick={() => { viewport.toggleFollow(); refresh(); }}>Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}</CicButton>
-          <CicButton variant="ghost" active={snap.debugEnabled} onClick={() => { sceneRenderer.toggleDebug(); refresh(); }}>Debug (F1): {snap.debugEnabled ? 'ON' : 'OFF'}</CicButton>
-          <CicButton variant="ghost" onClick={onExitToMenu} className="hover:border-red-700/60 hover:text-red-200">Exit to Menu</CicButton>
+          <CicButton variant="secondary" active={pilotAi} onClick={handleTogglePilot} className={`whitespace-nowrap px-1.5 text-[11px] ${pilotAi ? 'border-violet-500/80 bg-violet-950/65 text-violet-200' : ''}`}>Pilot: {pilotAi ? 'AI (G)' : 'Manual (G)'}</CicButton>
+          <CicButton variant={snap.followEnabled ? 'ok' : 'secondary'} onClick={() => { viewport.toggleFollow(); refresh(); }} className="whitespace-nowrap px-1.5 text-[11px]">Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}</CicButton>
+          <CicButton variant="ghost" active={snap.debugEnabled} onClick={() => { sceneRenderer.toggleDebug(); refresh(); }} className="whitespace-nowrap px-1.5 text-[11px]">Debug (F1): {snap.debugEnabled ? 'ON' : 'OFF'}</CicButton>
+          <CicButton variant="ghost" onClick={onExitToMenu} className="whitespace-nowrap px-1.5 text-[11px] hover:border-red-700/60 hover:text-red-200">Exit to Menu</CicButton>
         </div>
 
-        <footer className="mt-2.5 border-t border-cic-line/60 pt-2 text-[10px] text-slate-400 text-center">
+        <footer className="mt-1.5 border-t border-cic-line/60 pt-1 text-[10px] leading-tight text-slate-400 text-center">
           WASD: Helm • LMB/RMB/Space/R: Fire • Edge: Pan • B: Drydock{isCampaign ? ' • M: Chart' : ''}
         </footer>
       </CicPanel>

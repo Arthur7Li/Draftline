@@ -246,36 +246,40 @@ export function buildHullContext(
       continue;
     }
     const hpRatio = slot.hp / slot.def.maxHp;
-    if (hpRatio > 0 && hpRatio < 0.75) {
-      const sev = Math.min(1, (0.75 - hpRatio) / 0.6);
-      const h = Math.imul(slot.gx * 73 + 17, slot.gy * 131 + 29) >>> 0;
-      const jx = (((h & 0xf) / 15) - 0.5) * 0.52;
-      const jy = ((((h >> 4) & 0xf) / 15) - 0.5) * 0.52;
-      let sx = slot.localX_M + jx;
-      let sy = slot.localY_M + jy;
-      if (slot.def.shape === 'wedge') {
-        const [v0, v1, v2] = getWedgeVertices(halfM - 0.06, slot.rotation);
-        sx = slot.localX_M + (v0.x + v1.x + v2.x) / 3;
-        sy = slot.localY_M + (v0.y + v1.y + v2.y) / 3;
-      }
-      const r1 = slot.def.shape === 'wedge' ? Math.min(0.24, 0.28 * sev) : 0.34 * sev;
-      const r2 = slot.def.shape === 'wedge' ? r1 * 0.65 : 0.22 * sev;
-      ctx.circle(sx, sy, r1);
-      ctx.circle(sx - jx * 0.45, sy - jy * 0.45, r2);
-      ctx.fill({ color: 0x090d16, alpha: 0.38 + 0.36 * sev });
-      if (hpRatio < 0.35) {
-        ctx.circle(sx, sy, r2 * 0.72);
-        ctx.fill({ color: 0x7c2d12, alpha: 0.35 });
-      }
-    }
     if (hpRatio > 0 && hpRatio < 0.999) {
+      const isWedge = slot.def.shape === 'wedge';
+      let cx = slot.localX_M;
+      let cy = slot.localY_M;
+      if (isWedge) {
+        const [v0, v1, v2] = getWedgeVertices(halfM - 0.06, slot.rotation);
+        cx += (v0.x + v1.x + v2.x) / 3;
+        cy += (v0.y + v1.y + v2.y) / 3;
+      }
+      if (hpRatio < 0.75) {
+        const sev = Math.min(1, (0.75 - hpRatio) / 0.6);
+        const h = Math.imul(slot.gx * 73 + 17, slot.gy * 131 + 29) >>> 0;
+        const jx = (((h & 0xf) / 15) - 0.5) * 0.52;
+        const jy = ((((h >> 4) & 0xf) / 15) - 0.5) * 0.52;
+        const sx = isWedge ? cx : cx + jx;
+        const sy = isWedge ? cy : cy + jy;
+        const r1 = isWedge ? Math.min(0.24, 0.28 * sev) : 0.34 * sev;
+        const r2 = isWedge ? r1 * 0.65 : 0.22 * sev;
+        ctx.circle(sx, sy, r1);
+        ctx.circle(sx - jx * 0.45, sy - jy * 0.45, r2);
+        ctx.fill({ color: 0x090d16, alpha: 0.38 + 0.36 * sev });
+        if (hpRatio < 0.35) {
+          ctx.circle(sx, sy, r2 * 0.72);
+          ctx.fill({ color: 0x7c2d12, alpha: 0.35 });
+        }
+      }
       const dmgAlpha = (1 - hpRatio) * 0.5;
-      const c = (halfM - 0.08) * 0.65;
+      const c = (halfM - 0.08) * (isWedge ? 0.34 : 0.65);
       fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, halfM - 0.02);
       ctx.fill({ color: 0x020617, alpha: dmgAlpha });
-      ctx.moveTo(slot.localX_M - c, slot.localY_M - c * 0.4);
-      ctx.lineTo(slot.localX_M - c * 0.1, slot.localY_M + c * 0.15);
-      ctx.lineTo(slot.localX_M + c * 0.8, slot.localY_M - c * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(cx - c, cy - c * 0.4);
+      ctx.lineTo(cx - c * 0.1, cy + c * 0.15);
+      ctx.lineTo(cx + c * 0.8, cy - c * 0.6);
       ctx.stroke({ width: 0.08, color: 0xf87171, alpha: 0.4 + (1 - hpRatio) * 0.5 });
     }
     if (slot.justRegrewS > 0) {

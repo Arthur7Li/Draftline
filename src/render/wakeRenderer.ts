@@ -5,7 +5,13 @@ import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { getShipArsenalFaction, resolveFactionTheme } from './factionTheme';
 import { QUALITY_PROFILES } from './qualityProfiles';
-import { computeKelvinWakePoint, WakeTrailBuffer, type KelvinWakeMetrics } from './wakeTrail';
+import {
+  computeForwardSpeed,
+  computeKelvinWakePoint,
+  isWakeSegmentContinuous,
+  WakeTrailBuffer,
+  type KelvinWakeMetrics,
+} from './wakeTrail';
 
 interface ShipWakeEntry {
   readonly buffer: WakeTrailBuffer;
@@ -113,7 +119,8 @@ export class WakeRenderer {
         state.simTimeS, entry.halfBeam_M, maxSamples,
       );
 
-      if (ship.speed_MS > 1.8) {
+      const fwdSpeed = computeForwardSpeed(ship.vx_MS, ship.vy_MS, simCos, simSin);
+      if (fwdSpeed > 1.8) {
         const drawX = ship.x_M - ship.vx_MS * lagS;
         const drawY = ship.y_M - ship.vy_MS * lagS;
         const drawRot = ship.rotationRad - ship.angvelRadS * lagS;
@@ -124,8 +131,8 @@ export class WakeRenderer {
         const bx = drawX + cos * (entry.bowOffset_M + 0.35);
         const by = drawY + sin * (entry.bowOffset_M + 0.35);
         const bowSpread = entry.halfBeam_M * 1.1;
-        const bowBack = Math.min(4.2, 1.4 + ship.speed_MS * 0.15);
-        const bowAlpha = Math.min(0.36, (ship.speed_MS - 1.5) * 0.035);
+        const bowBack = Math.min(4.2, 1.4 + fwdSpeed * 0.15);
+        const bowAlpha = Math.min(0.36, (fwdSpeed - 1.5) * 0.035);
 
         g.moveTo(bx - cos * bowBack + px * bowSpread, by - sin * bowBack + py * bowSpread);
         g.lineTo(bx, by);
@@ -167,17 +174,17 @@ export class WakeRenderer {
         const offB = entry.buffer.getSlotOffset(k + 1);
         const tA = data[offA + 5] ?? 0;
         const tB = data[offB + 5] ?? 0;
-        if (tA - tB > 0.35) continue;
+        const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
+        const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
+        if (!isWakeSegmentContinuous(xA, yA, tA, xB, yB, tB)) continue;
         const ageA = simTimeS - tA;
         if (ageA < minAge || ageA >= maxAge) continue;
         const ageB = simTimeS - tB;
-        if (ageB >= maxAgeS) continue;
+        if (ageB < 0 || ageB >= maxAgeS) continue;
 
-        const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
         const dxA = data[offA + 2] ?? 1; const dyA = data[offA + 3] ?? 0;
         const spdA = data[offA + 4] ?? 0; const beamA = data[offA + 6] ?? 1;
 
-        const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
         const dxB = data[offB + 2] ?? 1; const dyB = data[offB + 3] ?? 0;
         const spdB = data[offB + 4] ?? 0; const beamB = data[offB + 6] ?? 1;
 
@@ -208,17 +215,17 @@ export class WakeRenderer {
         const offB = entry.buffer.getSlotOffset(k + 1);
         const tA = data[offA + 5] ?? 0;
         const tB = data[offB + 5] ?? 0;
-        if (tA - tB > 0.35) continue;
+        const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
+        const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
+        if (!isWakeSegmentContinuous(xA, yA, tA, xB, yB, tB)) continue;
         const ageA = simTimeS - tA;
         if (ageA < minAge || ageA >= maxAge) continue;
         const ageB = simTimeS - tB;
-        if (ageB >= maxAgeS) continue;
+        if (ageB < 0 || ageB >= maxAgeS) continue;
 
-        const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
         const dxA = data[offA + 2] ?? 1; const dyA = data[offA + 3] ?? 0;
         const spdA = data[offA + 4] ?? 0; const beamA = data[offA + 6] ?? 1;
 
-        const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
         const dxB = data[offB + 2] ?? 1; const dyB = data[offB + 3] ?? 0;
         const spdB = data[offB + 4] ?? 0; const beamB = data[offB + 6] ?? 1;
 

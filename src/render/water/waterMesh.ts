@@ -58,6 +58,9 @@ export class WaterMesh {
       resources: { waterUniforms: this.uniforms },
     });
     this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
+    for (let i = 0; i < MAX_SHADER_ISLANDS; i += 1) {
+      this.candidates.push({ x_M: 0, y_M: 0, radius_M: 0, kind: 0, distSq: 0 });
+    }
     this.parentLayer.addChild(this.mesh);
   }
 
@@ -86,7 +89,7 @@ export class WaterMesh {
     this.screenVec[0] = w;
     this.screenVec[1] = h;
     this.uniforms.uniforms.uPpm = cam.pixelsPerMeter;
-    this.uniforms.uniforms.uTime = state.simTimeS % 1000;
+    this.uniforms.uniforms.uTime = state.simTimeS;
     this.uniforms.uniforms.uOctaves = QUALITY_PROFILES[quality].waterOctaves;
 
     const moved =
@@ -99,6 +102,48 @@ export class WaterMesh {
     }
   }
 
+  private insertCandidate(
+    x: number,
+    y: number,
+    r: number,
+    kind: number,
+    cx: number,
+    cy: number,
+    viewRadius_M: number,
+    used: number,
+  ): number {
+    const dx = x - cx;
+    const dy = y - cy;
+    const dSq = dx * dx + dy * dy;
+    const maxRange = viewRadius_M + r * 1.8;
+    if (dSq > maxRange * maxRange) return used;
+
+    if (used < MAX_SHADER_ISLANDS) {
+      const slot = this.candidates[used];
+      if (slot !== undefined) {
+        slot.x_M = x; slot.y_M = y; slot.radius_M = r; slot.kind = kind; slot.distSq = dSq;
+      }
+      return used + 1;
+    }
+
+    let farthestIdx = 0;
+    let maxDistSq = -1;
+    for (let i = 0; i < MAX_SHADER_ISLANDS; i += 1) {
+      const entry = this.candidates[i];
+      if (entry !== undefined && entry.distSq > maxDistSq) {
+        maxDistSq = entry.distSq;
+        farthestIdx = i;
+      }
+    }
+    if (dSq < maxDistSq) {
+      const target = this.candidates[farthestIdx];
+      if (target !== undefined) {
+        target.x_M = x; target.y_M = y; target.radius_M = r; target.kind = kind; target.distSq = dSq;
+      }
+    }
+    return used;
+  }
+
   private refreshVisibleFeatures(state: ReadonlyWorldState, cam: ReadonlyCameraView): void {
     this.lastTerrainRev = state.terrainRevision;
     this.lastPortRev = state.portRevision;
@@ -109,35 +154,17 @@ export class WaterMesh {
     const viewRadius_M = Math.hypot(cam.viewportWidthPx, cam.viewportHeightPx) * 0.5 / Math.max(0.25, cam.pixelsPerMeter) + 90;
     let used = 0;
 
-    const pushCandidate = (x: number, y: number, r: number, kind: number): void => {
-      const dx = x - cam.centerX_M;
-      const dy = y - cam.centerY_M;
-      const dist = Math.hypot(dx, dy);
-      if (dist > viewRadius_M + r * 1.8) return;
-      const dSq = dx * dx + dy * dy;
-      let slot = this.candidates[used];
-      if (slot === undefined) {
-        slot = { x_M: x, y_M: y, radius_M: r, kind, distSq: dSq };
-        this.candidates.push(slot);
-      } else {
-        slot.x_M = x; slot.y_M = y; slot.radius_M = r; slot.kind = kind; slot.distSq = dSq;
-      }
-      used += 1;
-    };
-
     for (let i = 0; i < state.obstacles.length; i += 1) {
       const obs = state.obstacles[i];
-      if (obs !== undefined) pushCandidate(obs.x_M, obs.y_M, obs.radius_M, 0);
+      if (obs !== undefined) {
+        used = this.insertCandidate(obs.x_M, obs.y_M, obs.radius_M, 0, cam.centerX_M, cam.centerY_M, viewRadius_M, used);
+      }
     }
     for (let i = 0; i < state.ports.length; i += 1) {
       const port = state.ports[i];
-      if (port !== undefined) pushCandidate(port.x_M, port.y_M, port.radius_M, 1);
-    }
-
-    if (used > MAX_SHADER_ISLANDS) {
-      this.candidates.length = used;
-      this.candidates.sort((a, b) => a.distSq - b.distSq);
-      used = MAX_SHADER_ISLANDS;
+      if (port !== undefined) {
+        used = this.insertCandidate(port.x_M, port.y_M, port.radius_M, 1, cam.centerX_M, cam.centerY_M, viewRadius_M, used);
+      }
     }
 
     for (let i = 0; i < used; i += 1) {

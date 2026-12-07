@@ -3,6 +3,8 @@ export const WAKE_STRIDE = 7;
 export const WAKE_SAMPLE_INTERVAL_S = 0.08;
 export const MIN_WAKE_SPEED_MS = 0.6;
 export const KELVIN_TAN = 0.3535; // tan(19.47 deg) Kelvin wake half-angle
+export const MAX_WAKE_SEGMENT_DIST_SQ_M2 = 400; // 20 m max single-interval jump (breaks Fast-Transit streaks)
+export const MAX_WAKE_SEGMENT_DT_S = 0.35;
 
 export interface KelvinWakeMetrics {
   lateral_M: number;
@@ -93,4 +95,28 @@ export function computeKelvinWakePoint(
   out.alpha = fade * fade;
   out.washHalfWidth_M = halfBeam_M * (0.38 + 0.55 * (1 - fade));
   return out;
+}
+
+export function computeForwardSpeed(
+  vx_MS: number,
+  vy_MS: number,
+  cosHeading: number,
+  sinHeading: number,
+): number {
+  return vx_MS * cosHeading + vy_MS * sinHeading;
+}
+
+export function isWakeSegmentContinuous(
+  xA: number,
+  yA: number,
+  tA: number,
+  xB: number,
+  yB: number,
+  tB: number,
+): boolean {
+  const dt = tA - tB;
+  if (dt < 0 || dt > MAX_WAKE_SEGMENT_DT_S) return false;
+  const dx = xA - xB;
+  const dy = yA - yB;
+  return dx * dx + dy * dy <= MAX_WAKE_SEGMENT_DIST_SQ_M2;
 }

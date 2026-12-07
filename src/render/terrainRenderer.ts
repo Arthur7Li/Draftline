@@ -88,6 +88,7 @@ export class TerrainRenderer {
   private drawnPortRegistryRev = -1;
   private drawnPortColorblind = false;
   private drawnDynamicRevision = -1;
+  private dynamicHadAnim = false;
   private colorblindTeams = false;
 
   constructor(worldLayer: Container, terrainShadowLayer: Container) {
@@ -111,6 +112,7 @@ export class TerrainRenderer {
     this.drawnPortRevision = -1;
     this.drawnPortRegistryRev = -1;
     this.drawnDynamicRevision = -1;
+    this.dynamicHadAnim = false;
     this.islandGraphics.clear();
     this.portStaticGraphics.clear();
     this.portDynamicGraphics.clear();
@@ -137,11 +139,25 @@ export class TerrainRenderer {
       drawStaticPorts(this.portStaticGraphics, this.portShadowGraphics, state.ports, this.colorblindTeams);
     }
 
-    const needsAnim = state.ports.some(
-      (p) => p.captureState !== 'secure' || p.turrets.length > 0 || p.buildProgress > 0 || p.convoyBonusStacks > 0,
-    );
-    if (this.drawnDynamicRevision !== state.portRevision || needsAnim) {
+    let needsAnim = false;
+    for (let i = 0; i < state.ports.length; i += 1) {
+      const p = state.ports[i];
+      if (
+        p !== undefined &&
+        (p.captureState !== 'secure' ||
+          p.captureProgress > 0.01 ||
+          p.turrets.length > 0 ||
+          p.buildProgress > 0 ||
+          p.convoyBonusStacks > 0 ||
+          p.upgradeInvestedC > 0)
+      ) {
+        needsAnim = true;
+        break;
+      }
+    }
+    if (this.drawnDynamicRevision !== state.portRevision || needsAnim || this.dynamicHadAnim) {
       this.drawnDynamicRevision = state.portRevision;
+      this.dynamicHadAnim = needsAnim;
       drawDynamicPortOverlays(this.portDynamicGraphics, state.ports, state.simTimeS, this.colorblindTeams);
     }
   }

@@ -120,6 +120,7 @@ export class OilSlickRenderer {
       g.fill({ color: 0x0b1220, alpha: fade * 0.48 });
 
       // Subtle iridescent petrol-sheen arcs
+      g.beginPath();
       g.arc(slot.x_M + age * 0.12, slot.y_M + age * 0.05, r * 0.56, slot.angleRad - 0.7, slot.angleRad + 0.8);
       g.stroke({ width: 0.32, color: 0x38bdf8, alpha: fade * 0.15 });
       g.beginPath();

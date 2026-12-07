@@ -8,10 +8,11 @@ import { computeWindDriftedPos, ProjectileTrailBuffer, type TrailPointOut } from
 interface ProjectileTrailEntry {
   readonly buffer: ProjectileTrailBuffer;
   readonly isTorpedo: boolean;
-  readonly color: number;
-  readonly sprinting: boolean;
+  readonly isSam: boolean;
   alive: boolean;
 }
+
+type AirPassMode = 'standard' | 'sam' | 'sprint';
 
 const BUCKET_COUNT = 3;
 const BUCKET_FADES: readonly number[] = [0.85, 0.48, 0.18];
@@ -82,8 +83,7 @@ export class TrailRenderer {
         entry = {
           buffer: new ProjectileTrailBuffer(),
           isTorpedo: isTorp,
-          color: p.style === 'sam_interceptor' ? 0xd1fae5 : 0xcbd5e1,
-          sprinting: p.sprinting,
+          isSam: p.style === 'sam_interceptor',
           alive: true,
         };
         this.trails.set(p.id, entry);
@@ -114,6 +114,18 @@ export class TrailRenderer {
   }
 
   private drawAirBucket(bucket: number, fade: number, simTimeS: number, maxAgeS: number): void {
+    this.drawAirPass(bucket, fade, simTimeS, maxAgeS, 'standard');
+    this.drawAirPass(bucket, fade, simTimeS, maxAgeS, 'sam');
+    this.drawAirPass(bucket, fade, simTimeS, maxAgeS, 'sprint');
+  }
+
+  private drawAirPass(
+    bucket: number,
+    fade: number,
+    simTimeS: number,
+    maxAgeS: number,
+    mode: AirPassMode,
+  ): void {
     const g = this.airGraphics;
     const minAge = (bucket / BUCKET_COUNT) * maxAgeS;
     const maxAge = ((bucket + 1) / BUCKET_COUNT) * maxAgeS;
@@ -122,6 +134,8 @@ export class TrailRenderer {
     g.beginPath();
     for (const entry of this.trails.values()) {
       if (entry.isTorpedo) continue;
+      if (mode === 'sam' && !entry.isSam) continue;
+      if (mode !== 'sam' && entry.isSam) continue;
       const count = entry.buffer.getCount();
       if (count < 2) continue;
       const data = entry.buffer.data;
@@ -129,9 +143,11 @@ export class TrailRenderer {
       for (let k = 0; k < count - 1; k += 1) {
         const offA = entry.buffer.getSlotOffset(k);
         const offB = entry.buffer.getSlotOffset(k + 1);
+        if (mode === 'sprint' && (data[offA + 3] ?? 0) < 0.5) continue;
+        if (mode === 'standard' && (data[offA + 3] ?? 0) >= 0.5) continue;
         const ageA = simTimeS - (data[offA + 2] ?? 0);
         const ageB = simTimeS - (data[offB + 2] ?? 0);
-        if (ageA < minAge || ageA >= maxAge || ageB >= maxAgeS) continue;
+        if (ageA < minAge || ageA >= maxAge || ageB < 0 || ageB >= maxAgeS) continue;
 
         computeWindDriftedPos(data[offA] ?? 0, data[offA + 1] ?? 0, ageA, AMBIENT_WIND_X_MS, AMBIENT_WIND_Y_MS, this.ptA);
         computeWindDriftedPos(data[offB] ?? 0, data[offB + 1] ?? 0, ageB, AMBIENT_WIND_X_MS, AMBIENT_WIND_Y_MS, this.ptB);
@@ -140,9 +156,11 @@ export class TrailRenderer {
         hasSegments = true;
       }
     }
-    if (hasSegments) {
-      g.stroke({ width: 0.34 + bucket * 0.22, color: 0xcbd5e1, alpha: fade * 0.42, cap: 'round' });
-    }
+    if (!hasSegments) return;
+    const width = mode === 'sam' ? 0.24 + bucket * 0.16 : mode === 'sprint' ? 0.44 + bucket * 0.24 : 0.34 + bucket * 0.22;
+    const color = mode === 'sam' ? 0xd1fae5 : mode === 'sprint' ? 0xfef3c7 : 0xcbd5e1;
+    const alphaMult = mode === 'sam' ? 0.48 : mode === 'sprint' ? 0.52 : 0.42;
+    g.stroke({ width, color, alpha: fade * alphaMult, cap: 'round' });
   }
 
   private drawTorpBucket(bucket: number, fade: number, simTimeS: number, maxAgeS: number): void {

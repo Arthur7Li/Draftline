@@ -46,6 +46,7 @@ export class SceneRenderer {
   private fpsUpdateCooldownS = 0;
   private lastVisualSeq = 0;
   private lastSimTimeS = -1;
+  private lastFlagshipId = -1;
 
   constructor(viewport: Viewport, initialSettings: GraphicsSettings = DEFAULT_GRAPHICS_SETTINGS) {
     this.viewport = viewport;
@@ -67,7 +68,7 @@ export class SceneRenderer {
     this.fpsText = new Text({
       text: '',
       style: new TextStyle({
-        fontFamily: 'monospace',
+        fontFamily: 'JetBrains Mono Variable',
         fontSize: 12,
         fill: 0x67e8f9,
         stroke: { color: 0x020617, width: 3 },
@@ -142,6 +143,7 @@ export class SceneRenderer {
   resetCaches(): void {
     this.lastVisualSeq = 0;
     this.lastSimTimeS = -1;
+    this.lastFlagshipId = -1;
     this.waterMesh.resetCaches();
     this.terrainRenderer.resetCaches();
     this.wakeRenderer.resetCaches();
@@ -163,6 +165,8 @@ export class SceneRenderer {
       this.cameraTrauma.reset();
       this.damageEmitter.resetCaches();
       this.oilSlickRenderer.resetCaches();
+      this.wakeRenderer.resetCaches();
+      this.trailRenderer.resetCaches();
     }
     this.lastSimTimeS = state.simTimeS;
 
@@ -185,7 +189,19 @@ export class SceneRenderer {
     }
   }
 
+  private triggerShipRecoil(state: ReadonlyWorldState, shipId: number, x_M: number, y_M: number): void {
+    if (shipId < 0) return;
+    for (let s = 0; s < state.ships.length; s += 1) {
+      const ship = state.ships[s];
+      if (ship !== undefined && ship.id === shipId) {
+        this.shipRenderer.triggerMuzzleRecoil(ship, x_M, y_M, state.simTimeS);
+        return;
+      }
+    }
+  }
+
   private drainVisualEvents(state: ReadonlyWorldState): void {
+    if (state.flagship !== null) this.lastFlagshipId = state.flagship.id;
     const ring = state.visualEvents;
     if (ring.latestSeq < this.lastVisualSeq) {
       this.lastVisualSeq = 0;
@@ -196,7 +212,7 @@ export class SceneRenderer {
       this.cameraTrauma.reset();
     }
     if (ring.latestSeq === this.lastVisualSeq) return;
-    const ownShipId = state.flagship?.id ?? -1;
+    const ownShipId = state.flagship?.id ?? this.lastFlagshipId;
     const cam = this.viewport.getCameraView();
     const startSeq = Math.max(this.lastVisualSeq + 1, ring.latestSeq - ring.capacity + 1);
 
@@ -205,20 +221,13 @@ export class SceneRenderer {
       if (ev === undefined || ev.seq !== seq) continue;
       this.fxSystem.emitEvent(ev);
       if (ev.kind === 'muzzle') {
-        if (ev.shipId >= 0) {
-          for (let s = 0; s < state.ships.length; s += 1) {
-            const ship = state.ships[s];
-            if (ship !== undefined && ship.id === ev.shipId) {
-              this.shipRenderer.triggerMuzzleRecoil(ship, ev.x_M, ev.y_M, state.simTimeS);
-              break;
-            }
-          }
-        }
+        this.triggerShipRecoil(state, ev.shipId, ev.x_M, ev.y_M);
         if (ev.shipId === ownShipId && ev.scale >= 1.35) {
           this.cameraTrauma.addTrauma(Math.min(0.18, ev.scale * 0.07));
           this.cameraTrauma.addZoomPunch(0.012);
         }
       } else if (ev.kind === 'launch') {
+        this.triggerShipRecoil(state, ev.shipId, ev.x_M, ev.y_M);
         if (ev.shipId === ownShipId && ev.scale >= 1.35) {
           this.cameraTrauma.addTrauma(0.08);
           this.cameraTrauma.addZoomPunch(0.008);
@@ -240,6 +249,7 @@ export class SceneRenderer {
           this.cameraTrauma.addTrauma(Math.min(0.65, (0.28 + ev.scale * 0.05) * att));
         }
         if (ev.shipId === ownShipId) this.cameraTrauma.addZoomPunch(0.02);
+        if (state.flagship === null && ev.shipId === this.lastFlagshipId) this.lastFlagshipId = -1;
       }
     }
     this.lastVisualSeq = ring.latestSeq;
