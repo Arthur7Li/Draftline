@@ -13,6 +13,13 @@ import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
 import { collectExplosionSplashHits, type DebrisSplashHit, type SplashHit } from './splash';
 import type { ProjectileSpawnParams } from './turrets';
+import {
+  emitProjectileHitVisualEvents,
+  emitProjectileSpawnVisualEvent,
+  isShipSlotArmor,
+  isWaterSplashOnExpiryStyle,
+  type VisualEventRing,
+} from './visualEvents';
 import type { ColliderSlotRef } from './worldTypes';
 
 export interface DebrisDamageHost {
@@ -81,6 +88,10 @@ export class ProjectileManager {
   private filterIsObstacle: ((handle: number) => boolean) | undefined;
   private filterPierced: readonly number[] | undefined;
   private filterSamOnly = false;
+  private visualEvents: VisualEventRing | undefined;
+
+  constructor(visualEvents?: VisualEventRing) { this.visualEvents = visualEvents; }
+  setVisualEvents(visualEvents: VisualEventRing): void { this.visualEvents = visualEvents; }
 
   private readonly rayPredicate = (collider: RAPIER.Collider): boolean => {
     if (this.filterPierced !== undefined && this.filterPierced.includes(collider.handle)) return false;
@@ -114,6 +125,7 @@ export class ProjectileManager {
       sprinting: false,
       piercedHandles: [],
     });
+    emitProjectileSpawnVisualEvent(this.visualEvents, params.style, params.x_M, params.y_M, params.vx_MS, params.vy_MS, params.damage, params.splashRadius_M, params.color, params.ownerShipId);
   }
 
   step(
@@ -144,12 +156,14 @@ export class ProjectileManager {
       const proj = this.projectiles[i];
       if (proj === undefined) continue;
       if (proj.interceptable && proj.projectileHp <= 0) {
-        this.pushBurst(nextEntityId(), proj.x_M, proj.y_M, 1.5, 0.22, 0xfef08a); swapPop(this.projectiles, i); continue;
+        this.pushInterceptBurst(nextEntityId(), proj.x_M, proj.y_M, proj, 1.5, 0.22, 0xfef08a, 1.0);
+        swapPop(this.projectiles, i); continue;
       }
       if (proj.style !== 'missile' && proj.style !== 'hypersonic') {
         const pdHit = tryInterceptOrdnance(proj, dt, this.projectiles, friendlyFire);
         if (pdHit !== null) {
-          this.pushBurst(nextEntityId(), pdHit.hx, pdHit.hy, proj.style === 'torpedo' ? 1.8 : 0.85, proj.style === 'torpedo' ? 0.24 : 0.14, proj.style === 'torpedo' ? 0x2dd4bf : 0xfef08a);
+          const isTorp = proj.style === 'torpedo';
+          this.pushInterceptBurst(nextEntityId(), pdHit.hx, pdHit.hy, proj, isTorp ? 1.8 : 0.85, isTorp ? 0.24 : 0.14, isTorp ? 0x2dd4bf : 0xfef08a, isTorp ? 1.8 : 0.9);
           if (pdHit.destroySelf) { swapPop(this.projectiles, i); continue; }
         }
       }
@@ -159,14 +173,18 @@ export class ProjectileManager {
       const proj = this.projectiles[i];
       if (proj === undefined) continue;
       if (proj.interceptable && proj.projectileHp <= 0) {
-        this.pushBurst(nextEntityId(), proj.x_M, proj.y_M, 1.5, 0.22, 0xfef08a); swapPop(this.projectiles, i); continue;
+        this.pushInterceptBurst(nextEntityId(), proj.x_M, proj.y_M, proj, 1.5, 0.22, 0xfef08a, 1.0);
+        swapPop(this.projectiles, i); continue;
       }
       if (this.stepProjectileRay(proj, dt, rapierWorld, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost, onCheckPortTurretHit)) {
         swapPop(this.projectiles, i); continue;
       }
       if (!proj.surfaced) updateTorpedoSurfacing(proj, ships, friendlyFire);
       proj.ageS += dt;
-      if (proj.ageS >= proj.lifetimeS) swapPop(this.projectiles, i);
+      if (proj.ageS >= proj.lifetimeS) {
+        if (isWaterSplashOnExpiryStyle(proj.style)) this.visualEvents?.push('water_splash', proj.x_M, proj.y_M, Math.atan2(proj.vy_MS, proj.vx_MS), Math.max(0.6, Math.min(2.0, proj.damage / 30)), 0xe0f2fe, -1, false);
+        swapPop(this.projectiles, i);
+      }
     }
   }
 
@@ -192,7 +210,9 @@ export class ProjectileManager {
       const segEndY = proj.y_M + uy * (hit !== null ? hit.timeOfImpact : remaining);
       const turretHit = isSam ? null : onCheckPortTurretHit?.(proj.faction, proj.x_M, proj.y_M, segEndX, segEndY, proj.damage, proj.ownerShipId);
       if (turretHit !== null && turretHit !== undefined) {
-        this.pushBurst(nextEntityId(), turretHit.hx, turretHit.hy, 1.3, 0.22, proj.color); return true;
+        this.pushBurst(nextEntityId(), turretHit.hx, turretHit.hy, 1.3, 0.22, proj.color);
+        this.visualEvents?.push('hull_hit', turretHit.hx, turretHit.hy, Math.atan2(uy, ux), 1.2, proj.color, -1, true);
+        return true;
       }
       if (hit === null) { proj.x_M = segEndX; proj.y_M = segEndY; return false; }
       const destroyed = this.resolveHit(proj, ux, uy, segEndX, segEndY, hit.collider, ships, lookupSlot, damageSlot, nextEntityId, friendlyFire, debrisHost);
@@ -203,6 +223,10 @@ export class ProjectileManager {
     return false;
   }
 
+  private pushInterceptBurst(id: number, x_M: number, y_M: number, proj: InternalProjectile, radius_M: number, durationS: number, color: number, scale: number): void {
+    this.pushBurst(id, x_M, y_M, radius_M, durationS, color);
+    this.visualEvents?.push('intercept', x_M, y_M, Math.atan2(proj.vy_MS, proj.vx_MS), scale, color, proj.ownerShipId, false);
+  }
   private pushBurst(id: number, x_M: number, y_M: number, radius_M: number, durationS: number, color: number): void {
     this.bursts.push({ id, x_M, y_M, radius_M, ageS: 0, durationS, color });
   }
@@ -247,6 +271,8 @@ export class ProjectileManager {
     }
     const hasSplash = proj.splashRadius_M > 0;
     this.pushBurst(nextEntityId(), hx, hy, hasSplash ? proj.splashRadius_M : 0.9, hasSplash ? 0.34 : 0.16, proj.color);
+    const armored = directRef !== undefined && isShipSlotArmor(ships, directRef.shipId, directRef.slotIndex);
+    emitProjectileHitVisualEvents(this.visualEvents, hx, hy, ux, uy, proj.damage, proj.splashRadius_M, proj.color, directRef?.shipId ?? -1, directDebris !== undefined, armored);
     if ((directRef !== undefined || directDebris !== undefined) && proj.pierceRemaining > 0) {
       proj.pierceRemaining -= 1;
       proj.damage *= 0.65;
@@ -258,21 +284,10 @@ export class ProjectileManager {
 
   fillViews(outProjectiles: ReadonlyProjectileView[], outBursts: ReadonlyImpactBurstView[]): void {
     outProjectiles.length = 0;
-    for (let i = 0; i < this.projectiles.length; i += 1) {
-      const p = this.projectiles[i];
-      if (p !== undefined) outProjectiles.push(p);
-    }
+    for (let i = 0; i < this.projectiles.length; i += 1) { const p = this.projectiles[i]; if (p !== undefined) outProjectiles.push(p); }
     outBursts.length = 0;
-    for (let i = 0; i < this.bursts.length; i += 1) {
-      const b = this.bursts[i];
-      if (b !== undefined) outBursts.push(b);
-    }
+    for (let i = 0; i < this.bursts.length; i += 1) { const b = this.bursts[i]; if (b !== undefined) outBursts.push(b); }
   }
 
-  clear(): void {
-    this.projectiles.length = 0;
-    this.bursts.length = 0;
-    this.splashBuffer.length = 0;
-    this.debrisSplashBuffer.length = 0;
-  }
+  clear(): void { this.projectiles.length = 0; this.bursts.length = 0; this.splashBuffer.length = 0; this.debrisSplashBuffer.length = 0; }
 }

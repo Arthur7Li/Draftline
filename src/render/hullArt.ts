@@ -1,0 +1,254 @@
+import type { GraphicsContext } from 'pixi.js';
+import { getWedgeVertices } from '../data/blocks';
+import type { BlockDef, BlockRotation } from '../schemas/block';
+import type { FactionVisualTheme } from '../schemas/visualTheme';
+import { CELL_SIZE_M } from '../sim/constants';
+import type { FactionId } from '../sim/shipTypes';
+import { getTeamColor } from './factionTheme';
+import {
+  camoTone,
+  computeExposedEdges,
+  computeInteriorEdges,
+  type HullCell,
+  type HullEdge,
+} from './hullGeometry';
+import { drawGhostBlock } from './vectorShapes';
+import { drawBlockEmblem, drawWeaponBase } from './weaponShapes';
+
+export interface HullSlotInput {
+  readonly gx: number;
+  readonly gy: number;
+  readonly localX_M: number;
+  readonly localY_M: number;
+  readonly def: BlockDef;
+  readonly rotation: BlockRotation;
+  readonly alive: boolean;
+  readonly hp: number;
+  readonly justRegrewS: number;
+}
+
+export interface HullArtOptions {
+  readonly colorblind: boolean;
+  readonly debug: boolean;
+}
+
+const cellsScratch: HullCell[] = [];
+const exposedScratch: HullEdge[] = [];
+const interiorScratch: HullEdge[] = [];
+
+function fillCellPolygon(
+  ctx: GraphicsContext,
+  shape: BlockDef['shape'],
+  rotation: BlockRotation,
+  cx: number,
+  cy: number,
+  half: number,
+): void {
+  if (shape === 'wedge') {
+    const [v0, v1, v2] = getWedgeVertices(half, rotation);
+    ctx.poly([cx + v0.x, cy + v0.y, cx + v1.x, cy + v1.y, cx + v2.x, cy + v2.y]);
+  } else {
+    ctx.rect(cx - half, cy - half, half * 2, half * 2);
+  }
+}
+
+function drawCellCamo(
+  ctx: GraphicsContext,
+  slot: HullSlotInput,
+  theme: FactionVisualTheme,
+  halfM: number,
+): void {
+  if (theme.camo === 'none') return;
+  const altColor = theme.camoAlt ?? theme.deck;
+
+  if (slot.def.shape === 'wedge') {
+    const tone = camoTone(slot.gx, slot.gy, 0, theme.camo);
+    if (tone === 0) return;
+    fillCellPolygon(ctx, 'wedge', slot.rotation, slot.localX_M, slot.localY_M, halfM);
+    ctx.fill({ color: tone === 1 ? altColor : theme.deck, alpha: tone === 1 ? 0.65 : 0.55 });
+    return;
+  }
+
+  if (theme.camo === 'splinter') {
+    const t0 = camoTone(slot.gx, slot.gy, 0, 'splinter');
+    const t1 = camoTone(slot.gx, slot.gy, 1, 'splinter');
+    const flip = ((slot.gx + slot.gy) & 1) !== 0;
+    const x0 = slot.localX_M - halfM;
+    const y0 = slot.localY_M - halfM;
+    const x1 = slot.localX_M + halfM;
+    const y1 = slot.localY_M + halfM;
+    if (t0 !== 0) {
+      ctx.poly(flip ? [x0, y0, x1, y0, x0, y1] : [x0, y0, x1, y0, x1, y1]);
+      ctx.fill({ color: t0 === 1 ? altColor : theme.deck, alpha: t0 === 1 ? 0.65 : 0.55 });
+    }
+    if (t1 !== 0) {
+      ctx.poly(flip ? [x1, y0, x1, y1, x0, y1] : [x0, y0, x1, y1, x0, y1]);
+      ctx.fill({ color: t1 === 1 ? altColor : theme.deck, alpha: t1 === 1 ? 0.65 : 0.55 });
+    }
+    return;
+  }
+
+  const subSize = halfM;
+  for (let sx = 0; sx < 2; sx += 1) {
+    for (let sy = 0; sy < 2; sy += 1) {
+      const tone = camoTone(slot.gx, slot.gy, sx * 2 + sy, theme.camo);
+      if (tone === 0) continue;
+      ctx.rect(
+        slot.localX_M - halfM + sx * subSize,
+        slot.localY_M - halfM + sy * subSize,
+        subSize,
+        subSize,
+      );
+      ctx.fill({ color: tone === 1 ? altColor : theme.deck, alpha: tone === 1 ? 0.62 : 0.5 });
+    }
+  }
+}
+
+/**
+ * Builds continuous merged-hull procedural warship art into a shared Pixi GraphicsContext.
+ */
+export function buildHullContext(
+  ctx: GraphicsContext,
+  slots: readonly HullSlotInput[],
+  theme: FactionVisualTheme,
+  team: FactionId,
+  opts: HullArtOptions,
+): void {
+  ctx.clear();
+  const halfM = CELL_SIZE_M * 0.5;
+  const fillHalf = halfM + 0.015;
+  const teamColor = getTeamColor(team, opts.colorblind);
+
+  cellsScratch.length = 0;
+  let maxBowX = -Infinity;
+  let bowYSum = 0;
+  let bowCount = 0;
+
+  // 1. Continuous base hull fills + faction camo
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i];
+    if (slot === undefined) continue;
+    cellsScratch.push({
+      gx: slot.gx,
+      gy: slot.gy,
+      shape: slot.def.shape,
+      rotation: slot.rotation,
+      category: slot.def.category,
+      alive: slot.alive,
+    });
+    if (!slot.alive) continue;
+
+    if (slot.localX_M > maxBowX + 1e-3) {
+      maxBowX = slot.localX_M;
+      bowYSum = slot.localY_M;
+      bowCount = 1;
+    } else if (Math.abs(slot.localX_M - maxBowX) <= 1e-3) {
+      bowYSum += slot.localY_M;
+      bowCount += 1;
+    }
+
+    const baseColor = slot.def.category === 'armor' || slot.def.category === 'core'
+      ? theme.deck
+      : theme.hullBase;
+    fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, fillHalf);
+    ctx.fill({ color: baseColor, alpha: 0.98 });
+    drawCellCamo(ctx, slot, theme, fillHalf);
+  }
+
+  // 2. Deck emblems & weapon bases
+  const detailInset = halfM - 0.08;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i];
+    if (slot === undefined || !slot.alive) continue;
+    if (slot.def.category === 'turret') {
+      drawWeaponBase(ctx, slot.def, slot.localX_M, slot.localY_M, detailInset);
+    } else {
+      drawBlockEmblem(ctx, slot.def, slot.rotation, slot.localX_M, slot.localY_M, detailInset, team);
+    }
+  }
+
+  // 3. Subtle interior deck panel lines
+  computeInteriorEdges(cellsScratch, interiorScratch);
+  if (interiorScratch.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < interiorScratch.length; i += 1) {
+      const e = interiorScratch[i];
+      if (e !== undefined) { ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1); }
+    }
+    ctx.stroke({ width: 0.06, color: theme.trim, alpha: 0.16 });
+  }
+
+  // 4. Light-side bevel + 5. Continuous outer hull trim & team IFF rim
+  computeExposedEdges(cellsScratch, exposedScratch);
+  if (exposedScratch.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < exposedScratch.length; i += 1) {
+      const e = exposedScratch[i];
+      if (e !== undefined && e.nx + e.ny < -0.1) {
+        ctx.moveTo(e.x0 - e.nx * 0.14, e.y0 - e.ny * 0.14);
+        ctx.lineTo(e.x1 - e.nx * 0.14, e.y1 - e.ny * 0.14);
+      }
+    }
+    ctx.stroke({ width: 0.11, color: 0xffffff, alpha: 0.18, cap: 'round' });
+
+    ctx.beginPath();
+    for (let i = 0; i < exposedScratch.length; i += 1) {
+      const e = exposedScratch[i];
+      if (e !== undefined && e.nx + e.ny > 0.1) {
+        ctx.moveTo(e.x0 - e.nx * 0.14, e.y0 - e.ny * 0.14);
+        ctx.lineTo(e.x1 - e.nx * 0.14, e.y1 - e.ny * 0.14);
+      }
+    }
+    ctx.stroke({ width: 0.13, color: 0x000000, alpha: 0.24, cap: 'round' });
+
+    ctx.beginPath();
+    for (let i = 0; i < exposedScratch.length; i += 1) {
+      const e = exposedScratch[i];
+      if (e !== undefined) { ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1); }
+    }
+    ctx.stroke({ width: 0.15, color: theme.trim, alpha: 0.96, cap: 'round' });
+
+    ctx.beginPath();
+    for (let i = 0; i < exposedScratch.length; i += 1) {
+      const e = exposedScratch[i];
+      if (e !== undefined) {
+        ctx.moveTo(e.x0 + e.nx * 0.12, e.y0 + e.ny * 0.12);
+        ctx.lineTo(e.x1 + e.nx * 0.12, e.y1 + e.ny * 0.12);
+      }
+    }
+    ctx.stroke({ width: 0.10, color: teamColor, alpha: 0.88, cap: 'round' });
+  }
+
+  // 6. Bow IFF chevron
+  if (bowCount > 0) {
+    const bowX = maxBowX + halfM + 0.55;
+    const bowY = bowYSum / bowCount;
+    ctx.poly([bowX + 0.45, bowY, bowX - 0.18, bowY - 0.36, bowX - 0.04, bowY, bowX - 0.18, bowY + 0.36]);
+    ctx.fill({ color: teamColor, alpha: 0.9 });
+  }
+
+  // 7. Damage overlays, regrow flash, and debug ghosts
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i];
+    if (slot === undefined) continue;
+    if (!slot.alive) {
+      if (opts.debug) drawGhostBlock(ctx, slot.def, slot.rotation, slot.localX_M, slot.localY_M, halfM);
+      continue;
+    }
+    const hpRatio = slot.hp / slot.def.maxHp;
+    if (hpRatio > 0 && hpRatio < 0.999) {
+      const dmgAlpha = (1 - hpRatio) * 0.5;
+      const c = (halfM - 0.08) * 0.65;
+      fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, halfM - 0.02);
+      ctx.fill({ color: 0x020617, alpha: dmgAlpha });
+      ctx.moveTo(slot.localX_M - c, slot.localY_M - c * 0.4);
+      ctx.lineTo(slot.localX_M - c * 0.1, slot.localY_M + c * 0.15);
+      ctx.lineTo(slot.localX_M + c * 0.8, slot.localY_M - c * 0.6);
+      ctx.stroke({ width: 0.08, color: 0xf87171, alpha: 0.4 + (1 - hpRatio) * 0.5 });
+    }
+    if (slot.justRegrewS > 0) {
+      fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, halfM - 0.06);
+      ctx.stroke({ width: 0.14, color: 0x67e8f9, alpha: 0.92 });
+    }
+  }
+}

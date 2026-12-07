@@ -26,6 +26,7 @@ export class Viewport {
   private readonly container: HTMLElement;
   private readonly gridGraphics: Graphics;
   readonly worldLayer: Container;
+  readonly screenOverlayLayer: Container;
   private readonly resizeObserver: ResizeObserver;
   private centerX_M = 0;
   private centerY_M = 0;
@@ -59,8 +60,10 @@ export class Viewport {
     this.app = app;
     this.container = container;
     this.gridGraphics = new Graphics();
+    this.gridGraphics.visible = false;
     this.worldLayer = new Container();
-    this.app.stage.addChild(this.gridGraphics, this.worldLayer);
+    this.screenOverlayLayer = new Container();
+    this.app.stage.addChild(this.gridGraphics, this.worldLayer, this.screenOverlayLayer);
     this.resizeObserver = new ResizeObserver(() => { this.dirty = true; });
     this.resizeObserver.observe(this.container);
 
@@ -80,7 +83,7 @@ export class Viewport {
 
   static async create(container: HTMLElement): Promise<Viewport> {
     const app = new Application();
-    await app.init({ resizeTo: container, antialias: true, autoStart: false, backgroundColor: 0x07111a, autoDensity: true, resolution: window.devicePixelRatio || 1 });
+    await app.init({ resizeTo: container, preference: 'webgl', antialias: true, autoStart: false, backgroundColor: 0x07111a, autoDensity: true, resolution: window.devicePixelRatio || 1 });
     container.appendChild(app.canvas);
     return new Viewport(app, container);
   }
@@ -89,7 +92,7 @@ export class Viewport {
   setDebugBreakHandler(handler: ((worldX_M: number, worldY_M: number) => void) | null): void { this.onDebugBreakClick = handler; }
   getCanvas(): HTMLCanvasElement { return this.app.canvas; }
   isCursorOverCanvas(): boolean { return this.cursorOverCanvas; }
-  setGridVisible(visible: boolean): void { this.gridGraphics.visible = visible; }
+  setGridVisible(visible: boolean): void { this.gridGraphics.visible = visible; if (visible) this.dirty = true; else this.gridGraphics.clear(); }
   private clampCenter(): void {
     const limX = this.mode === 'drydock' ? 120 : this.maxPanX_M;
     const limY = this.mode === 'drydock' ? 120 : this.maxPanY_M;
@@ -140,13 +143,8 @@ export class Viewport {
 
   updateFollowTarget(worldX_M: number, worldY_M: number): void {
     if (!this.followEnabled || this.panning) return;
-    if (
-      Math.abs(this.centerX_M - worldX_M) > 1e-4 ||
-      Math.abs(this.centerY_M - worldY_M) > 1e-4
-    ) {
-      this.centerX_M = worldX_M;
-      this.centerY_M = worldY_M;
-      this.dirty = true;
+    if (Math.abs(this.centerX_M - worldX_M) > 1e-4 || Math.abs(this.centerY_M - worldY_M) > 1e-4) {
+      this.centerX_M = worldX_M; this.centerY_M = worldY_M; this.dirty = true;
     }
   }
 
@@ -271,10 +269,12 @@ export class Viewport {
       this.maxPanY_M = worldState.arenaBounds.halfHeight_M + 140;
     }
     if (this.dirty) {
-      drawReferenceGrid(this.gridGraphics, {
-        widthPx: this.app.screen.width, heightPx: this.app.screen.height, pixelsPerMeter: this.pixelsPerMeter,
-        worldToScreenX: this.worldToScreenX, worldToScreenY: this.worldToScreenY, screenToWorldX: this.screenToWorldX, screenToWorldY: this.screenToWorldY,
-      });
+      if (this.gridGraphics.visible) {
+        drawReferenceGrid(this.gridGraphics, {
+          widthPx: this.app.screen.width, heightPx: this.app.screen.height, pixelsPerMeter: this.pixelsPerMeter,
+          worldToScreenX: this.worldToScreenX, worldToScreenY: this.worldToScreenY, screenToWorldX: this.screenToWorldX, screenToWorldY: this.screenToWorldY,
+        });
+      }
       this.syncWorldLayerTransform(); this.dirty = false;
     }
     this.syncCameraView(); this.app.render();

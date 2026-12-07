@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
-import type { CombatRenderer } from '../render/combatRenderer';
-import type { ShipRenderer } from '../render/shipRenderer';
+import type { SceneRenderer } from '../render/sceneRenderer';
 import type { Viewport } from '../render/viewport';
 import type { PortDistributionMode, PortType } from '../schemas/campaign';
 import type { CampaignSave } from '../schemas/campaignSave';
@@ -15,7 +14,7 @@ import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSn
 import { HudWeaponGroups } from './HudWeaponGroups';
 
 interface HudProps {
-  readonly world: World; readonly viewport: Viewport; readonly shipRenderer: ShipRenderer; readonly combatRenderer: CombatRenderer;
+  readonly world: World; readonly viewport: Viewport; readonly sceneRenderer: SceneRenderer;
   readonly chartOpen: boolean; readonly onOpenDrydock: () => void; readonly onToggleChart: () => void; readonly onExitToMenu: () => void;
   readonly onSaveCampaign: (slotId: string, slotName: string) => CampaignSave | null;
   readonly onLoadCampaign: (save: CampaignSave) => void;
@@ -23,14 +22,14 @@ interface HudProps {
 }
 
 export function Hud({
-  world, viewport, shipRenderer, combatRenderer, chartOpen, onOpenDrydock, onToggleChart, onExitToMenu, onSaveCampaign, onLoadCampaign, onModalPaused,
+  world, viewport, sceneRenderer, chartOpen, onOpenDrydock, onToggleChart, onExitToMenu, onSaveCampaign, onLoadCampaign, onModalPaused,
 }: HudProps) {
-  const [snap, setSnap] = useState<HudSnapshot>(() => captureHudSnapshot(world, viewport, shipRenderer));
+  const [snap, setSnap] = useState<HudSnapshot>(() => captureHudSnapshot(world, viewport, sceneRenderer));
   const [arenaEnemyFaction, setArenaEnemyFaction] = useState<ArsenalFactionId | 'mixed'>('mixed');
   const [showSaves, setShowSaves] = useState(false);
   const refresh = useCallback(() => {
-    setSnap(captureHudSnapshot(world, viewport, shipRenderer));
-  }, [world, viewport, shipRenderer]);
+    setSnap(captureHudSnapshot(world, viewport, sceneRenderer));
+  }, [world, viewport, sceneRenderer]);
 
   useEffect(() => {
     const id = window.setInterval(refresh, 100);
@@ -241,7 +240,7 @@ export function Hud({
           <button type="button" onClick={() => { viewport.toggleFollow(); refresh(); }} className={`cursor-pointer rounded border px-2.5 py-1.5 font-medium ${snap.followEnabled ? 'border-emerald-600/70 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/70' : 'border-slate-600 bg-slate-800/80 text-slate-200 hover:bg-slate-700'}`}>
             Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}
           </button>
-          <button type="button" onClick={() => { const n = shipRenderer.toggleDebug(); combatRenderer.setDebugEnabled(n); refresh(); }} className="cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700">
+          <button type="button" onClick={() => { sceneRenderer.toggleDebug(); refresh(); }} className="cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-slate-700">
             Debug (F1): {snap.debugEnabled ? 'ON' : 'OFF'}
           </button>
           <button type="button" onClick={onExitToMenu} className="cursor-pointer rounded border border-slate-600 bg-slate-800/80 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-red-950/60 hover:border-red-700/60 hover:text-red-200">

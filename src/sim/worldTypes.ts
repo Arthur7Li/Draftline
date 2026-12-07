@@ -13,6 +13,7 @@ import type {
 import type { ArsenalFactionId } from '../schemas/faction';
 import type { DebrisChunk, ReadonlyDebrisView } from './debris';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
+import type { ReadonlyVisualEventRing, VisualEventRing } from './visualEvents';
 import type { FactionId, ReadonlyShipView } from './shipTypes';
 
 export interface WorldOptions {
@@ -249,6 +250,7 @@ export interface ReadonlyWorldState {
   readonly skirmishBlips: readonly ReadonlySkirmishBlipView[];
   readonly projectiles: readonly ReadonlyProjectileView[];
   readonly impactBursts: readonly ReadonlyImpactBurstView[];
+  readonly visualEvents: ReadonlyVisualEventRing;
 }
 
 export interface MutableWorldState {
@@ -278,6 +280,7 @@ export interface MutableWorldState {
   skirmishBlips: ReadonlySkirmishBlipView[];
   projectiles: ReadonlyProjectileView[];
   impactBursts: ReadonlyImpactBurstView[];
+  visualEvents: VisualEventRing;
 }
 
 export type DebrisSlice = DebrisChunk;

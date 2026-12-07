@@ -1,5 +1,5 @@
+import type { SceneRenderer } from '../render/sceneRenderer';
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
-import type { ShipRenderer } from '../render/shipRenderer';
 import type { DifficultyMode, GameMode, PortType } from '../schemas/campaign';
 import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
 import type {
@@ -65,7 +65,7 @@ function summarizeShip(ship: ReadonlyShipView | null): HudShipSummary | null {
 export function captureHudSnapshot(
   world: World,
   viewport: Viewport,
-  shipRenderer: ShipRenderer,
+  sceneRenderer: SceneRenderer,
 ): HudSnapshot {
   const w: ReadonlyWorldState = world.getState();
   const c: ReadonlyCameraView = viewport.getCameraView();
@@ -95,7 +95,7 @@ export function captureHudSnapshot(
     activeCapturePort: w.activeCapturePort,
     progression: w.progression, projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter, followEnabled: c.followEnabled,
-    debugEnabled: shipRenderer.isDebugEnabled(), ship: summarizeShip(w.flagship),
+    debugEnabled: sceneRenderer.isDebugEnabled(), ship: summarizeShip(w.flagship),
   };
 }
 

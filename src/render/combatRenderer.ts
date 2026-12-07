@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { FIXED_DT } from '../sim/constants';
 import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 
@@ -19,7 +20,7 @@ export class CombatRenderer {
   private readonly rootLayer: Container;
   private readonly graphics = new Graphics();
   private readonly shipById = new Map<number, ReadonlyShipView>();
-  private debugEnabled = true;
+  private debugEnabled = false;
 
   constructor(worldLayer: Container) {
     this.rootLayer = new Container();
@@ -35,30 +36,33 @@ export class CombatRenderer {
     this.rootLayer.visible = visible;
   }
 
-  render(state: ReadonlyWorldState): void {
+  render(state: ReadonlyWorldState, alpha = 1): void {
     const g = this.graphics;
     g.clear();
+    const lagS = (1 - alpha) * FIXED_DT;
 
     if (this.debugEnabled) {
-      this.drawAiDebug(g, state);
+      this.drawAiDebug(g, state, lagS);
     }
 
     for (let i = 0; i < state.ships.length; i += 1) {
       const s = state.ships[i];
       if (s === undefined || (!s.isTaskForceFlagship && !s.isGrandArmada && !s.isElite)) continue;
+      const sx = s.x_M - s.vx_MS * lagS;
+      const sy = s.y_M - s.vy_MS * lagS;
       const pulse = 0.6 + 0.35 * Math.sin(state.simTimeS * 6);
       if (s.isGrandArmada) {
-        g.circle(s.x_M, s.y_M, 16.5);
+        g.circle(sx, sy, 16.5);
         g.stroke({ width: 0.42, color: 0xfacc15, alpha: pulse });
       }
       if (s.isElite && !s.isTaskForceFlagship && !s.isGrandArmada) {
-        g.circle(s.x_M, s.y_M, 14);
+        g.circle(sx, sy, 14);
         g.stroke({ width: 0.22, color: 0xfacc15, alpha: 0.72 });
       }
       if (s.isTaskForceFlagship || s.isGrandArmada) {
-        g.circle(s.x_M, s.y_M, 13.5);
+        g.circle(sx, sy, 13.5);
         g.stroke({ width: 0.32, color: 0xef4444, alpha: pulse });
-        g.circle(s.x_M, s.y_M, 11.2);
+        g.circle(sx, sy, 11.2);
         g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.9 });
       }
     }
@@ -86,74 +90,76 @@ export class CombatRenderer {
       if (speed < 1e-3) continue;
       const ux = p.vx_MS / speed;
       const uy = p.vy_MS / speed;
+      const px = p.x_M - p.vx_MS * lagS;
+      const py = p.y_M - p.vy_MS * lagS;
 
       if (p.style === 'missile' || p.style === 'rocket') {
         const tailLen = p.sprinting ? 3.2 : p.style === 'rocket' ? 1.55 : 2.1;
-        g.moveTo(p.x_M - ux * tailLen, p.y_M - uy * tailLen);
-        g.lineTo(p.x_M - ux * 0.6, p.y_M - uy * 0.6);
+        g.moveTo(px - ux * tailLen, py - uy * tailLen);
+        g.lineTo(px - ux * 0.6, py - uy * 0.6);
         g.stroke({ width: p.sprinting ? 0.34 : 0.26, color: p.color, alpha: 0.9 });
-        g.moveTo(p.x_M - ux * 0.85, p.y_M - uy * 0.85);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 0.85, py - uy * 0.85);
+        g.lineTo(px, py);
         g.stroke({ width: 0.22, color: 0xf8fafc, alpha: 0.98 });
         continue;
       }
 
       if (p.style === 'sam_interceptor') {
-        g.moveTo(p.x_M - ux * 1.9, p.y_M - uy * 1.9);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 1.9, py - uy * 1.9);
+        g.lineTo(px, py);
         g.stroke({ width: 0.2, color: 0x34d399, alpha: 0.9 });
-        g.circle(p.x_M, p.y_M, 0.22);
+        g.circle(px, py, 0.22);
         g.fill({ color: 0xfef08a, alpha: 0.95 });
         continue;
       }
 
       if (p.style === 'hypersonic') {
-        g.moveTo(p.x_M - ux * 4.4, p.y_M - uy * 4.4);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 4.4, py - uy * 4.4);
+        g.lineTo(px, py);
         g.stroke({ width: 0.32, color: p.color, alpha: 0.92 });
-        g.moveTo(p.x_M - ux * 1.5 - uy * 0.7, p.y_M - uy * 1.5 + ux * 0.7);
-        g.lineTo(p.x_M, p.y_M);
-        g.lineTo(p.x_M - ux * 1.5 + uy * 0.7, p.y_M - uy * 1.5 - ux * 0.7);
+        g.moveTo(px - ux * 1.5 - uy * 0.7, py - uy * 1.5 + ux * 0.7);
+        g.lineTo(px, py);
+        g.lineTo(px - ux * 1.5 + uy * 0.7, py - uy * 1.5 - ux * 0.7);
         g.stroke({ width: 0.16, color: 0xf8fafc, alpha: 0.95 });
         continue;
       }
 
       if (p.style === 'laser_bolt') {
-        g.moveTo(p.x_M - ux * 4.2, p.y_M - uy * 4.2);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 4.2, py - uy * 4.2);
+        g.lineTo(px, py);
         g.stroke({ width: 0.26, color: p.color, alpha: 0.88 });
-        g.moveTo(p.x_M - ux * 3.0, p.y_M - uy * 3.0);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 3.0, py - uy * 3.0);
+        g.lineTo(px, py);
         g.stroke({ width: 0.11, color: 0xffffff, alpha: 0.98 });
         continue;
       }
 
       if (p.style === 'torpedo') {
         if (p.surfaced) {
-          g.moveTo(p.x_M - ux * 2.8 - uy * 0.65, p.y_M - uy * 2.8 + ux * 0.65);
-          g.lineTo(p.x_M - ux * 0.6, p.y_M - uy * 0.6);
-          g.lineTo(p.x_M - ux * 2.8 + uy * 0.65, p.y_M - uy * 2.8 - ux * 0.65);
+          g.moveTo(px - ux * 2.8 - uy * 0.65, py - uy * 2.8 + ux * 0.65);
+          g.lineTo(px - ux * 0.6, py - uy * 0.6);
+          g.lineTo(px - ux * 2.8 + uy * 0.65, py - uy * 2.8 - ux * 0.65);
           g.stroke({ width: 0.14, color: 0xe0f2fe, alpha: 0.72 });
-          g.moveTo(p.x_M - ux * 1.2, p.y_M - uy * 1.2);
-          g.lineTo(p.x_M, p.y_M);
+          g.moveTo(px - ux * 1.2, py - uy * 1.2);
+          g.lineTo(px, py);
           g.stroke({ width: 0.3, color: p.color, alpha: 0.98 });
         } else {
-          g.circle(p.x_M - ux * 1.6, p.y_M - uy * 1.6, 0.2);
-          g.circle(p.x_M - ux * 2.7, p.y_M - uy * 2.7, 0.14);
+          g.circle(px - ux * 1.6, py - uy * 1.6, 0.2);
+          g.circle(px - ux * 2.7, py - uy * 2.7, 0.14);
           g.fill({ color: 0x5eead4, alpha: 0.22 });
-          g.moveTo(p.x_M - ux * 1.05, p.y_M - uy * 1.05);
-          g.lineTo(p.x_M, p.y_M);
+          g.moveTo(px - ux * 1.05, py - uy * 1.05);
+          g.lineTo(px, py);
           g.stroke({ width: 0.22, color: 0x0d9488, alpha: 0.38 });
         }
         continue;
       }
 
       if (p.style === 'rail_slug') {
-        g.moveTo(p.x_M - ux * 5.6, p.y_M - uy * 5.6);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 5.6, py - uy * 5.6);
+        g.lineTo(px, py);
         g.stroke({ width: 0.32, color: 0x22d3ee, alpha: 0.9 });
-        g.moveTo(p.x_M - ux * 3.0, p.y_M - uy * 3.0);
-        g.lineTo(p.x_M, p.y_M);
+        g.moveTo(px - ux * 3.0, py - uy * 3.0);
+        g.lineTo(px, py);
         g.stroke({ width: 0.14, color: 0xffffff, alpha: 0.98 });
         continue;
       }
@@ -161,11 +167,11 @@ export class CombatRenderer {
       const isCiws = p.style === 'ciws_tracer';
       const isHeavy = p.splashRadius_M > 0;
       const streakLen = isCiws ? 1.05 : Math.min(3.4, Math.max(0.95, speed * 0.032));
-      g.moveTo(p.x_M - ux * streakLen, p.y_M - uy * streakLen);
-      g.lineTo(p.x_M, p.y_M);
+      g.moveTo(px - ux * streakLen, py - uy * streakLen);
+      g.lineTo(px, py);
       g.stroke({ width: isCiws ? 0.12 : isHeavy ? 0.34 : 0.18, color: p.color, alpha: 0.9 });
-      g.moveTo(p.x_M - ux * (streakLen * 0.45), p.y_M - uy * (streakLen * 0.45));
-      g.lineTo(p.x_M, p.y_M);
+      g.moveTo(px - ux * (streakLen * 0.45), py - uy * (streakLen * 0.45));
+      g.lineTo(px, py);
       g.stroke({ width: isCiws ? 0.06 : isHeavy ? 0.16 : 0.08, color: 0xffffff, alpha: 0.95 });
     }
 
@@ -187,7 +193,7 @@ export class CombatRenderer {
     }
   }
 
-  private drawAiDebug(g: Graphics, state: ReadonlyWorldState): void {
+  private drawAiDebug(g: Graphics, state: ReadonlyWorldState, lagS: number): void {
     this.shipById.clear();
     for (let i = 0; i < state.ships.length; i += 1) {
       const s = state.ships[i];
@@ -198,20 +204,22 @@ export class CombatRenderer {
       const s = state.ships[i];
       if (s === undefined || !s.aiControlled) continue;
       const ringColor = AI_STATE_COLORS[s.aiState];
+      const sx = s.x_M - s.vx_MS * lagS;
+      const sy = s.y_M - s.vy_MS * lagS;
 
-      g.circle(s.x_M, s.y_M, 2.2);
+      g.circle(sx, sy, 2.2);
       g.stroke({ width: 0.14, color: ringColor, alpha: 0.8 });
 
       if (s.aiEvading) {
-        g.circle(s.x_M, s.y_M, 4.2);
+        g.circle(sx, sy, 4.2);
         g.stroke({ width: 0.22, color: 0xf59e0b, alpha: 0.9 });
       }
 
       if (s.aiTargetId !== null) {
         const target = this.shipById.get(s.aiTargetId);
         if (target !== undefined) {
-          g.moveTo(s.x_M, s.y_M);
-          g.lineTo(target.x_M, target.y_M);
+          g.moveTo(sx, sy);
+          g.lineTo(target.x_M - target.vx_MS * lagS, target.y_M - target.vy_MS * lagS);
           g.stroke({ width: 0.08, color: ringColor, alpha: 0.22 });
         }
       }

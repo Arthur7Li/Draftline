@@ -1,6 +1,5 @@
 import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
-import type { CombatRenderer } from '../render/combatRenderer';
-import type { ShipRenderer } from '../render/shipRenderer';
+import type { SceneRenderer } from '../render/sceneRenderer';
 import type { Viewport } from '../render/viewport';
 import type { World } from '../sim/world';
 
@@ -12,8 +11,7 @@ import type { World } from '../sim/world';
 export class InputController {
   private world: World | null;
   private readonly viewport: Viewport;
-  private readonly shipRenderer: ShipRenderer;
-  private readonly combatRenderer: CombatRenderer;
+  private readonly sceneRenderer: SceneRenderer;
   private readonly heldKeys = new Set<string>();
 
   private lastThrottle = 0;
@@ -32,16 +30,14 @@ export class InputController {
   constructor(
     world: World | null,
     viewport: Viewport,
-    shipRenderer: ShipRenderer,
-    combatRenderer: CombatRenderer,
+    sceneRenderer: SceneRenderer,
     onOpenDrydock?: () => void,
     onToggleChart?: () => void,
     onTakeCommand?: () => void,
   ) {
     this.world = world;
     this.viewport = viewport;
-    this.shipRenderer = shipRenderer;
-    this.combatRenderer = combatRenderer;
+    this.sceneRenderer = sceneRenderer;
     this.onOpenDrydock = onOpenDrydock;
     this.onToggleChart = onToggleChart;
     this.onTakeCommand = onTakeCommand;
@@ -118,8 +114,7 @@ export class InputController {
     }
     if (event.code === 'F1' && !event.repeat) {
       event.preventDefault();
-      const next = this.shipRenderer.toggleDebug();
-      this.combatRenderer.setDebugEnabled(next);
+      this.sceneRenderer.toggleDebug();
       return;
     }
     if (event.code === 'KeyC' && !event.repeat) {

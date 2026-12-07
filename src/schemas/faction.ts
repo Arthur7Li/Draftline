@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FactionVisualThemeSchema } from './visualTheme';
 
 /**
  * Campaign naval factions (shipbuilding arsenals & doctrine styles).
@@ -25,6 +26,7 @@ export const FactionMetaSchema = z.object({
   homePortName: z.string().min(1).default('Home Harbor'),
   portNamePool: z.array(z.string()).default([]),
   eliteNamePool: z.array(z.string()).default([]),
+  visual: FactionVisualThemeSchema.optional(),
 });
 
 export type FactionMeta = z.infer<typeof FactionMetaSchema>;

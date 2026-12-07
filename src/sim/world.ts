@@ -21,15 +21,13 @@ import { populateSandboxArena } from './sandbox';
 import { Ship } from './ship';
 import type { ColliderRegistryCallbacks, FactionId } from './shipTypes';
 import { stepShipTurrets, type ProjectileSpawnParams } from './turrets';
+import { emitSlotDestroyedVisualEvents } from './visualEvents';
 import { executeWorldCommand, type WorldCommandHost } from './worldCommands';
 import type { ColliderSlotRef, MutableWorldState, ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState, WorldOptions } from './worldTypes';
 
 export type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
-export type {
-  ColliderSlotRef, ReadonlyActiveCaptureView, ReadonlyArenaBounds, ReadonlyCampaignProgressionView,
-  ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortNetworkView, ReadonlyPortView,
-  ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView, ReadonlyWorldState, WorldOptions,
-} from './worldTypes';
+export type { ReadonlyVisualEventRing, VisualEvent, VisualEventKind } from './visualEvents';
+export type { ColliderSlotRef, ReadonlyActiveCaptureView, ReadonlyArenaBounds, ReadonlyCampaignProgressionView, ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortNetworkView, ReadonlyPortView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView, ReadonlyWorldState, WorldOptions } from './worldTypes';
 
 const CAMPAIGN_SENSOR_RANGE_M = 280;
 const LOCAL_OBSTACLE_RADIUS_M = 950;
@@ -73,6 +71,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.rapierWorld = this.createRapierWorld();
     this.prng = new SeededPrng(opts?.campaignSave?.campaignConfig.seed ?? seed);
     this.stateView = createInitialWorldState(this.prng.getSeed(), this.mode, this.difficulty, this.friendlyFire);
+    this.projectileManager.setVisualEvents(this.stateView.visualEvents);
     this.initPopulation();
     this.syncStateView();
   }
@@ -253,6 +252,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     const result = destroyShipSlotAndFracture(ship, slotIndex, this.rapier, this.rapierWorld, this.allocId, this.debrisManager.registry);
     this.debrisManager.addChunks(result.spawnedDebris);
     this.campaignDirector?.onShipSlotDestroyed(ship, slot.def, hitWx, hitWy, result.coreDestroyed, this.prng, this.simTimeS, this.flagshipId === shipId);
+    emitSlotDestroyedVisualEvents(this.stateView.visualEvents, shipId, hitWx, hitWy, shipPos.x, shipPos.y, shipRot, ship.slots.length, slot.def, result.coreDestroyed);
     if (result.coreDestroyed) { ship.dispose(); this.ships.splice(found.index, 1); if (this.flagshipId === shipId) this.flagshipId = null; }
     if (!this.suppressMidTickSync) this.syncStateView();
     return true;

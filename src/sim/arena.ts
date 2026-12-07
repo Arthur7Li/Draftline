@@ -6,6 +6,7 @@ import { ARENA_WALL_THICKNESS_M } from './constants';
 import type { DebrisChunk } from './debris';
 import { createPortTurrets, type MutablePortTurret } from './portDefenses';
 import type { ProjectileManager } from './projectiles';
+import { VisualEventRing } from './visualEvents';
 import type { Ship } from './ship';
 import type { ReadonlyShipView } from './shipTypes';
 import { SpatialCircleGrid } from './spatialObstacles';
@@ -206,6 +207,7 @@ export function createInitialWorldState(
     arenaBounds: null, flagship: null, dockedPortName: null, activeCapturePort: null,
     progression: null, ships: [], debris: [], obstacles: [], ports: [],
     shoals: [], salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], impactBursts: [],
+    visualEvents: new VisualEventRing(),
   };
 }
 

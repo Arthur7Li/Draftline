@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getAvailableFactions } from '../data/blocks';
 import type { DifficultyMode } from '../schemas/campaign';
 import type { CampaignSave } from '../schemas/campaignSave';
+import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsQuality, type GraphicsSettings } from '../schemas/graphicsSettings';
 import { CampaignSavesModal } from './CampaignSavesModal';
 import { ModManagerModal } from './ModManagerModal';
 import { loadStoredMods } from './modStorage';
@@ -11,9 +12,18 @@ interface MainMenuProps {
   readonly onLoadCampaign: (save: CampaignSave) => void;
   readonly onStartArena: (difficulty: DifficultyMode) => void;
   readonly onModsChanged?: () => void;
+  readonly graphicsSettings?: GraphicsSettings;
+  readonly onUpdateGraphicsSettings?: (next: GraphicsSettings) => void;
 }
 
-export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena, onModsChanged }: MainMenuProps) {
+export function MainMenu({
+  onSelectCampaign,
+  onLoadCampaign,
+  onStartArena,
+  onModsChanged,
+  graphicsSettings = DEFAULT_GRAPHICS_SETTINGS,
+  onUpdateGraphicsSettings,
+}: MainMenuProps) {
   const [arenaDifficulty, setArenaDifficulty] = useState<DifficultyMode>('casual');
   const [showMods, setShowMods] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
@@ -132,7 +142,47 @@ export function MainMenu({ onSelectCampaign, onLoadCampaign, onStartArena, onMod
           </section>
         </div>
 
-        <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-[11px] text-slate-400">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/75 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold tracking-wider text-slate-400">GRAPHICS QUALITY</span>
+            {(['low', 'medium', 'high'] as const).map((q: GraphicsQuality) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => onUpdateGraphicsSettings?.({ ...graphicsSettings, quality: q })}
+                className={`cursor-pointer rounded border px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
+                  graphicsSettings.quality === q
+                    ? 'border-sky-400 bg-sky-950/70 text-sky-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+              <input
+                type="checkbox"
+                checked={graphicsSettings.reduceMotion}
+                onChange={(e) => onUpdateGraphicsSettings?.({ ...graphicsSettings, reduceMotion: e.target.checked })}
+                className="accent-sky-400"
+              />
+              Reduce Motion
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+              <input
+                type="checkbox"
+                checked={graphicsSettings.colorblindTeams}
+                onChange={(e) => onUpdateGraphicsSettings?.({ ...graphicsSettings, colorblindTeams: e.target.checked })}
+                className="accent-sky-400"
+              />
+              Colorblind Teams
+            </label>
+          </div>
+        </div>
+
+        <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-[11px] text-slate-400">
           <span>Helm: WASD / Arrows • Weapons: LMB / RMB / Space / R • Edge-Pan + C Follow</span>
           <span>Drydock: B • Bind Mode: K • World Chart: M • Switch Ally: Tab</span>
         </footer>

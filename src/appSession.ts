@@ -1,14 +1,14 @@
 import { STARTER_KEEL_BLUEPRINT } from './data/blueprints';
 import { InputController } from './input/controller';
 import { EditorController } from './input/editorController';
-import { CombatRenderer } from './render/combatRenderer';
 import { EditorRenderer } from './render/editorRenderer';
-import { ShipRenderer } from './render/shipRenderer';
+import { SceneRenderer } from './render/sceneRenderer';
 import { Viewport } from './render/viewport';
 import { getActiveModIds } from './mods/modLoader';
 import type { ShipBlueprint } from './schemas/blueprint';
 import type { CampaignConfig, DifficultyMode } from './schemas/campaign';
 import type { CampaignSave } from './schemas/campaignSave';
+import type { GraphicsSettings } from './schemas/graphicsSettings';
 import { BlueprintEditor } from './sim/blueprintEditor';
 import { blueprintSnapshotsEqual, blueprintStructureEqual } from './sim/blueprintStamp';
 import { FIXED_DT, MAX_FRAME_DELTA_S } from './sim/constants';
@@ -16,6 +16,7 @@ import type { FactionId } from './sim/shipTypes';
 import type { CampaignVictoryPhase } from './sim/worldTypes';
 import { World } from './sim/world';
 import { saveCampaignSlot } from './ui/campaignSaveStorage';
+import { loadGraphicsSettings, saveGraphicsSettings } from './ui/graphicsSettingsStorage';
 import { loadWorkingDraft } from './ui/hangarStorage';
 
 export type AppScreen = 'menu' | 'campaign_setup' | 'playing' | 'drydock';
@@ -25,6 +26,7 @@ export interface SessionSnapshot {
   readonly world: World | null;
   readonly worldInstanceId: number;
   readonly chartOpen: boolean;
+  readonly graphicsSettings: GraphicsSettings;
 }
 
 /**
@@ -33,8 +35,7 @@ export interface SessionSnapshot {
  */
 export class AppSession {
   readonly viewport: Viewport;
-  readonly shipRenderer: ShipRenderer;
-  readonly combatRenderer: CombatRenderer;
+  readonly sceneRenderer: SceneRenderer;
   readonly editorRenderer: EditorRenderer;
   readonly editor: BlueprintEditor;
   readonly inputController: InputController;
@@ -51,6 +52,7 @@ export class AppSession {
   private savedSkirmishCam = { x: 0, y: 0, ppm: 10, follow: true };
   private savedDrydockCam = { x: 0, y: 0, ppm: 24 };
   private accumulatorS = 0;
+  private graphicsSettings: GraphicsSettings = loadGraphicsSettings();
   private lastAutosaveDocked = false;
   private lastAutosavePorts = 0;
   private lastAutosaveVictoryPhase: CampaignVictoryPhase = 'expanding';
@@ -58,20 +60,11 @@ export class AppSession {
 
   constructor(viewport: Viewport) {
     this.viewport = viewport;
-    this.shipRenderer = new ShipRenderer(viewport.worldLayer);
-    this.combatRenderer = new CombatRenderer(viewport.worldLayer);
+    this.sceneRenderer = new SceneRenderer(viewport, this.graphicsSettings);
     this.editorRenderer = new EditorRenderer(viewport.worldLayer);
     this.editor = new BlueprintEditor(loadWorkingDraft() ?? STARTER_KEEL_BLUEPRINT);
 
-    this.inputController = new InputController(
-      null,
-      viewport,
-      this.shipRenderer,
-      this.combatRenderer,
-      this.enterDrydock,
-      this.toggleChart,
-      this.takeCommandAllied,
-    );
+    this.inputController = new InputController(null, viewport, this.sceneRenderer, this.enterDrydock, this.toggleChart, this.takeCommandAllied);
     this.editorController = new EditorController(this.editor, viewport, {
       onLaunchFlagship: () => this.leaveDrydock(this.editor.buildLaunchBlueprint()),
       onCancelDrydock: () => this.leaveDrydock(null),
@@ -88,13 +81,14 @@ export class AppSession {
   }
 
   getSnapshot(): SessionSnapshot {
-    return { screen: this.screen, world: this.world, worldInstanceId: this.worldInstanceId, chartOpen: this.chartOpen };
+    return { screen: this.screen, world: this.world, worldInstanceId: this.worldInstanceId, chartOpen: this.chartOpen, graphicsSettings: this.graphicsSettings };
   }
 
-  private hideAllWorldLayers(): void {
-    this.shipRenderer.setVisible(false); this.combatRenderer.setVisible(false);
-    this.editorRenderer.setVisible(false); this.viewport.setGridVisible(false);
-  }
+  updateGraphicsSettings = (next: GraphicsSettings): void => {
+    this.graphicsSettings = next; saveGraphicsSettings(next); this.sceneRenderer.applySettings(next); this.emit();
+  };
+
+  private hideAllWorldLayers(): void { this.sceneRenderer.setVisible(false); this.editorRenderer.setVisible(false); }
   openCampaignSetup = (): void => { this.screen = 'campaign_setup'; this.emit(); };
   onModsChanged = (): void => {
     this.editor.sanitizeForRegistry();
@@ -111,7 +105,7 @@ export class AppSession {
     this.quickAutosave(); this.modalLocked = false; this.viewport.resetInteraction();
     this.inputController.setChartOpen(false); this.inputController.setEnabled(false); this.editorController.setEnabled(false); this.inputController.setWorld(null);
     if (this.world !== null) { this.world.dispose(); this.world = null; }
-    this.shipRenderer.resetCaches(); this.hideAllWorldLayers(); this.viewport.renderBlank(); this.chartOpen = false; this.screen = 'menu'; this.emit();
+    this.sceneRenderer.resetCaches(); this.hideAllWorldLayers(); this.viewport.renderBlank(); this.chartOpen = false; this.screen = 'menu'; this.emit();
   };
   startCampaign = (config: CampaignConfig): void => {
     this.editor.setActiveFaction(config.playerFaction);
@@ -140,12 +134,10 @@ export class AppSession {
     if (this.world !== null) this.world.dispose();
     this.world = nextWorld; this.worldInstanceId += 1; this.modalLocked = false;
     this.accumulatorS = 0; this.chartOpen = false; this.inputController.setChartOpen(false);
-    this.shipRenderer.resetCaches();
+    this.sceneRenderer.resetCaches();
     this.editorRenderer.setVisible(false);
-    this.shipRenderer.setVisible(true);
-    this.combatRenderer.setVisible(true);
     this.viewport.setMode('skirmish');
-    this.viewport.setGridVisible(true);
+    this.sceneRenderer.setVisible(true);
 
     const flagship = nextWorld.getFlagship();
     const pos = flagship?.body.translation();
@@ -191,7 +183,7 @@ export class AppSession {
     else this.editor.sanitizeForRegistry();
     this.inputController.setEnabled(false);
     this.editorController.setEnabled(true);
-    this.shipRenderer.setVisible(false); this.combatRenderer.setVisible(false); this.viewport.setGridVisible(false);
+    this.sceneRenderer.setVisible(false);
     this.viewport.setMode('drydock');
     this.viewport.setCamera(this.savedDrydockCam.x, this.savedDrydockCam.y, this.savedDrydockCam.ppm, false);
     this.editorRenderer.setVisible(true); this.screen = 'drydock'; this.emit();
@@ -218,9 +210,7 @@ export class AppSession {
     this.editorController.setEnabled(false);
     this.editorRenderer.setVisible(false);
     this.viewport.setMode('skirmish');
-    this.viewport.setGridVisible(true);
-    this.shipRenderer.setVisible(true);
-    this.combatRenderer.setVisible(true);
+    this.sceneRenderer.setVisible(true);
 
     if (launchBp !== null && structureSame && !exactSame) {
       this.world.enqueueCommand({ type: 'update_flagship_bindings', blueprint: launchBp });
@@ -260,10 +250,12 @@ export class AppSession {
         this.accumulatorS -= FIXED_DT;
       }
       const state = this.world.getState();
+      const alpha = state.paused ? 1 : Math.max(0, Math.min(1, this.accumulatorS / FIXED_DT));
+      const lagS = (1 - alpha) * FIXED_DT;
       const hasFlagship = state.flagship !== null;
       if (this.hadFlagship && !hasFlagship) this.viewport.setFollowEnabled(false);
       this.hadFlagship = hasFlagship;
-      if (state.flagship !== null) this.viewport.updateFollowTarget(state.flagship.x_M, state.flagship.y_M);
+      if (state.flagship !== null) this.viewport.updateFollowTarget(state.flagship.x_M - state.flagship.vx_MS * lagS, state.flagship.y_M - state.flagship.vy_MS * lagS);
       if (state.mode === 'campaign' && state.progression !== null) {
         const dockedNow = state.dockedPortName !== null;
         const portsNow = state.progression.portsControlled;
@@ -275,8 +267,7 @@ export class AppSession {
         this.lastAutosavePorts = portsNow;
         this.lastAutosaveVictoryPhase = victoryNow;
       }
-      this.shipRenderer.render(state);
-      this.combatRenderer.render(state);
+      this.sceneRenderer.render(state, alpha);
       this.viewport.render(state);
     } else if (this.screen === 'drydock' && this.world !== null) {
       this.editorController.updateFramePan(clampedDt);
@@ -287,6 +278,6 @@ export class AppSession {
 
   destroy(): void {
     this.editorController.destroy(); this.inputController.destroy(); this.editorRenderer.destroy();
-    this.combatRenderer.destroy(); this.shipRenderer.destroy(); this.viewport.destroy(); this.world?.dispose();
+    this.sceneRenderer.destroy(); this.viewport.destroy(); this.world?.dispose();
   }
 }

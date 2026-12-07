@@ -1,9 +1,9 @@
-import type { Graphics } from 'pixi.js';
+import type { Graphics, GraphicsContext } from 'pixi.js';
 import { getWedgeVertices } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
 import type { FactionId } from '../sim/shipTypes';
 import type { ReadonlyArenaBounds } from '../sim/worldTypes';
-import { drawBlockEmblem, drawTurretBarrel, drawWeaponBase } from './weaponShapes';
+import { drawBlockEmblem, drawTurretBarrel, drawWeaponBase, type VectorTarget } from './weaponShapes';
 
 export { drawTurretBarrel };
 
@@ -60,7 +60,7 @@ export function drawBlockGeometry(
 }
 
 export function drawGhostBlock(
-  g: Graphics,
+  g: VectorTarget,
   def: BlockDef,
   rotation: BlockRotation,
   cx: number,

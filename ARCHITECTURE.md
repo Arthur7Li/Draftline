@@ -5,7 +5,7 @@ Tactile, responsive, addictive *Reassembly*-style gameplay on water takes priori
 
 1. **Compound Rigid-Body Ship Physics:** Losing or regrowing blocks immediately shifts ship mass, moment of inertia, and Center of Mass (`localCom`).
 2. **Block-by-Block Destruction, Fracture & Live Reconstruction:** Ships hold an immutable `Blueprint` alongside a mutable `LiveHull`; severed sections detached from the Command Core split into drifting/sinking `DebrisChunk` bodies while surviving hulls regrow missing blocks over time.
-3. **Procedural Vector Rendering (MVP):** Crisp PixiJS v8 vector geometry (squares, wedges, rotating deck turrets, damage cracks, tracer streaks, shockwaves) for zero sprite-art bottlenecks and high combat readability; full ship/hull art, custom GLSL water shaders, persistent wakes, and combat SFX are queued for the **Post-MVP Visual & Audio Overhaul**.
+3. **Procedural Vector Rendering (Post-MVP Phase 1 Active):** Crisp PixiJS v8 WebGL procedural vector geometry (continuous merged-hull silhouettes via `hullGeometry`/`hullArt`, faction camo, light bevels, team IFF rims, shared-context drop shadows, rotating turret gun-houses with recoil, damage cracks, tracer streaks, shockwaves) for zero sprite-art bottlenecks and high combat readability; organic islands/ports, custom GLSL water shaders, persistent wakes, expanded combat VFX, Drydock WYSIWYG, CIC HUD restyle, and combat SFX follow in subsequent overhaul phases.
 4. **Lightweight State-Based Fleet AI:** Zero-allocation state machines (`Approach`, `Orbit`, `Kite`, `Regroup`) scaling smoothly across active simulation bubbles (`~25–150+` blocks per ship).
 5. **Declarative Procedural Regions (Implemented):** Open `3.0–24.0 km` Campaign sea theaters generated deterministically from radial tier rules and `SpatialCircleGrid` spatial indexing.
 6. **Schema-Validated Moddability:** Zod schemas + `"namespace:id"` string IDs with typed static core faction packs (`src/data/factions/`) layered with runtime JSON `ModPackSchema` v1 overlays (`src/mods/`).
@@ -121,9 +121,9 @@ src/render/ (PixiJS v8)    src/input/ (Keyboard & Mouse)
      └────────── src/ui/ (React ~10 Hz HUD)
 ```
 
-- **Schemas, Core Data & Mods (`src/schemas/`, `src/data/`, `src/mods/`):** Zod schemas validate static core block/blueprint/save definitions and external `ModPackSchema` manifests (`src/mods/modLoader.ts`), keeping runtime overlays atomic and purely headless.
+- **Schemas, Core Data & Mods (`src/schemas/`, `src/data/`, `src/mods/`):** Zod schemas validate static core block/blueprint/save definitions, optional `FactionVisualTheme` palettes (`src/schemas/visualTheme.ts`), `GraphicsSettings` (`src/schemas/graphicsSettings.ts`), and external `ModPackSchema` manifests (`src/mods/modLoader.ts`), keeping runtime overlays atomic and purely headless.
 - **Headless Simulation (`src/sim/`):** Pure TypeScript + `@dimforge/rapier2d-compat`. Zero imports from `pixi.js`, `react`, `window`, `document`, or DOM globals (enforced by running Vitest in `environment: 'node'`).
-- **State Read Path (Zero-Allocation Friendly):** `src/render/` reads `Readonly` views of `World` state each animation frame (never deep-cloning the world at 60 Hz). `src/ui/` (React) polls coarse UI summaries at `10 Hz` (`100 ms`).
+- **State Read Path (Zero-Allocation Friendly):** `src/render/` (`SceneRenderer` + render-only frame interpolation) reads `Readonly` views of `World` state each animation frame (never deep-cloning the world at 60 Hz) and drains discrete events from the read-only `VisualEventRing` (`src/sim/visualEvents.ts`, shared by future audio) via its own cursor. `src/ui/` (React) polls coarse UI summaries at `10 Hz` (`100 ms`).
 - **Mutation Write Path:** `src/input/` and `src/ui/` mutate simulation state exclusively via `World.enqueueCommand(...)`.
 
 ---

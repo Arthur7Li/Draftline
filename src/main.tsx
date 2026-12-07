@@ -21,6 +21,8 @@ function AppRoot({ session }: { readonly session: AppSession }) {
         onLoadCampaign={session.loadCampaignSave}
         onStartArena={session.startArena}
         onModsChanged={session.onModsChanged}
+        graphicsSettings={snap.graphicsSettings}
+        onUpdateGraphicsSettings={session.updateGraphicsSettings}
       />
     );
   }
@@ -51,8 +53,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
       key={snap.worldInstanceId}
       world={snap.world}
       viewport={session.viewport}
-      shipRenderer={session.shipRenderer}
-      combatRenderer={session.combatRenderer}
+      sceneRenderer={session.sceneRenderer}
       chartOpen={snap.chartOpen}
       onOpenDrydock={session.enterDrydock}
       onToggleChart={session.toggleChart}
