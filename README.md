@@ -1,8 +1,8 @@
-# Draftline (`v0.1.0` — Visual Overhaul Phase 1)
+# Draftline (`v0.1.0` — Visual Overhaul Phases 1–2)
 
 Modular 2D **"Naval *Reassembly*"** warship physics, shipbuilding, and campaign fleet skirmish game built with TypeScript, Rapier2D (WASM), PixiJS v8, React 19, Tailwind CSS v4, Zod, and Vitest.
 
-> **Current Status:** **Systems MVP (`v0.1.0`) Complete & Hardened** — **Post-MVP Visual Overhaul Phase 1 Complete** (awaiting sign-off before Phase 2).
+> **Current Status:** **Systems MVP (`v0.1.0`) Complete & Hardened** — **Post-MVP Visual Overhaul Phases 1–2 Complete** (Next: Phase 3 GLSL Water & Persistent Wakes).
 
 ## Key Features
 - **Compound Rigid-Body Physics (`src/sim/`):** Warships are assembled on a `2.0 m` orthogonal grid of squares and oriented wedges anchored at a `(0, 0)` faction `*:command` core, with instant `CoM`/inertia recomputation, anisotropic hydrodynamic keel drag, hydrofoil/trimaran drag modifiers, and ERA splash resistance.
@@ -16,7 +16,7 @@ Modular 2D **"Naval *Reassembly*"** warship physics, shipbuilding, and campaign 
 - **Procedural Campaign, Living Ports, Save/Load & Grand Armada Finale (`M4b–M4e`):** Switch cleanly between **Campaign Mode** (`Casual` vs `Hardcore` Friendly Fire ON) and **Arena Mode**. Generate `3.0–24.0 km` sea theaters (`Regional 4 km` to `Massive 20 km`), harvest regenerating **Resource Shoals** alongside autonomous harvesters, capture & level specialized **Home, Defense, Trade, and Shipyard** ports (`Tier 1–3`, configurable `0–90%` tax split), reverse-engineer rival tech (`>= 25%` Combat Intel), upgrade Flagship `P`-Budget (`260 → 5,000 P`), commission Allied Escorts, persist full campaign runs via **Quick Autosave + 3 manual slots + JSON export/import** (with mod-dependency validation), and trigger the **Rival Grand Armada** endgame at `60%` Port Control.
 - **3-Layer Campaign AI & Ordnance Interception Matrix:** `360°` rotating turrets with per-weapon ballistic lead, Hardcore reaction-lagged friendly-fire gating (`0.34 s / 0.20 s`), island-overflying missiles, submerged terminal-homing torpedoes (`30 m` surfacing latch), universal gun/SAM point-defense, `brawler / skirmisher / sniper / escort` tactical doctrines, 3-ray archipelago steering, torpedo evasion, and flagship-led Counter-Attack Task Forces.
 - **Headless Determinism:** Zero DOM/Pixi/React imports across `src/sim/`, `src/schemas/`, `src/data/`, and `src/mods/`, using `SeededPrng` and verified in Node Vitest.
-- **Visual Overhaul Phase 1 (Elevated Procedural Art & Graphics Settings):** Forced-WebGL PixiJS v8 rendering via `SceneRenderer` with render-only sub-tick frame interpolation, continuous exposed-edge merged ship hulls, faction visual themes and camo (`FactionVisualTheme`), outer team IFF rims + bow chevrons, shared-context drop shadows (`BlurFilter`), turret gun-houses with firing recoil, and persisted Main Menu graphics settings (`Low`/`Medium`/`High` quality, `Reduce Motion`, and `Colorblind Teams`).
+- **Visual Overhaul Phases 1–2 (Elevated Procedural Warships, Islands & Ports):** Forced-WebGL PixiJS v8 rendering via `SceneRenderer` with render-only sub-tick frame interpolation, continuous exposed-edge merged ship hulls, faction visual themes/camo/`edgeStyle` (`FactionVisualTheme`), outer team IFF rims + bow chevrons, silhouette-only ship & terrain drop shadows (`BlurFilter`), turret gun-houses with firing recoil, deterministic multi-band organic islands (`0.94 r .. 1.02 r` collider-matched), concrete caisson Arena seawalls, cached role-specific port citadels/piers/shipyards, and persisted Main Menu graphics settings (`Low`/`Medium`/`High` quality, `Reduce Motion`, and `Colorblind Teams`).
 
 ## Quickstart
 ```bash
@@ -59,5 +59,5 @@ npm run build       # Production Vite bundle
 
 ## Documentation
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Coordinate frame (`+X` East, `+Y` South, CW `+θ`), SI-scaled units `(m, t, s, rad)`, subsystem contracts, and Post-MVP roadmap.
-- [STATUS.md](STATUS.md) — Current milestone (`v0.1.0` + Visual Overhaul Phase 1), verified test/build status, queued Phase 1b fixes, and next tasks.
+- [STATUS.md](STATUS.md) — Current milestone (`v0.1.0` + Visual Overhaul Phases 1–2), verified test/build status, and next tasks.
 - [AGENTS.md](AGENTS.md) — Coding invariants and workflow conventions.

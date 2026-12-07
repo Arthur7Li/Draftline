@@ -3,22 +3,23 @@ import { getRegistryRevision } from '../data/blocks';
 import { CELL_SIZE_M, FIXED_DT } from '../sim/constants';
 import type { ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyShipView } from '../sim/shipTypes';
-import type { ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState } from '../sim/worldTypes';
+import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { getShipArsenalFaction, resolveFactionTheme } from './factionTheme';
-import { buildHullContext } from './hullArt';
+import { buildHullContext, buildHullShadowContext } from './hullArt';
 import { drawSalvageAndBeams } from './salvageRenderer';
 import { drawShipDebugOverlay } from './shipDebugOverlay';
-import { drawDynamicPorts, drawStaticTerrain } from './terrainRenderer';
 import { drawBlockGeometry, drawTurretBarrel } from './vectorShapes';
 
 interface ShipVisualEntry {
   readonly container: Container;
   readonly shadow: Graphics;
+  readonly shadowCtx: GraphicsContext;
   readonly hull: Graphics;
   readonly hullCtx: GraphicsContext;
   readonly turrets: Graphics;
   readonly plumes: Graphics;
   renderedRevision: number;
+  renderedShadowRevision: number;
   renderedDebug: boolean;
   renderedColorblind: boolean;
   renderedRegistryRev: number;
@@ -33,13 +34,11 @@ const SHADOW_OFFSET_X_M = 0.5;
 const SHADOW_OFFSET_Y_M = 0.8;
 
 /**
- * Procedural PixiJS v8 vector renderer for continuous merged-hull ships (cached GraphicsContext +
- * drop-shadow layer + rotating turrets with recoil), debris, terrain, ports, and F1 debug vectors.
+ * Procedural PixiJS v8 vector renderer for continuous merged-hull ships (cached hull &
+ * silhouette shadow GraphicsContexts + rotating turrets with recoil), salvage, debris, and F1 debug vectors.
  */
 export class ShipRenderer {
   private readonly rootLayer: Container;
-  private readonly islandGraphics = new Graphics();
-  private readonly portGraphics = new Graphics();
   private readonly salvageGraphics = new Graphics();
   private readonly debrisLayer = new Container();
   private readonly shadowLayer: Container;
@@ -50,8 +49,6 @@ export class ShipRenderer {
   private readonly debrisVisuals = new Map<number, DebrisVisualEntry>();
   private readonly activeDebrisIds = new Set<number>();
   private readonly activeShipIds = new Set<number>();
-  private drawnTerrainRevision = -1;
-  private drawnPortRevision = -1;
   private debugEnabled = false;
   private colorblindTeams = false;
 
@@ -60,7 +57,7 @@ export class ShipRenderer {
     this.shadowLayer = shadowLayer ?? new Container();
     this.debugGraphics.visible = false;
     this.rootLayer.addChild(
-      this.islandGraphics, this.portGraphics, this.salvageGraphics,
+      this.salvageGraphics,
       this.debrisLayer, this.shadowLayer, this.shipLayer, this.debugGraphics,
     );
     worldLayer.addChild(this.rootLayer);
@@ -91,6 +88,7 @@ export class ShipRenderer {
   private destroyShipEntry(entry: ShipVisualEntry): void {
     this.shadowLayer.removeChild(entry.shadow);
     entry.shadow.destroy({ context: false });
+    entry.shadowCtx.destroy();
     this.shipLayer.removeChild(entry.container);
     entry.hull.destroy({ context: false });
     entry.turrets.destroy();
@@ -100,10 +98,6 @@ export class ShipRenderer {
   }
 
   resetCaches(): void {
-    this.drawnTerrainRevision = -1;
-    this.drawnPortRevision = -1;
-    this.islandGraphics.clear();
-    this.portGraphics.clear();
     this.salvageGraphics.clear();
     for (const entry of this.shipVisuals.values()) this.destroyShipEntry(entry);
     this.shipVisuals.clear();
@@ -116,26 +110,11 @@ export class ShipRenderer {
   }
 
   render(state: ReadonlyWorldState, alpha = 1): void {
-    this.syncTerrain(state.terrainRevision, state.obstacles, state.arenaBounds);
-    this.syncPorts(state.portRevision, state.ports, state.simTimeS);
     drawSalvageAndBeams(this.salvageGraphics, state);
     this.syncDebris(state.debris);
     this.syncShips(state.ships, alpha);
     if (this.debugEnabled) drawShipDebugOverlay(this.debugGraphics, state.ships, alpha);
     else this.debugGraphics.clear();
-  }
-
-  private syncTerrain(terrainRevision: number, obstacles: readonly ReadonlyObstacleView[], arenaBounds: ReadonlyArenaBounds | null): void {
-    if (this.drawnTerrainRevision === terrainRevision) return;
-    this.drawnTerrainRevision = terrainRevision;
-    drawStaticTerrain(this.islandGraphics, obstacles, arenaBounds);
-  }
-
-  private syncPorts(portRevision: number, ports: readonly ReadonlyPortView[], simTimeS: number): void {
-    const needsAnim = ports.some((p) => p.captureState !== 'secure' || p.turrets.length > 0 || p.buildProgress > 0 || p.convoyBonusStacks > 0);
-    if (this.drawnPortRevision === portRevision && !needsAnim) return;
-    this.drawnPortRevision = portRevision;
-    drawDynamicPorts(this.portGraphics, ports, simTimeS);
   }
 
   private syncDebris(debris: readonly ReadonlyDebrisView[]): void {
@@ -200,15 +179,15 @@ export class ShipRenderer {
         const container = new Container();
         const plumes = new Graphics();
         const hullCtx = new GraphicsContext();
+        const shadowCtx = new GraphicsContext();
         const hull = new Graphics(hullCtx);
-        const shadow = new Graphics(hullCtx);
-        shadow.tint = 0x000000;
-        shadow.alpha = 0.35;
+        const shadow = new Graphics(shadowCtx);
+        shadow.alpha = 0.34;
         const turrets = new Graphics();
         container.addChild(plumes, hull, turrets);
         entry = {
-          container, shadow, hull, hullCtx, turrets, plumes,
-          renderedRevision: -1, renderedDebug: !this.debugEnabled,
+          container, shadow, shadowCtx, hull, hullCtx, turrets, plumes,
+          renderedRevision: -1, renderedShadowRevision: -1, renderedDebug: !this.debugEnabled,
           renderedColorblind: !this.colorblindTeams, renderedRegistryRev: -1,
         };
         this.shipVisuals.set(ship.id, entry);
@@ -223,6 +202,11 @@ export class ShipRenderer {
       entry.container.rotation = drawRot;
       entry.shadow.position.set(drawX + SHADOW_OFFSET_X_M, drawY + SHADOW_OFFSET_Y_M);
       entry.shadow.rotation = drawRot;
+
+      if (entry.renderedShadowRevision !== ship.hullRevision) {
+        buildHullShadowContext(entry.shadowCtx, ship.slots);
+        entry.renderedShadowRevision = ship.hullRevision;
+      }
 
       const theme = resolveFactionTheme(getShipArsenalFaction(ship));
       if (

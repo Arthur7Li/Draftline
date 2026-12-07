@@ -1,19 +1,24 @@
 import { BlurFilter, Container, Text, TextStyle } from 'pixi.js';
 import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsSettings } from '../schemas/graphicsSettings';
+import type { ReadonlyVisualEventRing } from '../sim/visualEvents';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { CombatRenderer } from './combatRenderer';
 import { QUALITY_PROFILES } from './qualityProfiles';
 import { ShipRenderer } from './shipRenderer';
+import { TerrainRenderer } from './terrainRenderer';
 import type { Viewport } from './viewport';
 
 /**
- * Unified world & overlay scene coordinator. Owns ShipRenderer, CombatRenderer,
- * drop-shadow layer filtering, render-only interpolation clamping, and F1 debug/FPS readout.
+ * Unified world & overlay scene coordinator. Owns TerrainRenderer, ShipRenderer, CombatRenderer,
+ * split terrain/ship shadow layers, render-only interpolation clamping, and F1 debug/FPS readout.
  */
 export class SceneRenderer {
   private readonly viewport: Viewport;
-  private readonly shadowLayer = new Container();
-  private readonly shadowBlurFilter = new BlurFilter({ strength: 4, quality: 2 });
+  private readonly terrainShadowLayer = new Container();
+  private readonly shipShadowLayer = new Container();
+  private readonly terrainBlurFilter = new BlurFilter({ strength: 5, quality: 2 });
+  private readonly shipBlurFilter = new BlurFilter({ strength: 4, quality: 2 });
+  readonly terrainRenderer: TerrainRenderer;
   readonly shipRenderer: ShipRenderer;
   readonly combatRenderer: CombatRenderer;
   private readonly fpsText: Text;
@@ -24,11 +29,14 @@ export class SceneRenderer {
   private lastFrameMs = 0;
   private emaFrameMs = 16.67;
   private fpsUpdateCooldownS = 0;
+  private lastVisualSeq = 0;
 
   constructor(viewport: Viewport, initialSettings: GraphicsSettings = DEFAULT_GRAPHICS_SETTINGS) {
     this.viewport = viewport;
     this.settings = initialSettings;
-    this.shipRenderer = new ShipRenderer(viewport.worldLayer, this.shadowLayer);
+    viewport.worldLayer.addChild(this.terrainShadowLayer);
+    this.terrainRenderer = new TerrainRenderer(viewport.worldLayer, this.terrainShadowLayer);
+    this.shipRenderer = new ShipRenderer(viewport.worldLayer, this.shipShadowLayer);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
 
     this.fpsText = new Text({
@@ -72,6 +80,7 @@ export class SceneRenderer {
 
   setVisible(visible: boolean): void {
     this.visible = visible;
+    this.terrainRenderer.setVisible(visible);
     this.shipRenderer.setVisible(visible);
     this.combatRenderer.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
@@ -81,7 +90,9 @@ export class SceneRenderer {
   applySettings(settings: GraphicsSettings): void {
     this.settings = settings;
     const profile = QUALITY_PROFILES[settings.quality];
-    this.shadowLayer.filters = profile.shadowBlur ? [this.shadowBlurFilter] : [];
+    this.terrainShadowLayer.filters = profile.shadowBlur ? [this.terrainBlurFilter] : [];
+    this.shipShadowLayer.filters = profile.shadowBlur ? [this.shipBlurFilter] : [];
+    this.terrainRenderer.setColorblindTeams(settings.colorblindTeams);
     this.shipRenderer.setColorblindTeams(settings.colorblindTeams);
   }
 
@@ -90,16 +101,28 @@ export class SceneRenderer {
   }
 
   resetCaches(): void {
+    this.lastVisualSeq = 0;
+    this.terrainRenderer.resetCaches();
     this.shipRenderer.resetCaches();
   }
 
   render(state: ReadonlyWorldState, alpha: number): void {
     const effectiveAlpha = state.paused ? 1 : Math.max(0, Math.min(1, alpha));
+    this.syncVisualCursor(state.visualEvents);
+    this.terrainRenderer.render(state);
     this.shipRenderer.render(state, effectiveAlpha);
     this.combatRenderer.render(state, effectiveAlpha);
     if (this.debugEnabled && this.visible) {
       this.updateFpsReadout(state);
     }
+  }
+
+  private syncVisualCursor(ring: ReadonlyVisualEventRing): void {
+    if (ring.latestSeq < this.lastVisualSeq) {
+      this.lastVisualSeq = ring.latestSeq;
+      return;
+    }
+    this.lastVisualSeq = ring.latestSeq;
   }
 
   private updateFpsReadout(state: ReadonlyWorldState): void {
@@ -120,9 +143,13 @@ export class SceneRenderer {
   destroy(): void {
     this.viewport.screenOverlayLayer.removeChild(this.fpsText);
     this.fpsText.destroy();
-    this.shadowLayer.filters = [];
-    this.shadowBlurFilter.destroy();
+    this.terrainShadowLayer.filters = [];
+    this.shipShadowLayer.filters = [];
+    this.terrainBlurFilter.destroy();
+    this.shipBlurFilter.destroy();
     this.combatRenderer.destroy();
     this.shipRenderer.destroy();
+    this.terrainRenderer.destroy();
+    this.terrainShadowLayer.destroy();
   }
 }

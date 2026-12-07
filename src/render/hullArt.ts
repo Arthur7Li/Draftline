@@ -104,8 +104,26 @@ function drawCellCamo(
   }
 }
 
+const EDGE_STYLE_CONFIG = {
+  slab: { insetM: 0.15, bevelColor: 0x000000, bevelAlpha: 0.24, bevelWidth: 0.14, trimWidth: 0.20, trimCap: 'square', rimWidth: 0.11, rimCap: 'square', rimOffset: 0.15 },
+  chined: { insetM: 0.13, bevelColor: 0xffffff, bevelAlpha: 0.18, bevelWidth: 0.08, trimWidth: 0.14, trimCap: 'butt', rimWidth: 0.10, rimCap: 'round', rimOffset: 0.12 },
+  rounded: { insetM: 0.12, bevelColor: 0xe2e8f0, bevelAlpha: 0.16, bevelWidth: 0.10, trimWidth: 0.14, trimCap: 'round', rimWidth: 0.10, rimCap: 'round', rimOffset: 0.12 },
+} as const;
+
+/** Builds a clean hull-only silhouette (no IFF chevron, team rim, or debug ghosts) for drop shadows. */
+export function buildHullShadowContext(ctx: GraphicsContext, slots: readonly HullSlotInput[]): void {
+  ctx.clear();
+  const fillHalf = CELL_SIZE_M * 0.5 + 0.015;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i];
+    if (slot === undefined || !slot.alive) continue;
+    fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, fillHalf);
+    ctx.fill({ color: 0x000000, alpha: 1 });
+  }
+}
+
 /**
- * Builds continuous merged-hull procedural warship art into a shared Pixi GraphicsContext.
+ * Builds continuous merged-hull procedural warship art into a GraphicsContext.
  */
 export function buildHullContext(
   ctx: GraphicsContext,
@@ -178,45 +196,37 @@ export function buildHullContext(
     ctx.stroke({ width: 0.06, color: theme.trim, alpha: 0.16 });
   }
 
-  // 4. Light-side bevel + 5. Continuous outer hull trim & team IFF rim
+  // 4. Heading-invariant inner hull chamfer + 5. Edge-styled outer trim & team IFF rim
   computeExposedEdges(cellsScratch, exposedScratch);
   if (exposedScratch.length > 0) {
-    ctx.beginPath();
-    for (let i = 0; i < exposedScratch.length; i += 1) {
-      const e = exposedScratch[i];
-      if (e !== undefined && e.nx + e.ny < -0.1) {
-        ctx.moveTo(e.x0 - e.nx * 0.14, e.y0 - e.ny * 0.14);
-        ctx.lineTo(e.x1 - e.nx * 0.14, e.y1 - e.ny * 0.14);
-      }
-    }
-    ctx.stroke({ width: 0.11, color: 0xffffff, alpha: 0.18, cap: 'round' });
+    const es = EDGE_STYLE_CONFIG[theme.edgeStyle];
 
     ctx.beginPath();
     for (let i = 0; i < exposedScratch.length; i += 1) {
       const e = exposedScratch[i];
-      if (e !== undefined && e.nx + e.ny > 0.1) {
-        ctx.moveTo(e.x0 - e.nx * 0.14, e.y0 - e.ny * 0.14);
-        ctx.lineTo(e.x1 - e.nx * 0.14, e.y1 - e.ny * 0.14);
+      if (e !== undefined) {
+        ctx.moveTo(e.x0 - e.nx * es.insetM, e.y0 - e.ny * es.insetM);
+        ctx.lineTo(e.x1 - e.nx * es.insetM, e.y1 - e.ny * es.insetM);
       }
     }
-    ctx.stroke({ width: 0.13, color: 0x000000, alpha: 0.24, cap: 'round' });
+    ctx.stroke({ width: es.bevelWidth, color: es.bevelColor, alpha: es.bevelAlpha, cap: es.trimCap });
 
     ctx.beginPath();
     for (let i = 0; i < exposedScratch.length; i += 1) {
       const e = exposedScratch[i];
       if (e !== undefined) { ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1); }
     }
-    ctx.stroke({ width: 0.15, color: theme.trim, alpha: 0.96, cap: 'round' });
+    ctx.stroke({ width: es.trimWidth, color: theme.trim, alpha: 0.96, cap: es.trimCap });
 
     ctx.beginPath();
     for (let i = 0; i < exposedScratch.length; i += 1) {
       const e = exposedScratch[i];
       if (e !== undefined) {
-        ctx.moveTo(e.x0 + e.nx * 0.12, e.y0 + e.ny * 0.12);
-        ctx.lineTo(e.x1 + e.nx * 0.12, e.y1 + e.ny * 0.12);
+        ctx.moveTo(e.x0 + e.nx * es.rimOffset, e.y0 + e.ny * es.rimOffset);
+        ctx.lineTo(e.x1 + e.nx * es.rimOffset, e.y1 + e.ny * es.rimOffset);
       }
     }
-    ctx.stroke({ width: 0.10, color: teamColor, alpha: 0.88, cap: 'round' });
+    ctx.stroke({ width: es.rimWidth, color: teamColor, alpha: 0.88, cap: es.rimCap });
   }
 
   // 6. Bow IFF chevron
