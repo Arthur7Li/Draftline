@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeKelvinWakePoint,
+  KELVIN_TAN,
+  MAX_WAKE_SAMPLES,
+  WAKE_SAMPLE_INTERVAL_S,
+  WakeTrailBuffer,
+} from '../../src/render/wakeTrail';
+
+describe('wakeTrail: Pure Ring Buffer & Kelvin Wake Geometry', () => {
+  it('enforces minimum sample interval and minimum ship speed threshold', () => {
+    const buf = new WakeTrailBuffer();
+    // Too slow (<= 0.6 m/s)
+    expect(buf.record(0, 0, 1, 0, 0.5, 1.0, 2.0)).toBe(false);
+    expect(buf.getSampleCount()).toBe(0);
+
+    // First valid sample
+    expect(buf.record(0, 0, 1, 0, 10.0, 1.0, 2.0)).toBe(true);
+    expect(buf.getSampleCount()).toBe(1);
+
+    // Too soon (< 0.08 s)
+    expect(buf.record(1, 0, 1, 0, 10.0, 1.0 + WAKE_SAMPLE_INTERVAL_S * 0.5, 2.0)).toBe(false);
+    expect(buf.getSampleCount()).toBe(1);
+
+    // Next sample after interval
+    expect(buf.record(2, 0, 1, 0, 10.0, 1.0 + WAKE_SAMPLE_INTERVAL_S + 0.001, 2.0)).toBe(true);
+    expect(buf.getSampleCount()).toBe(2);
+  });
+
+  it('wraps around cleanly past MAX_WAKE_SAMPLES and respects quality cap', () => {
+    const buf = new WakeTrailBuffer();
+    for (let i = 0; i < MAX_WAKE_SAMPLES + 25; i += 1) {
+      buf.record(i * 2, 0, 1, 0, 12, i * 0.1, 2.0, MAX_WAKE_SAMPLES);
+    }
+    expect(buf.getSampleCount(MAX_WAKE_SAMPLES)).toBe(MAX_WAKE_SAMPLES);
+    expect(buf.getSampleCount(40)).toBe(40);
+
+    const newestOff = buf.getSlotOffset(0);
+    const prevOff = buf.getSlotOffset(1);
+    expect(buf.data[newestOff]).toBe((MAX_WAKE_SAMPLES + 24) * 2);
+    expect(buf.data[prevOff]).toBe((MAX_WAKE_SAMPLES + 23) * 2);
+  });
+
+  it('clears on backward time jump and expires cleanly after maxAgeS', () => {
+    const buf = new WakeTrailBuffer();
+    expect(buf.record(10, 5, 1, 0, 8.0, 5.0, 2.0)).toBe(true);
+    expect(buf.hasLiveSamples(10.0, 8.0)).toBe(true);
+    expect(buf.hasLiveSamples(13.5, 8.0)).toBe(false);
+
+    // Backward time jump resets buffer before recording
+    expect(buf.record(0, 0, 1, 0, 8.0, 0.2, 2.0)).toBe(true);
+    expect(buf.getSampleCount()).toBe(1);
+    expect(buf.data[buf.getSlotOffset(0)]).toBe(0);
+  });
+
+  it('computes Kelvin V-wake lateral expansion, capped max spread, and monotonic fade', () => {
+    const out = { lateral_M: 0, alpha: 0, washHalfWidth_M: 0 };
+    computeKelvinWakePoint(10, 0, 8, 2.0, out);
+    expect(out.lateral_M).toBeCloseTo(2.0, 5);
+    expect(out.alpha).toBeCloseTo(1.0, 5);
+
+    computeKelvinWakePoint(10, 2.0, 8, 2.0, out);
+    expect(out.lateral_M).toBeCloseTo(2.0 + 2.0 * 10 * KELVIN_TAN, 5);
+    const midAlpha = out.alpha;
+    expect(midAlpha).toBeLessThan(1.0);
+    expect(midAlpha).toBeGreaterThan(0.0);
+
+    // Capped spread at very high speed/age and 0 alpha at maxAgeS
+    computeKelvinWakePoint(40, 8.0, 8, 2.0, out);
+    expect(out.lateral_M).toBe(16.0);
+    expect(out.alpha).toBe(0);
+  });
+});

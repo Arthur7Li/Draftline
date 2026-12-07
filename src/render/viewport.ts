@@ -25,6 +25,7 @@ export class Viewport {
   private readonly app: Application;
   private readonly container: HTMLElement;
   private readonly gridGraphics: Graphics;
+  readonly backgroundLayer: Container;
   readonly worldLayer: Container;
   readonly screenOverlayLayer: Container;
   private readonly resizeObserver: ResizeObserver;
@@ -59,11 +60,12 @@ export class Viewport {
   private constructor(app: Application, container: HTMLElement) {
     this.app = app;
     this.container = container;
+    this.backgroundLayer = new Container();
     this.gridGraphics = new Graphics();
     this.gridGraphics.visible = false;
     this.worldLayer = new Container();
     this.screenOverlayLayer = new Container();
-    this.app.stage.addChild(this.gridGraphics, this.worldLayer, this.screenOverlayLayer);
+    this.app.stage.addChild(this.backgroundLayer, this.gridGraphics, this.worldLayer, this.screenOverlayLayer);
     this.resizeObserver = new ResizeObserver(() => { this.dirty = true; });
     this.resizeObserver.observe(this.container);
 
@@ -280,7 +282,7 @@ export class Viewport {
     this.syncCameraView(); this.app.render();
   }
   resetCamera(): void { this.centerX_M = 0; this.centerY_M = 0; this.pixelsPerMeter = DEFAULT_PPM; this.followEnabled = true; this.dirty = true; }
-  getCameraView(): ReadonlyCameraView { return this.cameraView; }
+  getCameraView(): ReadonlyCameraView { this.syncCameraView(); return this.cameraView; }
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true; this.resizeObserver.disconnect();

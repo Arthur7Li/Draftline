@@ -63,6 +63,15 @@ function drawConcreteSeawalls(g: Graphics, shadowG: Graphics, bounds: ReadonlyAr
   g.stroke({ width: 0.12, color: 0xf59e0b, alpha: 0.34 });
 }
 
+function tracePoly(g: Graphics, pts: readonly number[]): void {
+  if (pts.length < 6) return;
+  g.moveTo(pts[0] ?? 0, pts[1] ?? 0);
+  for (let i = 2; i + 1 < pts.length; i += 2) {
+    g.lineTo(pts[i] ?? 0, pts[i + 1] ?? 0);
+  }
+  g.closePath();
+}
+
 /**
  * Draws organic multi-band islands, surf rings, concrete Arena seawalls, and terrain shadows
  * (rebuilt only on terrainRevision change).
@@ -86,29 +95,29 @@ export function drawIslandsAndSeawalls(
 
     generateIslandPolygon(obs.x_M, obs.y_M, obs.radius_M, polyShore);
     scaleIslandPolygon(polyShore, obs.x_M, obs.y_M, 1.0, SHADOW_OFFSET_X_M, SHADOW_OFFSET_Y_M, polyShadow);
-    shadowG.poly(polyShadow);
+    tracePoly(shadowG, polyShadow);
     shadowG.fill({ color: 0x000000, alpha: 0.38 });
 
     // Subtle shoal / surf break halo
     scaleIslandPolygon(polyShore, obs.x_M, obs.y_M, 1.06, 0, 0, polySurf);
-    terrainG.poly(polySurf);
+    tracePoly(terrainG, polySurf);
     terrainG.fill({ color: 0x38bdf8, alpha: 0.09 });
     terrainG.stroke({ width: 0.18, color: 0xe0f2fe, alpha: 0.18 });
 
     // Wet sand / coastal rock shelf (exact collider-matched shoreline)
-    terrainG.poly(polyShore);
+    tracePoly(terrainG, polyShore);
     terrainG.fill({ color: 0x4b5563, alpha: 0.96 });
     terrainG.stroke({ width: 0.24, color: 0x64748b, alpha: 0.95 });
 
     // Basalt cliff band
     scaleIslandPolygon(polyShore, obs.x_M, obs.y_M, 0.84, -obs.radius_M * 0.02, -obs.radius_M * 0.02, polyCliff);
-    terrainG.poly(polyCliff);
+    tracePoly(terrainG, polyCliff);
     terrainG.fill({ color: 0x273447, alpha: 0.98 });
     terrainG.stroke({ width: 0.18, color: 0x3b4d63, alpha: 0.85 });
 
     // Elevated coastal scrub / highland cap
     scaleIslandPolygon(polyShore, obs.x_M, obs.y_M, 0.56, -obs.radius_M * 0.05, -obs.radius_M * 0.05, polyRidge);
-    terrainG.poly(polyRidge);
+    tracePoly(terrainG, polyRidge);
     terrainG.fill({ color: 0x223a35, alpha: 0.98 });
     terrainG.stroke({ width: 0.14, color: 0x334e48, alpha: 0.85 });
 

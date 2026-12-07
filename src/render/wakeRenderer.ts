@@ -1,0 +1,249 @@
+import { Container, Graphics } from 'pixi.js';
+import type { GraphicsQuality } from '../schemas/graphicsSettings';
+import { CELL_SIZE_M, FIXED_DT } from '../sim/constants';
+import type { ReadonlyShipView } from '../sim/shipTypes';
+import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { getShipArsenalFaction, resolveFactionTheme } from './factionTheme';
+import { QUALITY_PROFILES } from './qualityProfiles';
+import { computeKelvinWakePoint, WakeTrailBuffer, type KelvinWakeMetrics } from './wakeTrail';
+
+interface ShipWakeEntry {
+  readonly buffer: WakeTrailBuffer;
+  wakeTint: number;
+  sternOffset_M: number;
+  bowOffset_M: number;
+  halfBeam_M: number;
+  hullRevision: number;
+  alive: boolean;
+}
+
+const BUCKET_COUNT = 4;
+const BUCKET_ALPHAS: readonly number[] = [0.85, 0.56, 0.30, 0.12];
+
+function updateHullDimensions(entry: ShipWakeEntry, ship: ReadonlyShipView): void {
+  let minX = 0;
+  let maxX = 0;
+  let maxAbsY = 0;
+  for (let i = 0; i < ship.slots.length; i += 1) {
+    const s = ship.slots[i];
+    if (s === undefined || !s.alive) continue;
+    if (s.localX_M < minX) minX = s.localX_M;
+    if (s.localX_M > maxX) maxX = s.localX_M;
+    const ay = Math.abs(s.localY_M);
+    if (ay > maxAbsY) maxAbsY = ay;
+  }
+  const halfCell = CELL_SIZE_M * 0.5;
+  entry.sternOffset_M = minX - halfCell;
+  entry.bowOffset_M = maxX + halfCell;
+  entry.halfBeam_M = maxAbsY + halfCell * 0.85;
+  entry.hullRevision = ship.hullRevision;
+}
+
+/**
+ * Renders persistent Kelvin V-wake foam arms, non-overlapping stern wash quads, and bow waves
+ * batched by fade bucket into one pooled Graphics object with zero per-frame allocations.
+ */
+export class WakeRenderer {
+  private readonly rootLayer = new Container();
+  private readonly graphics = new Graphics();
+  private readonly shipWakes = new Map<number, ShipWakeEntry>();
+  private readonly metricsA: KelvinWakeMetrics = { lateral_M: 0, alpha: 0, washHalfWidth_M: 0 };
+  private readonly metricsB: KelvinWakeMetrics = { lateral_M: 0, alpha: 0, washHalfWidth_M: 0 };
+  private quality: GraphicsQuality = 'high';
+
+  constructor(worldLayer: Container) {
+    this.rootLayer.addChild(this.graphics);
+    worldLayer.addChild(this.rootLayer);
+  }
+
+  setVisible(visible: boolean): void {
+    this.rootLayer.visible = visible;
+  }
+
+  setQuality(quality: GraphicsQuality): void {
+    this.quality = quality;
+  }
+
+  resetCaches(): void {
+    this.shipWakes.clear();
+    this.graphics.clear();
+  }
+
+  render(state: ReadonlyWorldState, alpha = 1): void {
+    const g = this.graphics;
+    g.clear();
+    if (!this.rootLayer.visible) return;
+
+    const maxSamples = QUALITY_PROFILES[this.quality].wakeSamples;
+    const maxAgeS = this.quality === 'low' ? 5.5 : this.quality === 'medium' ? 7.0 : 8.5;
+    const lagS = (1 - alpha) * FIXED_DT;
+
+    for (const entry of this.shipWakes.values()) {
+      entry.alive = false;
+    }
+
+    for (let i = 0; i < state.ships.length; i += 1) {
+      const ship = state.ships[i];
+      if (ship === undefined) continue;
+      let entry = this.shipWakes.get(ship.id);
+      if (entry === undefined) {
+        const theme = resolveFactionTheme(getShipArsenalFaction(ship));
+        entry = {
+          buffer: new WakeTrailBuffer(),
+          wakeTint: theme.wakeTint ?? 0xe0f2fe,
+          sternOffset_M: -CELL_SIZE_M,
+          bowOffset_M: CELL_SIZE_M,
+          halfBeam_M: CELL_SIZE_M,
+          hullRevision: -1,
+          alive: true,
+        };
+        this.shipWakes.set(ship.id, entry);
+      }
+      entry.alive = true;
+      if (entry.hullRevision !== ship.hullRevision) {
+        updateHullDimensions(entry, ship);
+      }
+
+      const simCos = Math.cos(ship.rotationRad);
+      const simSin = Math.sin(ship.rotationRad);
+      const sternX = ship.x_M + simCos * entry.sternOffset_M;
+      const sternY = ship.y_M + simSin * entry.sternOffset_M;
+      entry.buffer.record(
+        sternX, sternY, simCos, simSin, ship.speed_MS,
+        state.simTimeS, entry.halfBeam_M, maxSamples,
+      );
+
+      if (ship.speed_MS > 1.8) {
+        const drawX = ship.x_M - ship.vx_MS * lagS;
+        const drawY = ship.y_M - ship.vy_MS * lagS;
+        const drawRot = ship.rotationRad - ship.angvelRadS * lagS;
+        const cos = Math.cos(drawRot);
+        const sin = Math.sin(drawRot);
+        const px = -sin;
+        const py = cos;
+        const bx = drawX + cos * (entry.bowOffset_M + 0.35);
+        const by = drawY + sin * (entry.bowOffset_M + 0.35);
+        const bowSpread = entry.halfBeam_M * 1.1;
+        const bowBack = Math.min(4.2, 1.4 + ship.speed_MS * 0.15);
+        const bowAlpha = Math.min(0.36, (ship.speed_MS - 1.5) * 0.035);
+
+        g.moveTo(bx - cos * bowBack + px * bowSpread, by - sin * bowBack + py * bowSpread);
+        g.lineTo(bx, by);
+        g.lineTo(bx - cos * bowBack - px * bowSpread, by - sin * bowBack - py * bowSpread);
+        g.stroke({ width: 0.28, color: 0xe0f2fe, alpha: bowAlpha, cap: 'round' });
+      }
+    }
+
+    for (const [id, entry] of this.shipWakes.entries()) {
+      if (!entry.alive && !entry.buffer.hasLiveSamples(state.simTimeS, maxAgeS)) {
+        this.shipWakes.delete(id);
+        continue;
+      }
+      this.drawWakeEntry(g, entry, state.simTimeS, maxSamples, maxAgeS);
+    }
+  }
+
+  private drawWakeEntry(
+    g: Graphics,
+    entry: ShipWakeEntry,
+    simTimeS: number,
+    maxSamples: number,
+    maxAgeS: number,
+  ): void {
+    const count = entry.buffer.getSampleCount(maxSamples);
+    if (count < 2) return;
+    const data = entry.buffer.data;
+    const tint = entry.wakeTint;
+
+    for (let bucket = 0; bucket < BUCKET_COUNT; bucket += 1) {
+      const minAge = (bucket / BUCKET_COUNT) * maxAgeS;
+      const maxAge = ((bucket + 1) / BUCKET_COUNT) * maxAgeS;
+      const bucketFade = BUCKET_ALPHAS[bucket] ?? 0.12;
+      let hasWash = false;
+
+      g.beginPath();
+      for (let k = 0; k < count - 1; k += 1) {
+        const offA = entry.buffer.getSlotOffset(k);
+        const offB = entry.buffer.getSlotOffset(k + 1);
+        const tA = data[offA + 5] ?? 0;
+        const tB = data[offB + 5] ?? 0;
+        if (tA - tB > 0.35) continue;
+        const ageA = simTimeS - tA;
+        if (ageA < minAge || ageA >= maxAge) continue;
+        const ageB = simTimeS - tB;
+        if (ageB >= maxAgeS) continue;
+
+        const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
+        const dxA = data[offA + 2] ?? 1; const dyA = data[offA + 3] ?? 0;
+        const spdA = data[offA + 4] ?? 0; const beamA = data[offA + 6] ?? 1;
+
+        const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
+        const dxB = data[offB + 2] ?? 1; const dyB = data[offB + 3] ?? 0;
+        const spdB = data[offB + 4] ?? 0; const beamB = data[offB + 6] ?? 1;
+
+        computeKelvinWakePoint(spdA, ageA, maxAgeS, beamA, this.metricsA);
+        computeKelvinWakePoint(spdB, ageB, maxAgeS, beamB, this.metricsB);
+
+        const pxA = -dyA; const pyA = dxA;
+        const pxB = -dyB; const pyB = dxB;
+        const wA = this.metricsA.washHalfWidth_M;
+        const wB = this.metricsB.washHalfWidth_M;
+
+        // Non-overlapping tiled quad strip for turbulent stern wash
+        g.moveTo(xA + pxA * wA, yA + pyA * wA);
+        g.lineTo(xB + pxB * wB, yB + pyB * wB);
+        g.lineTo(xB - pxB * wB, yB - pyB * wB);
+        g.lineTo(xA - pxA * wA, yA - pyA * wA);
+        g.closePath();
+        hasWash = true;
+      }
+      if (hasWash) {
+        g.fill({ color: tint, alpha: bucketFade * 0.14 });
+      }
+
+      let hasArms = false;
+      g.beginPath();
+      for (let k = 0; k < count - 1; k += 1) {
+        const offA = entry.buffer.getSlotOffset(k);
+        const offB = entry.buffer.getSlotOffset(k + 1);
+        const tA = data[offA + 5] ?? 0;
+        const tB = data[offB + 5] ?? 0;
+        if (tA - tB > 0.35) continue;
+        const ageA = simTimeS - tA;
+        if (ageA < minAge || ageA >= maxAge) continue;
+        const ageB = simTimeS - tB;
+        if (ageB >= maxAgeS) continue;
+
+        const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
+        const dxA = data[offA + 2] ?? 1; const dyA = data[offA + 3] ?? 0;
+        const spdA = data[offA + 4] ?? 0; const beamA = data[offA + 6] ?? 1;
+
+        const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
+        const dxB = data[offB + 2] ?? 1; const dyB = data[offB + 3] ?? 0;
+        const spdB = data[offB + 4] ?? 0; const beamB = data[offB + 6] ?? 1;
+
+        computeKelvinWakePoint(spdA, ageA, maxAgeS, beamA, this.metricsA);
+        computeKelvinWakePoint(spdB, ageB, maxAgeS, beamB, this.metricsB);
+
+        const pxA = -dyA; const pyA = dxA;
+        const pxB = -dyB; const pyB = dxB;
+        const latA = this.metricsA.lateral_M;
+        const latB = this.metricsB.lateral_M;
+
+        g.moveTo(xA + pxA * latA, yA + pyA * latA);
+        g.lineTo(xB + pxB * latB, yB + pyB * latB);
+        g.moveTo(xA - pxA * latA, yA - pyA * latA);
+        g.lineTo(xB - pxB * latB, yB - pyB * latB);
+        hasArms = true;
+      }
+      if (hasArms) {
+        g.stroke({ width: 0.28 + bucket * 0.08, color: 0xe0f2fe, alpha: bucketFade * 0.28, cap: 'round' });
+      }
+    }
+  }
+
+  destroy(): void {
+    this.shipWakes.clear();
+    this.rootLayer.destroy({ children: true });
+  }
+}

@@ -7,10 +7,12 @@ import { QUALITY_PROFILES } from './qualityProfiles';
 import { ShipRenderer } from './shipRenderer';
 import { TerrainRenderer } from './terrainRenderer';
 import type { Viewport } from './viewport';
+import { WakeRenderer } from './wakeRenderer';
+import { WaterMesh } from './water/waterMesh';
 
 /**
- * Unified world & overlay scene coordinator. Owns TerrainRenderer, ShipRenderer, CombatRenderer,
- * split terrain/ship shadow layers, render-only interpolation clamping, and F1 debug/FPS readout.
+ * Unified world & overlay scene coordinator. Owns WaterMesh, TerrainRenderer, WakeRenderer,
+ * ShipRenderer, CombatRenderer, split shadow layers, interpolation clamping, and F1 FPS readout.
  */
 export class SceneRenderer {
   private readonly viewport: Viewport;
@@ -18,7 +20,9 @@ export class SceneRenderer {
   private readonly shipShadowLayer = new Container();
   private readonly terrainBlurFilter = new BlurFilter({ strength: 5, quality: 2 });
   private readonly shipBlurFilter = new BlurFilter({ strength: 4, quality: 2 });
+  readonly waterMesh: WaterMesh;
   readonly terrainRenderer: TerrainRenderer;
+  readonly wakeRenderer: WakeRenderer;
   readonly shipRenderer: ShipRenderer;
   readonly combatRenderer: CombatRenderer;
   private readonly fpsText: Text;
@@ -34,8 +38,10 @@ export class SceneRenderer {
   constructor(viewport: Viewport, initialSettings: GraphicsSettings = DEFAULT_GRAPHICS_SETTINGS) {
     this.viewport = viewport;
     this.settings = initialSettings;
+    this.waterMesh = new WaterMesh(viewport.backgroundLayer);
     viewport.worldLayer.addChild(this.terrainShadowLayer);
     this.terrainRenderer = new TerrainRenderer(viewport.worldLayer, this.terrainShadowLayer);
+    this.wakeRenderer = new WakeRenderer(viewport.worldLayer);
     this.shipRenderer = new ShipRenderer(viewport.worldLayer, this.shipShadowLayer);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
 
@@ -80,7 +86,9 @@ export class SceneRenderer {
 
   setVisible(visible: boolean): void {
     this.visible = visible;
+    this.waterMesh.setVisible(visible);
     this.terrainRenderer.setVisible(visible);
+    this.wakeRenderer.setVisible(visible);
     this.shipRenderer.setVisible(visible);
     this.combatRenderer.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
@@ -92,6 +100,7 @@ export class SceneRenderer {
     const profile = QUALITY_PROFILES[settings.quality];
     this.terrainShadowLayer.filters = profile.shadowBlur ? [this.terrainBlurFilter] : [];
     this.shipShadowLayer.filters = profile.shadowBlur ? [this.shipBlurFilter] : [];
+    this.wakeRenderer.setQuality(settings.quality);
     this.terrainRenderer.setColorblindTeams(settings.colorblindTeams);
     this.shipRenderer.setColorblindTeams(settings.colorblindTeams);
   }
@@ -102,14 +111,18 @@ export class SceneRenderer {
 
   resetCaches(): void {
     this.lastVisualSeq = 0;
+    this.waterMesh.resetCaches();
     this.terrainRenderer.resetCaches();
+    this.wakeRenderer.resetCaches();
     this.shipRenderer.resetCaches();
   }
 
   render(state: ReadonlyWorldState, alpha: number): void {
     const effectiveAlpha = state.paused ? 1 : Math.max(0, Math.min(1, alpha));
     this.syncVisualCursor(state.visualEvents);
+    this.waterMesh.update(state, this.viewport.getCameraView(), this.settings.quality);
     this.terrainRenderer.render(state);
+    this.wakeRenderer.render(state, effectiveAlpha);
     this.shipRenderer.render(state, effectiveAlpha);
     this.combatRenderer.render(state, effectiveAlpha);
     if (this.debugEnabled && this.visible) {
@@ -149,7 +162,9 @@ export class SceneRenderer {
     this.shipBlurFilter.destroy();
     this.combatRenderer.destroy();
     this.shipRenderer.destroy();
+    this.wakeRenderer.destroy();
     this.terrainRenderer.destroy();
+    this.waterMesh.destroy();
     this.terrainShadowLayer.destroy();
   }
 }
