@@ -14,6 +14,8 @@ import { DrydockBlockInspector } from './DrydockBlockInspector';
 import { DrydockJsonModal } from './DrydockJsonModal';
 import { DrydockTelemetryCard } from './DrydockTelemetryCard';
 import { deleteFromHangar, isBlueprintCompatible, loadSavedHangar, saveBlueprintToHangar, saveWorkingDraft } from './hangarStorage';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface DrydockPanelProps {
   readonly editor: BlueprintEditor;
@@ -105,14 +107,14 @@ export function DrydockPanel({
   void worldRev;
 
   return (
-    <div className="fixed inset-0 flex flex-col justify-between p-3 pointer-events-none font-mono text-xs">
-      <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 shadow-xl backdrop-blur-sm">
+    <div className="fixed inset-0 flex flex-col justify-between p-3 pointer-events-none text-xs">
+      <CicPanel as="header" className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded bg-sky-500/20 border border-sky-500/40 px-2 py-1 font-semibold text-sky-300">DRYDOCK</span>
-          <input type="text" value={editor.shipName} onChange={(e) => editor.setShipName(e.target.value)} placeholder="Ship Name" className="w-36 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 focus:border-sky-400 focus:outline-none" />
+          <span className="cic-title rounded-sm bg-sky-500/20 border border-sky-400/50 px-2 py-0.5 text-sm font-bold text-cic-accent-bright">DRYDOCK</span>
+          <input type="text" value={editor.shipName} onChange={(e) => editor.setShipName(e.target.value)} placeholder="Ship Name" className="w-44 rounded-sm border border-cic-line bg-cic-bg px-2 py-1 text-slate-100 focus:border-sky-400 focus:outline-none" />
           <select
             value="" onChange={(e) => { if (e.target.value !== '') handleLoadSelect(e.target.value); }}
-            className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 focus:border-sky-400 focus:outline-none"
+            className="cursor-pointer rounded-sm border border-cic-line bg-cic-bg px-2 py-1 text-slate-200 focus:border-sky-400 focus:outline-none"
           >
             <option value="">Load Preset / Hangar...</option>
             {getAvailableFactions().map((pack) => (
@@ -129,29 +131,26 @@ export function DrydockPanel({
             )}
           </select>
           {(progression === null || progression.playerFaction === editor.activeFaction) && (
-            <button type="button" onClick={() => editor.setCoreBlock(getFactionPack(editor.activeFaction).coreBlockId)} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700">
+            <CicButton variant="secondary" size="xs" onClick={() => editor.setCoreBlock(getFactionPack(editor.activeFaction).coreBlockId)}>
               Use {getFactionPack(editor.activeFaction).meta.code} Core
-            </button>
+            </CicButton>
           )}
-          <button
-            type="button" onClick={() => { setHangar(saveBlueprintToHangar(editor.buildLaunchBlueprint())); flashToast(`Saved "${editor.shipName}" to Hangar`); }}
-            className="cursor-pointer rounded border border-cyan-700/70 bg-cyan-950/60 px-2.5 py-1 text-cyan-200 hover:bg-cyan-900/70"
-          >Save Hangar</button>
+          <CicButton variant="secondary" size="xs" onClick={() => { setHangar(saveBlueprintToHangar(editor.buildLaunchBlueprint())); flashToast(`Saved "${editor.shipName}" to Hangar`); }} className="border-cyan-600/70 text-cyan-200">
+            Save Hangar
+          </CicButton>
           {hangar.some((h) => h.id === launchBp.id) && (
-            <button
-              type="button"
+            <CicButton
+              variant="hostile" size="xs"
               onClick={() => {
                 if (confirmDelHangar) { setHangar(deleteFromHangar(launchBp.id)); setConfirmDelHangar(false); flashToast('Removed from Hangar'); }
                 else setConfirmDelHangar(true);
               }}
-              className={`cursor-pointer rounded border px-2 py-1 ${confirmDelHangar ? 'border-red-400 bg-red-600 font-bold text-white' : 'border-red-800/70 bg-red-950/50 text-red-300 hover:bg-red-900/60'}`}
-            >
-              {confirmDelHangar ? 'Confirm?' : 'Del'}
-            </button>
+              className={confirmDelHangar ? 'bg-red-600 font-bold text-white' : ''}
+            >{confirmDelHangar ? 'Confirm?' : 'Del'}</CicButton>
           )}
-          <button type="button" onClick={() => { controller.setEnabled(false); setShowJson(true); }} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700">JSON</button>
+          <CicButton variant="secondary" size="xs" onClick={() => { controller.setEnabled(false); setShowJson(true); }}>JSON</CicButton>
           {progression !== null && (
-            <div className="flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-950/35 px-2 py-1 text-[11px]">
+            <div className="flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-950/35 px-2 py-1 text-[11px]">
               <span className="font-bold text-amber-300">{progression.bankedC} C</span>
               <span className="text-slate-500">•</span>
               <span className={analysis.totalPoints > progression.pCap ? 'font-bold text-red-400' : 'text-sky-200'}>
@@ -162,26 +161,24 @@ export function DrydockPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" disabled={!editor.canUndo()} onClick={() => editor.undo()} className="cursor-pointer rounded border border-slate-700 bg-slate-800/90 px-2 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40">Undo</button>
-          <button type="button" disabled={!editor.canRedo()} onClick={() => editor.redo()} className="cursor-pointer rounded border border-slate-700 bg-slate-800/90 px-2 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40">Redo</button>
-          <button type="button" onClick={onResetView} className="cursor-pointer rounded border border-slate-700 bg-slate-800/90 px-2 py-1 text-slate-300 hover:bg-slate-700">Center (0)</button>
+          <CicButton variant="ghost" size="xs" disabled={!editor.canUndo()} onClick={() => editor.undo()}>Undo</CicButton>
+          <CicButton variant="ghost" size="xs" disabled={!editor.canRedo()} onClick={() => editor.redo()}>Redo</CicButton>
+          <CicButton variant="ghost" size="xs" onClick={onResetView}>Center (0)</CicButton>
           {progression !== null && (
-            <button type="button" onClick={() => { controller.setEnabled(false); setShowAdmiralty(true); }} className="cursor-pointer rounded border border-amber-500/70 bg-amber-950/60 px-2.5 py-1 font-semibold text-amber-200 hover:bg-amber-900/70">Admiralty & Escorts</button>
+            <CicButton variant="warn" size="xs" onClick={() => { controller.setEnabled(false); setShowAdmiralty(true); }} className="font-semibold">Admiralty &amp; Escorts</CicButton>
           )}
           {isArenaMode && (
             <>
-              <button type="button" onClick={() => triggerSpawn('player')} className="cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2 py-1 text-sky-200 hover:bg-sky-900/70">+ Spawn Ally</button>
-              <button type="button" onClick={() => triggerSpawn('enemy')} className="cursor-pointer rounded border border-orange-700/70 bg-orange-950/60 px-2 py-1 text-orange-200 hover:bg-orange-900/70">+ Spawn Enemy</button>
+              <CicButton variant="secondary" size="xs" onClick={() => triggerSpawn('player')} className="border-sky-600/70 text-sky-200">+ Spawn Ally</CicButton>
+              <CicButton variant="warn" size="xs" onClick={() => triggerSpawn('enemy')}>+ Spawn Enemy</CicButton>
             </>
           )}
-          <button type="button" onClick={onCancelDrydock} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Resume (Esc)</button>
-          <button
-            type="button" disabled={!canLaunch} title={refitValidation.reason ?? undefined}
-            onClick={() => onLaunchFlagship(editor.buildLaunchBlueprint())}
-            className="cursor-pointer rounded bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-          >{structureSame && !exactSame ? 'Apply Bindings (B)' : exactSame ? 'Resume (B)' : 'Launch Flagship (B)'}</button>
+          <CicButton variant="secondary" size="xs" onClick={onCancelDrydock}>Resume (Esc)</CicButton>
+          <CicButton variant="ok" size="xs" chamfer disabled={!canLaunch} title={refitValidation.reason ?? undefined} onClick={() => onLaunchFlagship(editor.buildLaunchBlueprint())} className="px-3 font-semibold">
+            {structureSame && !exactSame ? 'Apply Bindings (B)' : exactSame ? 'Resume (B)' : 'Launch Flagship (B)'}
+          </CicButton>
         </div>
-      </header>
+      </CicPanel>
 
       <div className="flex min-h-0 flex-1 items-start justify-between gap-2 overflow-hidden py-2">
         <DrydockBlockInspector editor={editor} inspectedBlockId={inspectedLockedId} progression={progression} onUnlockBlock={handleUnlockBlock} />
@@ -193,8 +190,8 @@ export function DrydockPanel({
         </div>
       </div>
 
-      <footer className="pointer-events-auto flex flex-col gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 shadow-xl backdrop-blur-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-1.5">
+      <CicPanel as="footer" topAccent={false} className="pointer-events-auto flex flex-col gap-1.5 border-t-0 border-b-2 border-b-sky-400/50 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cic-line/60 pb-1.5">
           <div className="flex flex-wrap items-center gap-1">
             {PALETTE_GROUPS.map((grp) => {
               const count = getFactionPaletteBlocks(editor.activeFaction, grp.id).length;
@@ -202,8 +199,8 @@ export function DrydockPanel({
               return (
                 <button
                   key={grp.id} type="button" onClick={() => editor.setActiveGroup(grp.id)}
-                  className={`cursor-pointer rounded px-2.5 py-1 font-semibold transition ${
-                    isSelected ? 'bg-sky-600/85 text-white shadow' : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  className={`cic-title cursor-pointer rounded-sm px-2.5 py-1 text-xs font-semibold transition ${
+                    isSelected ? 'bg-sky-600/85 text-white shadow' : 'bg-cic-bg/85 text-slate-400 hover:bg-cic-elevated hover:text-slate-200'
                   }`}
                 >
                   {grp.label} ({count})
@@ -213,12 +210,12 @@ export function DrydockPanel({
             <span className="ml-1 text-[10px] text-slate-500">[Tab] Cycle • [/] Step</span>
           </div>
           <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
-            <button type="button" onClick={() => editor.rotateActive(1)} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700">Rot {editor.brushRotation * 90}° (Q/E)</button>
-            <button type="button" onClick={() => editor.toggleMirrorSymmetry()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.mirrorSymmetry ? 'border-sky-500/70 bg-sky-950/70 text-sky-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Sym (M): {editor.mirrorSymmetry ? 'ON' : 'OFF'}</button>
-            <button type="button" onClick={() => editor.toggleAutoFair()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.autoFair ? 'border-emerald-500/70 bg-emerald-950/70 text-emerald-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Auto-Fair (F): {editor.autoFair ? 'ON' : 'OFF'}</button>
-            <button type="button" onClick={() => editor.toggleVectors()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.showVectors ? 'border-amber-500/70 bg-amber-950/70 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Vectors (V): {editor.showVectors ? 'ON' : 'OFF'}</button>
-            <button type="button" onClick={() => editor.toggleBlocksGrid()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.showBlocksGrid ? 'border-cyan-400/80 bg-cyan-950/70 text-cyan-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Blocks (G): {editor.showBlocksGrid ? 'ON' : 'OFF'}</button>
-            <button type="button" onClick={() => editor.toggleBindingMode()} className={`cursor-pointer rounded border px-2 py-1 font-medium ${editor.bindingMode ? 'border-yellow-400/80 bg-yellow-950/70 text-yellow-200' : 'border-slate-700 bg-slate-800 text-slate-400'}`}>Bind (K): {editor.bindingMode ? 'ON' : 'OFF'}</button>
+            <CicButton variant="secondary" size="xs" onClick={() => editor.rotateActive(1)}>Rot {editor.brushRotation * 90}° (Q/E)</CicButton>
+            <CicButton variant={editor.mirrorSymmetry ? 'primary' : 'ghost'} size="xs" onClick={() => editor.toggleMirrorSymmetry()}>Sym (M): {editor.mirrorSymmetry ? 'ON' : 'OFF'}</CicButton>
+            <CicButton variant={editor.autoFair ? 'ok' : 'ghost'} size="xs" onClick={() => editor.toggleAutoFair()}>Auto-Fair (F): {editor.autoFair ? 'ON' : 'OFF'}</CicButton>
+            <CicButton variant={editor.showVectors ? 'warn' : 'ghost'} size="xs" onClick={() => editor.toggleVectors()}>Vectors (V): {editor.showVectors ? 'ON' : 'OFF'}</CicButton>
+            <CicButton variant={editor.showBlocksGrid ? 'primary' : 'ghost'} size="xs" onClick={() => editor.toggleBlocksGrid()}>Blocks (G): {editor.showBlocksGrid ? 'ON' : 'OFF'}</CicButton>
+            <CicButton variant={editor.bindingMode ? 'warn' : 'ghost'} size="xs" onClick={() => editor.toggleBindingMode()}>Bind (K): {editor.bindingMode ? 'ON' : 'OFF'}</CicButton>
           </div>
         </div>
 
@@ -238,10 +235,10 @@ export function DrydockPanel({
                   if (locked) setInspectedLockedId(def.id);
                   else { setInspectedLockedId(null); editor.setActiveBlock(def.id); }
                 }}
-                className={`cursor-pointer flex items-center gap-2 rounded border px-2.5 py-1.5 text-left transition ${
+                className={`cursor-pointer flex items-center gap-2 rounded-sm border px-2.5 py-1.5 text-left transition ${
                   locked
-                    ? active ? 'border-amber-400 bg-amber-950/50 text-amber-100' : 'border-slate-800 bg-slate-950/70 text-slate-500 hover:text-slate-300'
-                    : active ? 'border-sky-400 bg-sky-900/60 text-white shadow-inner' : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                    ? active ? 'border-amber-400 bg-amber-950/50 text-amber-100' : 'border-cic-line/60 bg-cic-bg/70 text-slate-500 hover:text-slate-300'
+                    : active ? 'border-sky-400 bg-sky-900/60 text-white shadow-inner' : 'border-cic-line bg-cic-bg/85 text-slate-300 hover:bg-cic-elevated'
                 }`}
               >
                 <span
@@ -266,7 +263,7 @@ export function DrydockPanel({
             ? <span className="font-semibold text-yellow-300">BIND MODE: Click weapon to cycle • [1] LMB Guns • [2] RMB Missiles • [3] Space Torpedoes • [4] AUTO/PD</span>
             : 'LMB: Paint • RMB Block/Empty: Erase/Pan • Shift+Drag: Rect • G: Blocks Grid • K: Bind Weapons • Alt/MMB: Eyedropper • Ctrl+Drag + C/X/V: Stamp • Ctrl+Z/Y: Undo/Redo'}
         </div>
-      </footer>
+      </CicPanel>
 
       {showAdmiralty && progression !== null && (
         <DrydockAdmiraltyDrawer

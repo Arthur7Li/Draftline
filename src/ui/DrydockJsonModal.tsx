@@ -5,6 +5,8 @@ import {
   formatBlueprintJson,
   parseBlueprintJson,
 } from './hangarStorage';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface DrydockJsonModalProps {
   readonly blueprint: ShipBlueprint;
@@ -61,16 +63,10 @@ export function DrydockJsonModal({ blueprint, onImport, onClose }: DrydockJsonMo
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl font-mono text-xs text-slate-200">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3">
-          <span className="text-sm font-semibold text-sky-300">BLUEPRINT JSON // IMPORT & EXPORT</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded border border-slate-700 px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            Close
-          </button>
+      <CicPanel className="w-full max-w-2xl p-4 text-xs text-slate-200">
+        <div className="flex items-center justify-between border-b border-cic-line/70 pb-2.5 mb-3">
+          <span className="cic-title text-base font-bold text-cic-accent-bright">BLUEPRINT JSON // IMPORT &amp; EXPORT</span>
+          <CicButton variant="ghost" size="xs" onClick={onClose}>Close</CicButton>
         </div>
 
         <textarea
@@ -80,50 +76,34 @@ export function DrydockJsonModal({ blueprint, onImport, onClose }: DrydockJsonMo
             setError(null);
           }}
           spellCheck={false}
-          className="h-72 w-full rounded border border-slate-700 bg-slate-950 p-2.5 font-mono text-[11px] text-slate-100 focus:border-sky-500 focus:outline-none"
+          className="h-72 w-full rounded-sm border border-cic-line bg-cic-bg p-2.5 font-mono text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none"
         />
 
         {error !== null && (
-          <p className="mt-2 rounded border border-red-600/50 bg-red-950/60 px-2.5 py-1.5 text-red-300">
+          <p className="mt-2 rounded-sm border border-red-600/50 bg-red-950/60 px-2.5 py-1.5 text-red-300">
             {error}
           </p>
         )}
         {status !== null && (
-          <p className="mt-2 rounded border border-emerald-600/50 bg-emerald-950/60 px-2.5 py-1.5 text-emerald-300">
+          <p className="mt-2 rounded-sm border border-emerald-600/50 bg-emerald-950/60 px-2.5 py-1.5 text-emerald-300">
             {status}
           </p>
         )}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-            >
-              Copy JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => downloadBlueprintJson(blueprint)}
-              className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-            >
-              Download .json
-            </button>
-            <label className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700">
+            <CicButton variant="secondary" size="sm" onClick={() => void handleCopy()}>Copy JSON</CicButton>
+            <CicButton variant="secondary" size="sm" onClick={() => downloadBlueprintJson(blueprint)}>Download .json</CicButton>
+            <label className="cursor-pointer rounded-sm border border-cic-line bg-cic-elevated/90 px-2.5 py-1.5 hover:border-sky-500/60 hover:bg-slate-800">
               Load .json File
               <input type="file" accept=".json,application/json" onChange={handleFileChange} className="hidden" />
             </label>
           </div>
-          <button
-            type="button"
-            onClick={handleImport}
-            className="cursor-pointer rounded bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-500"
-          >
+          <CicButton variant="primary" size="sm" chamfer onClick={handleImport} className="font-semibold">
             Import into Drydock
-          </button>
+          </CicButton>
         </div>
-      </div>
+      </CicPanel>
     </div>
   );
 }

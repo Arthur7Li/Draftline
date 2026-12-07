@@ -15,12 +15,15 @@ import type {
 } from '../sim/worldTypes';
 import { drawChartCanvas, getChartTransform, type ChartViewState } from './chartDraw';
 import { PortLogisticsBar } from './PortLogisticsBar';
+import { CicBadge, type CicBadgeTone } from './theme/CicBadge';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
-const ALERT_BADGES: Readonly<Record<TheaterAlertLevel, { readonly label: string; readonly cls: string }>> = {
-  0: { label: 'CALM', cls: 'border-slate-700 bg-slate-900 text-slate-300' },
-  1: { label: 'ELEVATED', cls: 'border-amber-600/70 bg-amber-950/70 text-amber-300' },
-  2: { label: 'HIGH ALERT', cls: 'border-orange-500/70 bg-orange-950/70 text-orange-300' },
-  3: { label: 'MOBILIZED', cls: 'border-red-500/80 bg-red-950/80 text-red-200' },
+const ALERT_BADGES: Readonly<Record<TheaterAlertLevel, { readonly label: string; readonly tone: CicBadgeTone }>> = {
+  0: { label: 'CALM', tone: 'muted' },
+  1: { label: 'ELEVATED', tone: 'warn' },
+  2: { label: 'HIGH ALERT', tone: 'warn' },
+  3: { label: 'MOBILIZED', tone: 'hostile' },
 };
 
 interface CampaignMinimapProps {
@@ -139,54 +142,54 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
 
   return (
     <>
-      <div className="pointer-events-auto fixed bottom-4 right-4 rounded-lg border border-slate-700/80 bg-slate-950/90 p-2 shadow-xl backdrop-blur-sm">
-        <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
-          <span className="font-semibold text-sky-300">RADAR CHART</span>
-          <button type="button" onClick={props.onToggleExpanded} className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300 hover:bg-slate-800">
+      <CicPanel className="pointer-events-auto fixed bottom-4 right-4 p-2">
+        <div className="mb-1 flex items-center justify-between text-[10px]">
+          <span className="cic-title font-semibold text-cic-accent-bright">RADAR CHART</span>
+          <CicButton variant="ghost" size="xs" onClick={props.onToggleExpanded} className="px-1.5 py-0.5 text-[10px]">
             {props.expanded ? 'Close (M)' : 'Expand (M)'}
-          </button>
+          </CicButton>
         </div>
-        <canvas ref={miniRef} width={184} height={184} onClick={props.onToggleExpanded} className="block cursor-pointer rounded border border-slate-800" />
-      </div>
+        <canvas ref={miniRef} width={184} height={184} onClick={props.onToggleExpanded} className="block cursor-pointer rounded-xs border border-cic-line/80" />
+      </CicPanel>
 
       {props.expanded && (
         <div
           onClick={(e) => { if (e.target === e.currentTarget) props.onToggleExpanded(); }}
-          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-4 font-mono backdrop-blur-xs"
+          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
         >
-          <div className="max-h-[96vh] overflow-y-auto rounded-xl border border-sky-500/50 bg-slate-950/95 p-4 shadow-2xl">
+          <CicPanel tone="accent" className="max-h-[96vh] overflow-y-auto p-4">
             <div className="mb-2 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-sky-300">TACTICAL THEATER CHART</span>
-                <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${alertBadge.cls}`}>ALERT: {alertBadge.label}</span>
-                <span className="text-[11px] text-slate-400">{view.zoom.toFixed(1)}×</span>
+                <span className="cic-title text-base font-bold text-cic-accent-bright">TACTICAL THEATER CHART</span>
+                <CicBadge tone={alertBadge.tone}>ALERT: {alertBadge.label}</CicBadge>
+                <span className="text-[11px] tabular-nums text-slate-400">{view.zoom.toFixed(1)}×</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => setView((v) => ({ ...v, zoom: 1, panX_M: 0, panY_M: 0 }))} className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800">Reset</button>
-                <button type="button" onClick={props.onToggleExpanded} className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700">Close (M)</button>
+                <CicButton variant="ghost" size="xs" onClick={() => setView((v) => ({ ...v, zoom: 1, panX_M: 0, panY_M: 0 }))}>Reset</CicButton>
+                <CicButton variant="secondary" size="xs" onClick={props.onToggleExpanded}>Close (M)</CicButton>
               </div>
             </div>
             <canvas
               ref={fullRef} width={500} height={500}
               onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}
-              className="mx-auto block max-h-[55vh] w-auto aspect-square cursor-grab rounded border border-slate-800 active:cursor-grabbing"
+              className="mx-auto block max-h-[55vh] w-auto aspect-square cursor-grab rounded-sm border border-cic-line active:cursor-grabbing"
             />
             {selectedPort !== null && (
-              <div className="mt-2 flex items-center justify-between gap-2 rounded border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs">
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-sm border border-cic-line bg-cic-bg/90 px-3 py-1.5 text-xs">
                 <div>
                   <span className="font-bold text-slate-100">{selectedPort.name}</span>
                   <span className="ml-2 text-amber-300">[{getPortTypeSpec(selectedPort.portType).shortTag} T{selectedPort.tier}]</span>
                   <div className="text-[10px] text-slate-400">{summarizeSelectedPort(selectedPort)}</div>
                 </div>
                 {selectedPort.faction === 'player' ? (
-                  <button
-                    type="button"
+                  <CicButton
+                    variant="primary"
+                    size="xs"
                     disabled={props.flagship === null || enemyBlockingTransit}
                     onClick={() => props.onFastTransitPort(selectedPort.id)}
-                    className="cursor-pointer rounded bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {enemyBlockingTransit ? 'In Combat (<220m)' : 'Fast-Transit'}
-                  </button>
+                  </CicButton>
                 ) : (
                   <span className="text-[10px] text-amber-300">Clear &amp; capture for Transit</span>
                 )}
@@ -202,7 +205,7 @@ export function CampaignMinimap(props: CampaignMinimapProps) {
               <span><span className="text-teal-300">▪</span> Harvester • <span className="text-amber-300">▪</span> Convoy</span>
               <span><span className="text-emerald-400">●</span> Shoal • <span className="text-yellow-400">◆</span> Elite • <span className="text-orange-400">◎</span> Skirmish</span>
             </div>
-          </div>
+          </CicPanel>
         </div>
       )}
     </>

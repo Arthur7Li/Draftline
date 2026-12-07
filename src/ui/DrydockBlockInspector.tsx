@@ -2,6 +2,10 @@ import { FACTION_METAS, getBlockDef } from '../data/blocks';
 import { getDefaultWeaponGroup, getWeaponGroupMeta } from '../data/weaponGroups';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
 import type { ReadonlyCampaignProgressionView } from '../sim/worldTypes';
+import { CicBadge } from './theme/CicBadge';
+import { CicButton } from './theme/CicButton';
+import { CicMeter } from './theme/CicMeter';
+import { CicPanel } from './theme/CicPanel';
 
 interface DrydockBlockInspectorProps {
   readonly editor: BlueprintEditor;
@@ -47,9 +51,9 @@ export function DrydockBlockInspector({
   }
 
   return (
-    <aside className="pointer-events-auto flex max-h-full w-72 flex-col gap-2 overflow-y-auto rounded-lg border border-slate-700/80 bg-slate-950/88 p-3 shadow-xl backdrop-blur-sm">
-      <div className="border-b border-slate-800 pb-2">
-        <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400">
+    <CicPanel as="aside" className="pointer-events-auto flex max-h-full w-72 flex-col gap-2 overflow-y-auto p-3">
+      <div className="border-b border-cic-line/70 pb-2">
+        <div className="cic-title mb-1.5 text-[11px] font-semibold text-slate-400">
           CAMPAIGN ARSENAL DOCTRINES
         </div>
         <div className="grid grid-cols-3 gap-1">
@@ -62,10 +66,10 @@ export function DrydockBlockInspector({
                 type="button"
                 disabled={!f.available}
                 onClick={() => editor.setActiveFaction(f.id)}
-                className={`cursor-pointer rounded border px-1.5 py-1 text-center text-[10px] font-semibold transition ${
+                className={`cursor-pointer rounded-sm border px-1.5 py-1 text-center text-[10px] font-semibold transition ${
                   active
-                    ? 'border-sky-400 bg-slate-900 text-white shadow'
-                    : 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:border-slate-500'
+                    ? 'border-sky-400 bg-cic-elevated text-white shadow'
+                    : 'border-cic-line/80 bg-cic-bg/80 text-slate-300 hover:border-slate-500'
                 }`}
                 style={active ? { borderColor: hex } : undefined}
               >
@@ -87,10 +91,8 @@ export function DrydockBlockInspector({
 
       <div>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-sky-300">{def.name}</span>
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-            {def.shape === 'wedge' ? '2m Wedge' : '2m Square'}
-          </span>
+          <span className="cic-title text-sm font-bold text-cic-accent-bright">{def.name}</span>
+          <CicBadge tone="muted">{def.shape === 'wedge' ? '2m Wedge' : '2m Square'}</CicBadge>
         </div>
         {def.summary.length > 0 && (
           <p className="mt-1 text-[11px] leading-snug text-slate-400">{def.summary}</p>
@@ -98,18 +100,13 @@ export function DrydockBlockInspector({
         {tags.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1">
             {tags.map((t) => (
-              <span
-                key={t}
-                className="rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200"
-              >
-                {t}
-              </span>
+              <CicBadge key={t} tone="accent" className="text-[9px]">{t}</CicBadge>
             ))}
           </div>
         )}
         <dl className="mt-2 grid grid-cols-2 gap-y-0.5 text-[11px] text-slate-300">
           <dt className="text-slate-400">Mass / Cost</dt>
-          <dd className="text-right tabular-nums text-slate-100">
+          <dd className="whitespace-nowrap text-right tabular-nums text-slate-100">
             {def.massT.toFixed(1)} t • {def.maxHp} HP • <span className="text-amber-300">{def.pointCost} P</span>
           </dd>
           {def.thrustKN > 0 && (
@@ -153,25 +150,18 @@ export function DrydockBlockInspector({
           })()}
         </dl>
         {progression !== null && isLocked && (
-          <div className="mt-2.5 rounded border border-amber-600/50 bg-amber-950/35 p-2 text-[10px]">
+          <div className="mt-2.5 rounded-sm border border-amber-600/50 bg-amber-950/35 p-2 text-[10px]">
             <div className="flex items-center justify-between font-semibold text-amber-200">
               <span>TIER {def.techTier} LOCKED</span>
               <span>{intelPct}% Combat Intel</span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-800">
-              <div className="h-full bg-emerald-400" style={{ width: `${intelPct}%` }} />
-            </div>
-            <button
-              type="button"
-              disabled={!canAffordUnlock}
-              onClick={() => onUnlockBlock?.(def.id)}
-              className="mt-2 w-full cursor-pointer rounded bg-amber-600 py-1 font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-45"
-            >
+            <CicMeter ratio={intelPct / 100} tone="ok" className="mt-1" />
+            <CicButton variant="warn" size="xs" disabled={!canAffordUnlock} onClick={() => onUnlockBlock?.(def.id)} className="mt-2 w-full font-bold">
               {intelGateBlocked ? 'Need >= 25% Rival Combat Intel' : `Unlock via R&D (${effectiveUnlockC} C)`}
-            </button>
+            </CicButton>
           </div>
         )}
       </div>
-    </aside>
+    </CicPanel>
   );
 }

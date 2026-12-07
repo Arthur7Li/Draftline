@@ -12,6 +12,9 @@ import {
   toggleModEnabled,
   type StoredModEntry,
 } from './modStorage';
+import { CicBadge } from './theme/CicBadge';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface ModManagerModalProps {
   readonly onClose: () => void;
@@ -81,28 +84,22 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
   return (
     <div
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 text-slate-100 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <CicPanel tone="warn" className="flex max-h-[90vh] w-full max-w-3xl flex-col p-5">
+        <header className="flex items-center justify-between border-b border-cic-line/70 pb-3">
           <div>
-            <h2 className="text-lg font-bold text-amber-300">MOD PACK LOADER (M4e)</h2>
+            <h2 className="cic-title text-xl font-bold text-amber-300">MOD PACK LOADER (M4e)</h2>
             <p className="text-[11px] text-slate-400">
               Active Factions: {factions.length} • Registered Blueprints: {BUILTIN_BLUEPRINTS.length}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-          >
-            Close
-          </button>
+          <CicButton variant="secondary" size="xs" onClick={onClose}>Close</CicButton>
         </header>
 
         <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-1">
           <section className="space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="cic-title text-[11px] font-bold text-slate-400">
               Installed Mod Packs (Top-to-Bottom Load Priority)
             </div>
             {mods.map((entry, idx) => {
@@ -111,18 +108,16 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
               return (
                 <div
                   key={entry.pack.id}
-                  className={`rounded-lg border p-3 ${
-                    entry.enabled ? 'border-emerald-500/50 bg-slate-950/90' : 'border-slate-700/80 bg-slate-950/50'
+                  className={`rounded-sm border p-3 ${
+                    entry.enabled ? 'border-emerald-500/50 bg-cic-bg/90' : 'border-cic-line/70 bg-cic-bg/55'
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-slate-100">{entry.pack.name}</span>
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">{entry.pack.id}</span>
-                        {entry.builtIn && (
-                          <span className="rounded bg-amber-950/80 px-1.5 py-0.5 text-[10px] text-amber-300">Example Mod</span>
-                        )}
+                        <CicBadge tone="accent">{entry.pack.id}</CicBadge>
+                        {entry.builtIn && <CicBadge tone="warn">Example Mod</CicBadge>}
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">{entry.pack.description || 'Custom Draftline mod pack.'}</p>
                       <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-slate-400">
@@ -138,55 +133,25 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => notify(toggleModEnabled(entry.pack.id, !entry.enabled), null)}
-                        className={`cursor-pointer rounded border px-2.5 py-1 font-semibold ${
-                          entry.enabled
-                            ? 'border-emerald-500 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
-                            : 'border-slate-600 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                        }`}
-                      >
+                      <CicButton variant={entry.enabled ? 'ok' : 'ghost'} size="xs" onClick={() => notify(toggleModEnabled(entry.pack.id, !entry.enabled), null)}>
                         {entry.enabled ? 'Enabled' : 'Disabled'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => notify(moveModOrder(entry.pack.id, -1), null)}
-                        className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-35"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === mods.length - 1}
-                        onClick={() => notify(moveModOrder(entry.pack.id, 1), null)}
-                        className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-35"
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => downloadJsonFile(`${entry.pack.id.replace(/[:/]/g, '_')}.mod.json`, entry.pack)}
-                        className="cursor-pointer rounded border border-sky-700/70 bg-sky-950/50 px-2 py-1 text-sky-200 hover:bg-sky-900/60"
-                      >
+                      </CicButton>
+                      <CicButton variant="secondary" size="xs" disabled={idx === 0} onClick={() => notify(moveModOrder(entry.pack.id, -1), null)}>↑</CicButton>
+                      <CicButton variant="secondary" size="xs" disabled={idx === mods.length - 1} onClick={() => notify(moveModOrder(entry.pack.id, 1), null)}>↓</CicButton>
+                      <CicButton variant="secondary" size="xs" onClick={() => downloadJsonFile(`${entry.pack.id.replace(/[:/]/g, '_')}.mod.json`, entry.pack)} className="border-sky-600/70 text-sky-200">
                         Export JSON
-                      </button>
+                      </CicButton>
                       {!entry.builtIn && (
-                        <button
-                          type="button"
+                        <CicButton
+                          variant="hostile" size="xs"
                           onClick={() => {
                             if (confirmRemoveId === entry.pack.id) { notify(removeModPack(entry.pack.id), `Removed "${entry.pack.name}".`); setConfirmRemoveId(null); }
                             else setConfirmRemoveId(entry.pack.id);
                           }}
-                          className={`cursor-pointer rounded border px-2 py-1 ${
-                            confirmRemoveId === entry.pack.id
-                              ? 'border-red-400 bg-red-600 font-bold text-white hover:bg-red-500'
-                              : 'border-red-800/70 bg-red-950/50 text-red-200 hover:bg-red-900/60'
-                          }`}
+                          className={confirmRemoveId === entry.pack.id ? 'bg-red-600 font-bold text-white' : ''}
                         >
                           {confirmRemoveId === entry.pack.id ? 'Confirm?' : 'Remove'}
-                        </button>
+                        </CicButton>
                       )}
                     </div>
                   </div>
@@ -195,12 +160,10 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
             })}
           </section>
 
-          <section className="rounded-lg border border-slate-700/80 bg-slate-950/70 p-3">
+          <section className="rounded-sm border border-cic-line/80 bg-cic-bg/80 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                Import Mod Pack JSON
-              </div>
-              <label className="cursor-pointer rounded border border-sky-600/70 bg-sky-950/60 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/70">
+              <div className="cic-title text-[11px] font-bold text-slate-300">Import Mod Pack JSON</div>
+              <label className="cursor-pointer rounded-sm border border-sky-600/70 bg-sky-950/60 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/70">
                 Upload .json File
                 <input type="file" accept=".json,application/json" className="hidden" onChange={handleFileUpload} />
               </label>
@@ -210,25 +173,20 @@ export function ModManagerModal({ onClose, onModsChanged }: ModManagerModalProps
               onChange={(e) => setPasteJson(e.target.value)}
               rows={4}
               placeholder='Paste ModPack JSON manifest (manifestVersion: 1)...'
-              className="mt-2 w-full rounded border border-slate-700 bg-slate-900 p-2 text-[11px] text-slate-200 focus:border-amber-400 focus:outline-none"
+              className="mt-2 w-full rounded-sm border border-cic-line bg-cic-bg p-2 text-[11px] text-slate-200 focus:border-amber-400 focus:outline-none"
             />
             <div className="mt-2 flex items-center justify-between gap-2">
               <div className="text-[11px]">
                 {errorMsg !== null && <span className="text-red-300">Error: {errorMsg}</span>}
                 {statusMsg !== null && <span className="text-emerald-300">{statusMsg}</span>}
               </div>
-              <button
-                type="button"
-                disabled={pasteJson.trim().length === 0}
-                onClick={() => handleImportRaw(pasteJson)}
-                className="cursor-pointer rounded bg-amber-600 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-500 disabled:opacity-40"
-              >
-                Import & Enable Mod
-              </button>
+              <CicButton variant="warn" size="sm" chamfer disabled={pasteJson.trim().length === 0} onClick={() => handleImportRaw(pasteJson)} className="font-semibold">
+                Import &amp; Enable Mod
+              </CicButton>
             </div>
           </section>
         </div>
-      </div>
+      </CicPanel>
     </div>
   );
 }

@@ -10,6 +10,9 @@ import {
 } from '../schemas/campaign';
 import { generateCampaignWorld } from '../sim/campaignGenerator';
 import { drawCampaignPreview } from './CampaignPreviewCanvas';
+import { CicBadge } from './theme/CicBadge';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface CampaignSetupScreenProps {
   readonly onBack: () => void;
@@ -70,70 +73,59 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
   const areaKm2 = Math.round(effectiveConfig.worldSizeKm * effectiveConfig.worldSizeKm);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 flex items-start lg:items-center justify-center overflow-y-auto bg-slate-950/92 p-4 font-mono text-slate-100">
-      <div className="my-auto grid w-full max-w-5xl gap-5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-5 shadow-2xl backdrop-blur-md lg:grid-cols-[1.08fr_0.92fr]">
+    <div className="cic-backdrop pointer-events-auto fixed inset-0 flex items-start lg:items-center justify-center overflow-y-auto p-4 text-slate-100">
+      <CicPanel className="my-auto grid w-full max-w-5xl gap-5 p-5 lg:grid-cols-[1.08fr_0.92fr]">
         <div className="flex flex-col justify-between gap-3.5">
           <div>
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <div className="flex items-center justify-between border-b border-cic-line/70 pb-2.5">
               <div>
-                <h1 className="text-lg font-bold tracking-wider text-sky-300">CAMPAIGN WORLD GENERATOR</h1>
-                <p className="text-[11px] text-slate-400">Continuous sea-theater scale, environment & ruleset</p>
+                <h1 className="cic-title text-xl font-bold text-cic-accent-bright">CAMPAIGN WORLD GENERATOR</h1>
+                <p className="text-[11px] text-slate-400">Continuous sea-theater scale, environment &amp; ruleset</p>
               </div>
-              <button
-                type="button"
-                onClick={onBack}
-                className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300 hover:bg-slate-700"
-              >
-                ← Menu
-              </button>
+              <CicButton variant="ghost" size="xs" onClick={onBack}>← Menu</CicButton>
             </div>
 
             <div className="mt-3 space-y-2.5">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-300">WORLD SEED</label>
+                <label className="cic-title mb-1 block text-[11px] font-semibold text-slate-300">WORLD SEED</label>
                 <div className="flex gap-2">
                   <input
                     type="number"
                     value={config.seed}
                     onChange={(e) => setConfig((c) => ({ ...c, seed: Math.trunc(Number(e.target.value) || 0) }))}
-                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-1 text-sm text-sky-200 focus:border-sky-400 focus:outline-none"
+                    className="flex-1 rounded-sm border border-cic-line bg-cic-bg px-3 py-1 text-sm text-sky-200 focus:border-sky-400 focus:outline-none"
                   />
-                  <button
-                    type="button"
+                  <CicButton
+                    variant="secondary"
+                    size="xs"
                     onClick={() => setConfig((c) => ({ ...c, seed: Math.floor(100000 + Math.random() * 899999) }))}
-                    className="cursor-pointer rounded border border-cyan-700/70 bg-cyan-950/60 px-3 py-1 text-xs font-semibold text-cyan-200 hover:bg-cyan-900/70"
                   >
                     Randomize
-                  </button>
+                  </CicButton>
                 </div>
               </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-slate-300">THEATER SCALE PRESETS</span>
-                  {config.worldSizePreset === 'custom' && (
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">CUSTOM</span>
-                  )}
+                  <span className="cic-title font-semibold text-slate-300">THEATER SCALE PRESETS</span>
+                  {config.worldSizePreset === 'custom' && <CicBadge tone="warn">CUSTOM</CicBadge>}
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {WORLD_SIZE_PRESETS.map((p) => (
-                    <button
+                    <CicButton
                       key={p.id}
-                      type="button"
+                      variant={config.worldSizePreset === p.id ? 'primary' : 'ghost'}
+                      active={config.worldSizePreset === p.id}
+                      size="xs"
                       onClick={() => selectPreset(p.id, p.worldSizeKm)}
-                      className={`cursor-pointer rounded border px-1.5 py-1.5 text-[11px] font-semibold ${
-                        config.worldSizePreset === p.id
-                          ? 'border-sky-400 bg-sky-900/60 text-white'
-                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                      }`}
                     >
                       {p.label}
-                    </button>
+                    </CicButton>
                   ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded border border-slate-800/90 bg-slate-950/55 p-2.5">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-sm border border-cic-line/70 bg-cic-bg/75 p-2.5">
                 {renderSlider(
                   'World Size (Continuous)', config.worldSizeKm, 3, 24, 0.5,
                   `${config.worldSizeKm.toFixed(1)} km (${areaKm2} km²)`,
@@ -170,7 +162,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </div>
 
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-300">PLAYABLE FACTION DOCTRINE</div>
+                <div className="cic-title mb-1 text-[11px] font-semibold text-slate-300">PLAYABLE FACTION DOCTRINE</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {availableFactions.map((pack) => {
                     const active = effectiveConfig.playerFaction === pack.meta.id;
@@ -184,8 +176,8 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
                           playerFaction: pack.meta.id,
                           starterShipId: getFactionPack(pack.meta.id).starterShipIds[0] ?? c.starterShipId,
                         }))}
-                        className={`cursor-pointer rounded border p-1.5 text-left transition ${
-                          active ? 'bg-slate-900 text-white shadow' : 'border-slate-700 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                        className={`cursor-pointer rounded-sm border p-1.5 text-left transition ${
+                          active ? 'bg-cic-elevated text-white shadow' : 'border-cic-line/70 bg-cic-bg/80 text-slate-400 hover:text-slate-200'
                         }`}
                         style={active ? { borderColor: hex } : undefined}
                       >
@@ -199,7 +191,7 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </div>
 
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-300">DIFFICULTY & PROGRESSION RULES</div>
+                <div className="cic-title mb-1 text-[11px] font-semibold text-slate-300">DIFFICULTY &amp; PROGRESSION RULES</div>
                 <div className="grid grid-cols-2 gap-2">
                   {([
                     ['casual', 'Casual (Normal)', 'Drops 100% R • Sea refits • No FF'],
@@ -209,12 +201,12 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
                       key={did}
                       type="button"
                       onClick={() => setConfig((c) => ({ ...c, difficulty: did }))}
-                      className={`cursor-pointer rounded border p-2 text-left transition ${
+                      className={`cursor-pointer rounded-sm border p-2 text-left transition ${
                         config.difficulty === did
                           ? did === 'hardcore'
                             ? 'border-red-400 bg-red-950/50 text-red-100'
                             : 'border-emerald-400 bg-emerald-950/50 text-emerald-100'
-                          : 'border-slate-700 bg-slate-950/70 text-slate-400 hover:text-slate-200'
+                          : 'border-cic-line/70 bg-cic-bg/80 text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       <div className="text-xs font-bold">{title}</div>
@@ -225,40 +217,33 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               </div>
 
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-300">STARTER GUNBOAT (260 P BUDGET)</div>
+                <div className="cic-title mb-1 text-[11px] font-semibold text-slate-300">STARTER GUNBOAT (260 P BUDGET)</div>
                 <div className="grid grid-cols-2 gap-2">
                   {starterBps.map((bp) => (
-                    <button
+                    <CicButton
                       key={bp.id}
-                      type="button"
+                      variant={effectiveConfig.starterShipId === bp.id ? 'primary' : 'ghost'}
+                      active={effectiveConfig.starterShipId === bp.id}
+                      size="xs"
                       onClick={() => setConfig((c) => ({ ...c, starterShipId: bp.id }))}
-                      className={`cursor-pointer rounded border px-2.5 py-1.5 text-xs font-medium ${
-                        effectiveConfig.starterShipId === bp.id
-                          ? 'border-sky-400 bg-sky-900/60 text-sky-200'
-                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                      }`}
                     >
                       {bp.name} ({bp.blocks.length} blk)
-                    </button>
+                    </CicButton>
                   ))}
                 </div>
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onLaunch(effectiveConfig)}
-            className="w-full cursor-pointer rounded bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-500"
-          >
+          <CicButton variant="ok" size="md" chamfer onClick={() => onLaunch(effectiveConfig)} className="w-full font-bold">
             Launch Campaign →
-          </button>
+          </CicButton>
         </div>
 
-        <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-950/80 p-4">
+        <CicPanel topAccent={false} className="flex flex-col justify-between p-4">
           <div>
             <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold text-sky-300">LIVE TACTICAL CHART PREVIEW</span>
+              <span className="cic-title font-semibold text-cic-accent">LIVE TACTICAL CHART PREVIEW</span>
               <span className="text-[11px] text-slate-400">
                 {(plan.halfWidth_M * 2 / 1000).toFixed(1)} km × {(plan.halfHeight_M * 2 / 1000).toFixed(1)} km
               </span>
@@ -267,12 +252,12 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               ref={canvasRef}
               width={380}
               height={380}
-              className="mx-auto block aspect-square w-full max-w-[380px] rounded border border-slate-800"
+              className="mx-auto block aspect-square w-full max-w-[380px] rounded-sm border border-cic-line/80"
             />
           </div>
 
           <div className="mt-3 space-y-2 text-[11px]">
-            <div className="grid grid-cols-4 gap-1.5 rounded border border-slate-800 bg-slate-900/70 p-2 text-center">
+            <div className="grid grid-cols-4 gap-1.5 rounded-sm border border-cic-line/70 bg-cic-bg/80 p-2 text-center">
               <div><div className="text-slate-400">Islands</div><div className="font-bold text-slate-100">{plan.islands.length}</div></div>
               <div><div className="text-slate-400">Ports</div><div className="font-bold text-sky-300">{plan.ports.length}</div></div>
               <div><div className="text-slate-400">Elites</div><div className="font-bold text-yellow-300">{eliteCount}</div></div>
@@ -284,8 +269,8 @@ export function CampaignSetupScreen({ onBack, onLaunch }: CampaignSetupScreenPro
               <span><span className="text-emerald-400">●</span> Shoals • <span className="text-yellow-400">◆</span> Elites</span>
             </div>
           </div>
-        </div>
-      </div>
+        </CicPanel>
+      </CicPanel>
     </div>
   );
 }

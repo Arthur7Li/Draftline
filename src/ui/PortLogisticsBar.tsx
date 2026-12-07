@@ -25,10 +25,10 @@ export function PortLogisticsBar({ network, onSetTradeTaxShare, onSetPortUpgrade
   };
 
   return (
-    <div className="mt-2 rounded border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-[11px]">
+    <div className="mt-2 rounded-sm border border-cic-line/80 bg-cic-bg/85 px-3 py-2 text-[11px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-amber-300">Trade Revenue Split:</span>
+          <span className="cic-title font-semibold text-amber-300">Trade Revenue Split:</span>
           <input
             type="range"
             min={0}
@@ -50,16 +50,16 @@ export function PortLogisticsBar({ network, onSetTradeTaxShare, onSetPortUpgrade
         </div>
       </div>
 
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-1.5">
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-cic-line/60 pt-1.5">
         <div className="flex items-center gap-1">
           <span className="text-slate-400 mr-1">Port Leveling:</span>
           <button
             type="button"
             onClick={() => onSetPortUpgradePolicy('equal')}
-            className={`cursor-pointer rounded border px-2 py-0.5 text-[10px] font-semibold ${
+            className={`cursor-pointer rounded-sm border px-2 py-0.5 text-[10px] font-semibold ${
               network.distributionMode === 'equal'
-                ? 'border-sky-500 bg-sky-900/60 text-sky-200'
-                : 'border-slate-700 bg-slate-950 text-slate-400 hover:bg-slate-800'
+                ? 'border-sky-400 bg-sky-900/60 text-sky-200'
+                : 'border-cic-line bg-cic-bg text-slate-400 hover:bg-cic-elevated'
             }`}
           >
             Equal All
@@ -67,10 +67,10 @@ export function PortLogisticsBar({ network, onSetTradeTaxShare, onSetPortUpgrade
           <button
             type="button"
             onClick={() => onSetPortUpgradePolicy('priority')}
-            className={`cursor-pointer rounded border px-2 py-0.5 text-[10px] font-semibold ${
+            className={`cursor-pointer rounded-sm border px-2 py-0.5 text-[10px] font-semibold ${
               network.distributionMode === 'priority'
-                ? 'border-emerald-500 bg-emerald-900/60 text-emerald-200'
-                : 'border-slate-700 bg-slate-950 text-slate-400 hover:bg-slate-800'
+                ? 'border-emerald-400 bg-emerald-900/60 text-emerald-200'
+                : 'border-cic-line bg-cic-bg text-slate-400 hover:bg-cic-elevated'
             }`}
           >
             Priority Rank
@@ -80,7 +80,7 @@ export function PortLogisticsBar({ network, onSetTradeTaxShare, onSetPortUpgrade
         {network.distributionMode === 'priority' && (
           <div className="flex flex-wrap items-center gap-1">
             {network.priorityOrder.map((pType, idx) => (
-              <div key={pType} className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px]">
+              <div key={pType} className="flex items-center gap-0.5 rounded-sm border border-cic-line bg-cic-bg px-1.5 py-0.5 text-[10px]">
                 <span className="text-slate-400">{idx + 1}.</span>
                 <span className="font-semibold text-slate-200">{getPortTypeSpec(pType).shortTag}</span>
                 <button

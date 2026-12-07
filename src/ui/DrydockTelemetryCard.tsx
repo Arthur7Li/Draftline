@@ -1,4 +1,6 @@
 import type { BlueprintAnalysis } from '../sim/blueprintStats';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface DrydockTelemetryCardProps {
   readonly analysis: BlueprintAnalysis;
@@ -30,8 +32,8 @@ export function DrydockTelemetryCard({
         : 'text-amber-300';
 
   return (
-    <aside className="pointer-events-auto w-72 rounded-lg border border-slate-700/80 bg-slate-950/88 p-3 shadow-xl backdrop-blur-sm">
-      <div className="mb-2 border-b border-slate-800 pb-1.5 font-semibold tracking-wide text-sky-300">
+    <CicPanel as="aside" className="pointer-events-auto w-72 p-3">
+      <div className="cic-title mb-2 border-b border-cic-line/70 pb-1.5 text-sm font-bold text-cic-accent-bright">
         NAVAL ARCHITECTURE
       </div>
       <dl className="grid grid-cols-2 gap-y-1 text-slate-300">
@@ -74,22 +76,16 @@ export function DrydockTelemetryCard({
       </dl>
 
       {analysis.disconnectedCount > 0 && (
-        <div className="mt-2.5 flex items-center justify-between rounded border border-amber-600/60 bg-amber-950/60 px-2 py-1.5 text-amber-200">
+        <div className="mt-2.5 flex items-center justify-between rounded-sm border border-amber-600/60 bg-amber-950/60 px-2 py-1.5 text-amber-200">
           <span>{analysis.disconnectedCount} disconnected</span>
-          <button
-            type="button"
-            onClick={onPruneDisconnected}
-            className="cursor-pointer rounded bg-amber-600/80 px-2 py-0.5 font-semibold text-white hover:bg-amber-500"
-          >
-            Prune
-          </button>
+          <CicButton variant="warn" size="xs" onClick={onPruneDisconnected}>Prune</CicButton>
         </div>
       )}
       {spawnToast !== null && (
-        <div className="mt-2 rounded border border-emerald-600/60 bg-emerald-950/60 px-2 py-1 text-center text-emerald-200">
+        <div className="mt-2 rounded-sm border border-emerald-600/60 bg-emerald-950/60 px-2 py-1 text-center text-emerald-200">
           {spawnToast}
         </div>
       )}
-    </aside>
+    </CicPanel>
   );
 }

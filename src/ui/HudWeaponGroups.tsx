@@ -1,6 +1,7 @@
 import { getWeaponGroupMeta, WEAPON_GROUP_LIST } from '../data/weaponGroups';
 import type { WeaponGroup } from '../schemas/blueprint';
 import type { ReadonlyShipView } from '../sim/shipTypes';
+import { CicMeter } from './theme/CicMeter';
 
 export interface HudWeaponGroupSummary {
   readonly group: WeaponGroup;
@@ -33,13 +34,12 @@ interface HudWeaponGroupsProps {
 
 export function HudWeaponGroups({ groups, fireGroupsMask }: HudWeaponGroupsProps) {
   return (
-    <div className="mt-2 grid grid-cols-4 gap-1 border-t border-slate-800 pt-2 font-mono">
+    <div className="mt-2 grid grid-cols-4 gap-1 border-t border-cic-line/70 pt-2">
       {WEAPON_GROUP_LIST.map((grp) => {
         const meta = getWeaponGroupMeta(grp);
         const summary = groups.find((s) => s.group === grp);
         const count = summary?.count ?? 0;
         const ready = summary?.readyCount ?? 0;
-        const pct = Math.round((summary?.readinessRatio ?? 0) * 100);
         const active =
           grp === 'auto' ? count > 0 : count > 0 && (fireGroupsMask & meta.bit) !== 0;
 
@@ -47,27 +47,22 @@ export function HudWeaponGroups({ groups, fireGroupsMask }: HudWeaponGroupsProps
           <div
             key={String(grp)}
             style={{ borderColor: active ? meta.hex : undefined }}
-            className={`rounded border px-1.5 py-1 transition ${
+            className={`rounded-sm border px-1.5 py-1 transition ${
               count === 0
-                ? 'border-slate-800/80 bg-slate-900/40 opacity-45'
+                ? 'border-cic-line/40 bg-cic-bg/45 opacity-45'
                 : active
-                  ? 'bg-slate-900 shadow-inner'
-                  : 'border-slate-700/80 bg-slate-900/85'
+                  ? 'bg-cic-elevated/90 shadow-inner'
+                  : 'border-cic-line/80 bg-cic-bg/85'
             }`}
           >
             <div className="flex items-center justify-between text-[9px] font-semibold">
-              <span style={{ color: meta.hex }}>[{meta.badge}]</span>
+              <span className="cic-title" style={{ color: meta.hex }}>[{meta.badge}]</span>
               <span className="text-slate-300">{meta.keyHint}</span>
             </div>
             <div className="mt-0.5 text-[9px] tabular-nums text-slate-400">
               {ready}/{count} rdy
             </div>
-            <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full transition-all"
-                style={{ width: `${pct}%`, backgroundColor: meta.hex }}
-              />
-            </div>
+            <CicMeter ratio={summary?.readinessRatio ?? 0} colorHex={meta.hex} heightClass="h-1" className="mt-0.5" />
           </div>
         );
       })}

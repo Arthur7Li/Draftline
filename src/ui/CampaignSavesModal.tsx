@@ -11,6 +11,9 @@ import {
   saveCampaignSlot,
 } from './campaignSaveStorage';
 import { enableModIds, loadStoredMods } from './modStorage';
+import { CicBadge } from './theme/CicBadge';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface CampaignSavesModalProps {
   readonly mode: 'menu' | 'ingame';
@@ -107,33 +110,27 @@ export function CampaignSavesModal({
   return (
     <div
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm"
+      className="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 text-slate-100 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <CicPanel className="flex max-h-[90vh] w-full max-w-2xl flex-col p-5">
+        <header className="flex items-center justify-between border-b border-cic-line/70 pb-3">
           <div>
-            <h2 className="text-lg font-bold text-sky-300">CAMPAIGN SAVES</h2>
+            <h2 className="cic-title text-xl font-bold text-cic-accent-bright">CAMPAIGN SAVES</h2>
             <p className="text-[11px] text-slate-400">
               Quick Autosave + 3 Manual Slots • Strict Mod Dependency Verification
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <label className="cursor-pointer rounded border border-sky-700/70 bg-sky-950/60 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/70">
+            <label className="cursor-pointer rounded-sm border border-sky-600/70 bg-sky-950/60 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/70">
               Import JSON
               <input type="file" accept=".json,application/json" className="hidden" onChange={handleImportFile} />
             </label>
-            <button
-              type="button"
-              onClick={onClose}
-              className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-            >
-              Close
-            </button>
+            <CicButton variant="secondary" size="xs" onClick={onClose}>Close</CicButton>
           </div>
         </header>
 
         {(importError !== null || statusMsg !== null) && (
-          <div className={`mt-3 rounded border px-3 py-1.5 text-[11px] ${
+          <div className={`mt-3 rounded-sm border px-3 py-1.5 text-[11px] ${
             importError !== null ? 'border-red-700/70 bg-red-950/60 text-red-200' : 'border-emerald-700/70 bg-emerald-950/60 text-emerald-200'
           }`}>
             {importError ?? statusMsg}
@@ -150,15 +147,13 @@ export function CampaignSavesModal({
             const controlledPorts = save?.ports.filter((p) => p.faction === 'player').length ?? 0;
 
             return (
-              <div key={slotId} className="rounded-lg border border-slate-700/80 bg-slate-950/80 p-3">
+              <div key={slotId} className="rounded-sm border border-cic-line/80 bg-cic-bg/85 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-slate-100">{label}</span>
                       {save !== undefined && (
-                        <span className="rounded bg-sky-950/80 px-1.5 py-0.5 text-[10px] uppercase text-sky-300">
-                          {save.campaignConfig.playerFaction} • {save.campaignConfig.difficulty}
-                        </span>
+                        <CicBadge tone="accent">{save.campaignConfig.playerFaction} • {save.campaignConfig.difficulty}</CicBadge>
                       )}
                     </div>
                     {save === undefined ? (
@@ -188,64 +183,37 @@ export function CampaignSavesModal({
 
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                     {mode === 'ingame' && slotId !== 'autosave' && (
-                      <button
-                        type="button"
+                      <CicButton
+                        variant={confirmOverwriteId === slotId ? 'warn' : 'ok'} size="xs"
                         disabled={!canSave}
                         title={!canSave ? 'Respawn flagship before saving' : undefined}
                         onClick={() => {
                           if (save !== undefined && confirmOverwriteId !== slotId) { setConfirmOverwriteId(slotId); setConfirmDeleteId(null); return; }
                           setConfirmOverwriteId(null); handleSaveSlot(slotId, label);
                         }}
-                        className={`cursor-pointer rounded border px-2.5 py-1 font-semibold disabled:cursor-not-allowed disabled:opacity-45 ${
-                          confirmOverwriteId === slotId
-                            ? 'border-amber-400 bg-amber-600 text-slate-950 hover:bg-amber-500'
-                            : 'border-emerald-600/80 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
-                        }`}
                       >
                         {confirmOverwriteId === slotId ? 'Confirm?' : 'Save Here'}
-                      </button>
+                      </CicButton>
                     )}
                     {save !== undefined && compat?.status === 'ok' && (
-                      <button
-                        type="button"
-                        onClick={() => handleLoadWithMods(save, [])}
-                        className="cursor-pointer rounded bg-sky-600 px-2.5 py-1 font-semibold text-white hover:bg-sky-500"
-                      >
-                        Load
-                      </button>
+                      <CicButton variant="primary" size="xs" onClick={() => handleLoadWithMods(save, [])}>Load</CicButton>
                     )}
                     {save !== undefined && compat?.status === 'disabled_mods' && (
-                      <button
-                        type="button"
-                        onClick={() => handleLoadWithMods(save, compat.disabledIds)}
-                        className="cursor-pointer rounded bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
-                      >
-                        Enable Mods &amp; Load
-                      </button>
+                      <CicButton variant="warn" size="xs" onClick={() => handleLoadWithMods(save, compat.disabledIds)}>Enable Mods &amp; Load</CicButton>
                     )}
                     {save !== undefined && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => downloadCampaignSaveJson(save)}
-                          className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
-                        >
-                          Export
-                        </button>
-                        <button
-                          type="button"
+                        <CicButton variant="secondary" size="xs" onClick={() => downloadCampaignSaveJson(save)}>Export</CicButton>
+                        <CicButton
+                          variant="hostile" size="xs"
                           onClick={() => {
                             if (confirmDeleteId === slotId) { setSaves(deleteCampaignSlot(slotId)); setConfirmDeleteId(null); }
                             else setConfirmDeleteId(slotId);
                           }}
-                          className={`cursor-pointer rounded border px-2 py-1 ${
-                            confirmDeleteId === slotId
-                              ? 'border-red-400 bg-red-600 font-bold text-white hover:bg-red-500'
-                              : 'border-red-800/70 bg-red-950/60 text-red-200 hover:bg-red-900/60'
-                          }`}
+                          className={confirmDeleteId === slotId ? 'bg-red-600 font-bold text-white' : ''}
                         >
                           {confirmDeleteId === slotId ? 'Confirm?' : 'Delete'}
-                        </button>
+                        </CicButton>
                       </>
                     )}
                   </div>
@@ -254,7 +222,7 @@ export function CampaignSavesModal({
             );
           })}
         </div>
-      </div>
+      </CicPanel>
     </div>
   );
 }

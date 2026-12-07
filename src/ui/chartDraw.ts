@@ -62,24 +62,30 @@ export function drawChartCanvas(canvas: HTMLCanvasElement, props: ChartDrawInput
   const size = canvas.width; const pad = isExpanded ? 20 : 8;
   const hw = props.bounds.halfWidth_M; const hh = props.bounds.halfHeight_M;
   const { scale, toPx } = getChartTransform(size, pad, props.bounds, view, isExpanded);
-  ctx.fillStyle = '#050d16'; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#040c15'; ctx.fillRect(0, 0, size, size);
+
+  const [ox, oy] = toPx(0, 0);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(size, oy); ctx.moveTo(ox, 0); ctx.lineTo(ox, size); ctx.stroke();
 
   if (isExpanded) {
-    const [ox, oy] = toPx(0, 0);
     for (const frac of [0.36, 0.68]) {
       ctx.beginPath(); ctx.arc(ox, oy, hw * frac * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)'; ctx.lineWidth = 1; ctx.stroke();
     }
   }
   const [bx0, by0] = toPx(-hw, -hh);
-  ctx.strokeStyle = '#1e3a5f'; ctx.lineWidth = 1; ctx.strokeRect(bx0, by0, hw * 2 * scale, hh * 2 * scale);
+  ctx.strokeStyle = '#245075'; ctx.lineWidth = 1; ctx.strokeRect(bx0, by0, hw * 2 * scale, hh * 2 * scale);
 
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#1a3044';
+  ctx.strokeStyle = 'rgba(103, 232, 249, 0.25)';
+  ctx.lineWidth = 0.8;
   for (let i = 0; i < props.obstacles.length; i += 1) {
     const obs = props.obstacles[i];
     if (obs === undefined) continue;
-    const [ox, oy] = toPx(obs.x_M, obs.y_M);
-    ctx.beginPath(); ctx.arc(ox, oy, Math.max(1.1, obs.radius_M * scale), 0, Math.PI * 2); ctx.fill();
+    const [oox, ooy] = toPx(obs.x_M, obs.y_M);
+    ctx.beginPath(); ctx.arc(oox, ooy, Math.max(1.1, obs.radius_M * scale), 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
   }
   ctx.fillStyle = 'rgba(52, 211, 153, 0.65)';
   for (let i = 0; i < props.shoals.length; i += 1) {

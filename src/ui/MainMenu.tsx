@@ -6,6 +6,9 @@ import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsQuality, type GraphicsSettings 
 import { CampaignSavesModal } from './CampaignSavesModal';
 import { ModManagerModal } from './ModManagerModal';
 import { loadStoredMods } from './modStorage';
+import { CicBadge } from './theme/CicBadge';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface MainMenuProps {
   readonly onSelectCampaign: () => void;
@@ -32,39 +35,35 @@ export function MainMenu({
   const enabledModCount = loadStoredMods().filter((m) => m.enabled).length;
 
   return (
-    <div className="pointer-events-auto fixed inset-0 flex items-start sm:items-center justify-center overflow-y-auto bg-slate-950/92 p-4 sm:p-6 font-mono text-slate-100">
-      <div className="my-auto w-full max-w-4xl rounded-xl border border-slate-700/80 bg-slate-900/90 p-6 sm:p-8 shadow-2xl backdrop-blur-md">
-        <header className="border-b border-slate-800 pb-5">
+    <div className="cic-backdrop pointer-events-auto fixed inset-0 flex items-start sm:items-center justify-center overflow-y-auto p-4 sm:p-6 text-slate-100">
+      <CicPanel className="my-auto w-full max-w-4xl p-6 sm:p-8">
+        <header className="border-b border-cic-line/70 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-3xl font-bold tracking-wider text-sky-300">DRAFTLINE</h1>
-              <p className="mt-1 text-xs text-slate-400">
-                Modular 2D Modern Naval Warship Builder & Fleet Combat
+              <h1 className="cic-title text-4xl font-bold tracking-[0.22em] text-cic-accent-bright leading-none">
+                DRAFTLINE
+              </h1>
+              <p className="mt-1.5 text-xs text-slate-400">
+                Modular 2D Modern Naval Warship Builder &amp; Fleet Combat
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded border border-sky-500/40 bg-sky-950/60 px-3 py-1 text-xs font-semibold text-sky-200">
+              <CicBadge tone="accent">
                 ARSENALS: {factions.map((p) => p.meta.code).join(' • ')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowMods(true)}
-                className="cursor-pointer rounded border border-amber-500/60 bg-amber-950/60 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-900/70"
-              >
+              </CicBadge>
+              <CicButton variant="warn" size="xs" onClick={() => setShowMods(true)}>
                 Mod Packs ({enabledModCount})
-              </button>
+              </CicButton>
             </div>
           </div>
         </header>
 
-        <div className="mt-6 grid gap-5 md:grid-cols-2">
-          <section className="flex flex-col justify-between rounded-lg border border-sky-600/60 bg-slate-950/75 p-5 shadow-lg">
+        <div className="mt-5 grid gap-5 md:grid-cols-2">
+          <CicPanel as="section" tone="accent" className="flex flex-col justify-between p-5">
             <div>
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold text-sky-300">CAMPAIGN MODE</h2>
-                <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
-                  M4e • {factions.length} FACTIONS
-                </span>
+                <h2 className="cic-title text-xl font-bold text-cic-accent">CAMPAIGN MODE</h2>
+                <CicBadge tone="accent">M4e • {factions.length} FACTIONS</CicBadge>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
                 Start from your chosen faction&apos;s Home Harbor across a procedurally generated sea theater. Capture Naval Ports, defeat Rival Grand Armadas, and customize your flagship in Drydock.
@@ -76,88 +75,74 @@ export function MainMenu({
               </ul>
             </div>
             <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={onSelectCampaign}
-                className="flex-1 cursor-pointer rounded bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500"
-              >
+              <CicButton variant="primary" size="md" chamfer onClick={onSelectCampaign} className="flex-1 font-semibold">
                 New Campaign →
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSaves(true)}
-                className="cursor-pointer rounded border border-emerald-500/70 bg-emerald-950/70 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-900/80"
-              >
+              </CicButton>
+              <CicButton variant="ok" size="md" onClick={() => setShowSaves(true)} className="font-semibold">
                 Load Campaign
-              </button>
+              </CicButton>
             </div>
-          </section>
+          </CicPanel>
 
-          <section className="flex flex-col justify-between rounded-lg border border-slate-700 bg-slate-950/75 p-5 shadow-lg">
+          <CicPanel as="section" tone="warn" className="flex flex-col justify-between p-5">
             <div>
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold text-orange-300">ARENA MODE</h2>
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
-                  COMBAT SANDBOX
-                </span>
+                <h2 className="cic-title text-xl font-bold text-amber-300">ARENA MODE</h2>
+                <CicBadge tone="muted">COMBAT SANDBOX</CicBadge>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
                 Jump straight into a bounded 360 m × 260 m fleet test range. Spawn custom warships on either team, spawn skirmish waves, bind weapons, and stress-test hull fracture physics.
               </p>
               <div className="mt-4">
-                <div className="mb-1.5 text-[10px] font-semibold text-slate-400">ARENA RULESET</div>
+                <div className="cic-title mb-1.5 text-[11px] font-semibold text-slate-400">ARENA RULESET</div>
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
+                  <CicButton
+                    variant={arenaDifficulty === 'casual' ? 'ok' : 'ghost'}
+                    active={arenaDifficulty === 'casual'}
+                    size="sm"
                     onClick={() => setArenaDifficulty('casual')}
-                    className={`cursor-pointer rounded border px-3 py-1.5 text-xs font-semibold ${
-                      arenaDifficulty === 'casual'
-                        ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                    }`}
+                    className="font-semibold"
                   >
                     Casual (FF Off)
-                  </button>
-                  <button
-                    type="button"
+                  </CicButton>
+                  <CicButton
+                    variant={arenaDifficulty === 'hardcore' ? 'hostile' : 'ghost'}
+                    active={arenaDifficulty === 'hardcore'}
+                    size="sm"
                     onClick={() => setArenaDifficulty('hardcore')}
-                    className={`cursor-pointer rounded border px-3 py-1.5 text-xs font-semibold ${
-                      arenaDifficulty === 'hardcore'
-                        ? 'border-red-400 bg-red-950/60 text-red-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                    }`}
+                    className="font-semibold"
                   >
                     Hardcore (FF On)
-                  </button>
+                  </CicButton>
                 </div>
               </div>
             </div>
-            <button
-              type="button"
+            <CicButton
+              variant="warn"
+              size="md"
+              chamfer
               onClick={() => onStartArena(arenaDifficulty)}
-              className="mt-5 w-full cursor-pointer rounded border border-orange-500/70 bg-orange-950/70 px-4 py-2.5 text-sm font-semibold text-orange-200 transition hover:bg-orange-900/80"
+              className="mt-5 w-full font-semibold"
             >
               Launch Arena Sandbox →
-            </button>
-          </section>
+            </CicButton>
+          </CicPanel>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/75 px-4 py-2.5 text-xs">
+        <CicPanel topAccent={false} className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold tracking-wider text-slate-400">GRAPHICS QUALITY</span>
+            <span className="cic-title text-[11px] font-semibold text-slate-400">GRAPHICS QUALITY</span>
             {(['low', 'medium', 'high'] as const).map((q: GraphicsQuality) => (
-              <button
+              <CicButton
                 key={q}
-                type="button"
+                variant={graphicsSettings.quality === q ? 'primary' : 'ghost'}
+                active={graphicsSettings.quality === q}
+                size="xs"
                 onClick={() => onUpdateGraphicsSettings?.({ ...graphicsSettings, quality: q })}
-                className={`cursor-pointer rounded border px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
-                  graphicsSettings.quality === q
-                    ? 'border-sky-400 bg-sky-950/70 text-sky-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
+                className="uppercase"
               >
                 {q}
-              </button>
+              </CicButton>
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -180,13 +165,13 @@ export function MainMenu({
               Colorblind Teams
             </label>
           </div>
-        </div>
+        </CicPanel>
 
-        <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-[11px] text-slate-400">
+        <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-cic-line/60 pt-3.5 text-[11px] text-slate-400">
           <span>Helm: WASD / Arrows • Weapons: LMB / RMB / Space / R • Edge-Pan + C Follow</span>
-          <span>Drydock: B • Bind Mode: K • World Chart: M • Switch Ally: Tab</span>
+          <span>Drydock: B (G Grid) • Bind Mode: K • World Chart: M • Switch Ally: Tab</span>
         </footer>
-      </div>
+      </CicPanel>
       {showMods && <ModManagerModal onClose={() => setShowMods(false)} onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }} />}
       {showSaves && <CampaignSavesModal mode="menu" onLoadSave={onLoadCampaign} onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }} onClose={() => setShowSaves(false)} />}
     </div>

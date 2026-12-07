@@ -1,4 +1,6 @@
 import type { ReadonlyCampaignVictoryView } from '../sim/worldTypes';
+import { CicButton } from './theme/CicButton';
+import { CicPanel } from './theme/CicPanel';
 
 interface CampaignObjectiveBarProps {
   readonly victory: ReadonlyCampaignVictoryView;
@@ -11,11 +13,11 @@ export function CampaignObjectiveBar({ victory, portsControlled, totalPorts }: C
   const aliveArmadas = victory.armadas.filter((a) => a.alive);
 
   return (
-    <div className="mb-2 rounded border border-amber-500/40 bg-amber-950/25 px-2 py-1.5 text-[11px]">
+    <div className="mb-2 rounded-sm border border-amber-500/40 bg-amber-950/25 px-2 py-1.5 text-[11px]">
       {victory.phase === 'expanding' && (
         <>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-amber-300">THEATER OBJECTIVE</span>
+            <span className="cic-title font-bold text-amber-300">THEATER OBJECTIVE</span>
             <span className="tabular-nums text-amber-200">
               {pct}% / {Math.round(victory.triggerThreshold * 100)}% Control
             </span>
@@ -75,17 +77,17 @@ export function CampaignVictoryModal({
   const secs = Math.floor(simTimeS % 60);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 font-mono text-slate-100 backdrop-blur-sm">
-      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-amber-400/70 bg-slate-900 p-6 shadow-2xl">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 text-slate-100 backdrop-blur-sm">
+      <CicPanel tone="warn" className="max-h-[90vh] w-full max-w-md overflow-y-auto p-6">
         <div className="text-center">
-          <div className="text-xs font-bold uppercase tracking-widest text-amber-300">All Rival Grand Armadas Defeated</div>
-          <h2 className="mt-1 text-2xl font-bold text-emerald-300">THEATER VICTORY</h2>
+          <div className="cic-title text-xs font-bold text-amber-300">All Rival Grand Armadas Defeated</div>
+          <h2 className="cic-title mt-1 text-3xl font-bold text-emerald-300">THEATER VICTORY</h2>
           <p className="mt-2 text-xs text-slate-300">
             Naval supremacy established for <span className="font-semibold text-sky-300">{factionName}</span>.
           </p>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-xs">
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-sm border border-cic-line/70 bg-cic-bg/85 p-3 text-xs">
           <div><span className="text-slate-400">Ports Held:</span> <span className="font-bold text-emerald-300">{portsControlled}/{totalPorts}</span></div>
           <div><span className="text-slate-400">Banked Treasury:</span> <span className="font-bold text-amber-300">{bankedC} C</span></div>
           <div><span className="text-slate-400">Enemy Ships Sunk:</span> <span className="font-bold text-slate-100">{victory.enemyShipsSunk}</span></div>
@@ -94,29 +96,11 @@ export function CampaignVictoryModal({
         </div>
 
         <div className="mt-5 flex flex-col gap-2 text-xs">
-          <button
-            type="button"
-            onClick={onContinueSandbox}
-            className="w-full cursor-pointer rounded bg-emerald-600 px-4 py-2 font-bold text-white hover:bg-emerald-500"
-          >
-            Continue Sandbox
-          </button>
-          <button
-            type="button"
-            onClick={onOpenSaves}
-            className="w-full cursor-pointer rounded border border-sky-600/80 bg-sky-950/70 px-4 py-2 font-semibold text-sky-200 hover:bg-sky-900/80"
-          >
-            Save Campaign
-          </button>
-          <button
-            type="button"
-            onClick={onExitToMenu}
-            className="w-full cursor-pointer rounded border border-slate-600 bg-slate-800 px-4 py-2 font-semibold text-slate-200 hover:bg-slate-700"
-          >
-            Main Menu
-          </button>
+          <CicButton variant="ok" size="md" chamfer onClick={onContinueSandbox} className="w-full font-bold">Continue Sandbox</CicButton>
+          <CicButton variant="secondary" size="md" onClick={onOpenSaves} className="w-full border-sky-500/70 text-sky-200">Save Campaign</CicButton>
+          <CicButton variant="ghost" size="md" onClick={onExitToMenu} className="w-full">Main Menu</CicButton>
         </div>
-      </div>
+      </CicPanel>
     </div>
   );
 }
