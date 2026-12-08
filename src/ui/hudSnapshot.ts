@@ -1,3 +1,5 @@
+import type { ArenaScenarioId } from '../data/arenaScenarios';
+import type { ResolvedEnvironmentKind } from '../render/environment';
 import type { SceneRenderer } from '../render/sceneRenderer';
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
 import type { DifficultyMode, GameMode, PortType } from '../schemas/campaign';
@@ -48,6 +50,9 @@ export interface HudSnapshot {
   readonly pixelsPerMeter: number;
   readonly followEnabled: boolean;
   readonly debugEnabled: boolean;
+  readonly environmentKind: ResolvedEnvironmentKind;
+  readonly environmentLabel: string;
+  readonly arenaScenarioId: ArenaScenarioId;
   readonly ship: HudShipSummary | null;
 }
 
@@ -95,7 +100,11 @@ export function captureHudSnapshot(
     activeCapturePort: w.activeCapturePort,
     progression: w.progression, projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter, followEnabled: c.followEnabled,
-    debugEnabled: sceneRenderer.isDebugEnabled(), ship: summarizeShip(w.flagship),
+    debugEnabled: sceneRenderer.isDebugEnabled(),
+    environmentKind: sceneRenderer.getEnvironmentState().activeKind,
+    environmentLabel: sceneRenderer.getEnvironmentState().label,
+    arenaScenarioId: world.getArenaScenarioId(),
+    ship: summarizeShip(w.flagship),
   };
 }
 

@@ -1,3 +1,4 @@
+import { getArenaScenarioSpec, type ArenaScenarioId } from '../data/arenaScenarios';
 import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import {
   BUILTIN_BLUEPRINTS,
@@ -90,18 +91,44 @@ export function spawnSkirmishWave(
   }
 }
 
-export function populateSandboxArena(host: SandboxHost): number {
+export function populateSandboxArena(
+  host: SandboxHost,
+  scenarioId: ArenaScenarioId = 'patrol_skirmish',
+  customFlagshipBp?: ShipBlueprint | null,
+): number {
   host.setArenaBounds(ARENA_HALF_WIDTH_M, ARENA_HALF_HEIGHT_M);
-  host.spawnObstacle(0, -34, 6.5);
-  host.spawnObstacle(8, 38, 7.0);
-  host.spawnObstacle(72, -6, 6.0);
+  if (scenarioId === 'patrol_skirmish') {
+    host.spawnObstacle(0, -34, 6.5);
+    host.spawnObstacle(8, 38, 7.0);
+    host.spawnObstacle(72, -6, 6.0);
 
-  // Allied 4-ship West flank (Player Corvette on Manual helm + 3 AI wingmen)
-  const flagship = host.spawnShip(lookupBlueprintById(CORVETTE_MK1_BLUEPRINT.id), -42, 0, 0, 'player', false, 1);
-  host.spawnShip(lookupBlueprintById(GUNBOAT_STRIKER_BLUEPRINT.id), -32, -26, 0, 'player', true, 1);
-  host.spawnShip(lookupBlueprintById(GUNBOAT_STRIKER_BLUEPRINT.id), -32, 26, 0, 'player', true, -1);
-  host.spawnShip(lookupBlueprintById(FRIGATE_ARTILLERY_BLUEPRINT.id), -62, 12, 0, 'player', true, 1);
+    // Allied 4-ship West flank (Player Corvette on Manual helm + 3 AI wingmen)
+    const flagship = host.spawnShip(lookupBlueprintById(CORVETTE_MK1_BLUEPRINT.id), -42, 0, 0, 'player', false, 1);
+    host.spawnShip(lookupBlueprintById(GUNBOAT_STRIKER_BLUEPRINT.id), -32, -26, 0, 'player', true, 1);
+    host.spawnShip(lookupBlueprintById(GUNBOAT_STRIKER_BLUEPRINT.id), -32, 26, 0, 'player', true, -1);
+    host.spawnShip(lookupBlueprintById(FRIGATE_ARTILLERY_BLUEPRINT.id), -62, 12, 0, 'player', true, 1);
 
-  spawnEnemySkirmishFlank(host);
+    spawnEnemySkirmishFlank(host);
+    return flagship.id;
+  }
+
+  const spec = getArenaScenarioSpec(scenarioId);
+  for (let i = 0; i < spec.obstacles.length; i += 1) {
+    const obs = spec.obstacles[i];
+    if (obs !== undefined) host.spawnObstacle(obs.x_M, obs.y_M, obs.radius_M);
+  }
+  const flagshipBp = scenarioId === 'clean_range' && customFlagshipBp !== undefined && customFlagshipBp !== null
+    ? customFlagshipBp
+    : lookupBlueprintById(spec.flagshipBlueprintId);
+  const flagshipX = scenarioId === 'clean_range' ? -40 : -62;
+  const flagship = host.spawnShip(flagshipBp, flagshipX, 0, 0, 'player', false, 1);
+  for (let i = 0; i < spec.allies.length; i += 1) {
+    const a = spec.allies[i];
+    if (a !== undefined) host.spawnShip(lookupBlueprintById(a.blueprintId), a.x_M, a.y_M, a.rotationRad, 'player', true, a.orbitSign);
+  }
+  for (let i = 0; i < spec.enemies.length; i += 1) {
+    const e = spec.enemies[i];
+    if (e !== undefined) host.spawnShip(lookupBlueprintById(e.blueprintId), e.x_M, e.y_M, e.rotationRad, 'enemy', true, e.orbitSign);
+  }
   return flagship.id;
 }

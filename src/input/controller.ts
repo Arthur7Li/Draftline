@@ -26,6 +26,7 @@ export class InputController {
   private readonly onOpenDrydock?: () => void;
   private readonly onToggleChart?: () => void;
   private readonly onTakeCommand?: () => void;
+  private readonly onToggleSettings?: () => void;
 
   constructor(
     world: World | null,
@@ -34,6 +35,7 @@ export class InputController {
     onOpenDrydock?: () => void,
     onToggleChart?: () => void,
     onTakeCommand?: () => void,
+    onToggleSettings?: () => void,
   ) {
     this.world = world;
     this.viewport = viewport;
@@ -41,6 +43,7 @@ export class InputController {
     this.onOpenDrydock = onOpenDrydock;
     this.onToggleChart = onToggleChart;
     this.onTakeCommand = onTakeCommand;
+    this.onToggleSettings = onToggleSettings;
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -94,6 +97,12 @@ export class InputController {
         event.preventDefault();
         this.onToggleChart?.();
       }
+      return;
+    }
+    if (event.code === 'Escape' && !event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.onToggleSettings?.();
       return;
     }
     if (event.code === 'KeyB' && !event.repeat) {

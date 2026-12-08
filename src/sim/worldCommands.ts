@@ -1,3 +1,4 @@
+import type { ArenaScenarioId } from '../data/arenaScenarios';
 import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
 import { ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignDirector, CampaignWorldHost } from './campaignDirector';
@@ -16,6 +17,7 @@ export interface WorldCommandHost extends Omit<SandboxHost, 'spawnShip'>, Campai
   respawnFlagship(blueprint?: ShipBlueprint): import('./ship').Ship | null;
   instantDockRepair(): boolean;
   canApplyFlagshipRefit(bp: ShipBlueprint, assumeDocked?: boolean): boolean;
+  loadArenaScenario(scenarioId: ArenaScenarioId): void;
 }
 
 export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): void {
@@ -156,6 +158,10 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'dismiss_victory': {
       host.getCampaignDirector()?.victory.dismissVictory();
+      break;
+    }
+    case 'load_arena_scenario': {
+      host.loadArenaScenario(cmd.scenarioId);
       break;
     }
   }

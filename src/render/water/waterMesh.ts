@@ -1,6 +1,7 @@
 import { Container, Mesh, MeshGeometry, Shader, UniformGroup } from 'pixi.js';
 import type { GraphicsQuality } from '../../schemas/graphicsSettings';
 import type { ReadonlyWorldState } from '../../sim/worldTypes';
+import type { EnvironmentFrameState } from '../environment';
 import { QUALITY_PROFILES } from '../qualityProfiles';
 import type { ReadonlyCameraView } from '../viewport';
 import { WATER_FRAGMENT_GLSL, WATER_VERTEX_GLSL } from './waterShader';
@@ -29,6 +30,12 @@ export class WaterMesh {
   private readonly islandData = new Float32Array(MAX_SHADER_ISLANDS * 4);
   private readonly centerVec = new Float32Array(2);
   private readonly screenVec = new Float32Array(2);
+  private readonly deepVec = new Float32Array([0.028, 0.082, 0.132]);
+  private readonly midVec = new Float32Array([0.042, 0.128, 0.192]);
+  private readonly shallowVec = new Float32Array([0.078, 0.275, 0.325]);
+  private readonly harborVec = new Float32Array([0.022, 0.068, 0.115]);
+  private readonly lightVec = new Float32Array([-0.48, -0.68, 0.55]);
+  private readonly specVec = new Float32Array([0.24, 0.44, 0.56]);
   private readonly candidates: SpatialEntry[] = [];
 
   private lastTerrainRev = -1;
@@ -52,6 +59,13 @@ export class WaterMesh {
       uOctaves: { value: 4, type: 'f32' },
       uIslandCount: { value: 0, type: 'f32' },
       uIslands: { value: this.islandData, type: 'vec4<f32>', size: MAX_SHADER_ISLANDS },
+      uDeepOcean: { value: this.deepVec, type: 'vec3<f32>' },
+      uMidWater: { value: this.midVec, type: 'vec3<f32>' },
+      uShallowWater: { value: this.shallowVec, type: 'vec3<f32>' },
+      uHarborWater: { value: this.harborVec, type: 'vec3<f32>' },
+      uLightDir: { value: this.lightVec, type: 'vec3<f32>' },
+      uSpecColor: { value: this.specVec, type: 'vec3<f32>' },
+      uSwellScale: { value: 1.0, type: 'f32' },
     });
     this.shader = Shader.from({
       gl: { vertex: WATER_VERTEX_GLSL, fragment: WATER_FRAGMENT_GLSL },
@@ -76,7 +90,12 @@ export class WaterMesh {
     this.lastRefreshPpm = Number.NaN;
   }
 
-  update(state: ReadonlyWorldState, cam: ReadonlyCameraView, quality: GraphicsQuality): void {
+  update(
+    state: ReadonlyWorldState,
+    cam: ReadonlyCameraView,
+    quality: GraphicsQuality,
+    env: EnvironmentFrameState,
+  ): void {
     if (!this.mesh.visible) return;
     const w = Math.max(1, cam.viewportWidthPx);
     const h = Math.max(1, cam.viewportHeightPx);
@@ -88,9 +107,16 @@ export class WaterMesh {
     this.centerVec[1] = cam.centerY_M;
     this.screenVec[0] = w;
     this.screenVec[1] = h;
+    this.deepVec[0] = env.deepOcean[0]; this.deepVec[1] = env.deepOcean[1]; this.deepVec[2] = env.deepOcean[2];
+    this.midVec[0] = env.midWater[0]; this.midVec[1] = env.midWater[1]; this.midVec[2] = env.midWater[2];
+    this.shallowVec[0] = env.shallowWater[0]; this.shallowVec[1] = env.shallowWater[1]; this.shallowVec[2] = env.shallowWater[2];
+    this.harborVec[0] = env.harborWater[0]; this.harborVec[1] = env.harborWater[1]; this.harborVec[2] = env.harborWater[2];
+    this.lightVec[0] = env.lightDir[0]; this.lightVec[1] = env.lightDir[1]; this.lightVec[2] = env.lightDir[2];
+    this.specVec[0] = env.specColor[0]; this.specVec[1] = env.specColor[1]; this.specVec[2] = env.specColor[2];
     this.uniforms.uniforms.uPpm = cam.pixelsPerMeter;
     this.uniforms.uniforms.uTime = state.simTimeS;
     this.uniforms.uniforms.uOctaves = QUALITY_PROFILES[quality].waterOctaves;
+    this.uniforms.uniforms.uSwellScale = env.swellScale;
 
     const moved =
       Number.isNaN(this.lastRefreshX) ||

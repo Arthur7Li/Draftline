@@ -3,16 +3,19 @@ import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsSettings } from '../schemas/gra
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { CameraTrauma } from './cameraTrauma';
 import { CombatRenderer } from './combatRenderer';
+import { createEnvironmentFrameState, evaluateEnvironment, type EnvironmentFrameState } from './environment';
 import { DamageEmitter } from './fx/damageEmitter';
 import { FxSystem } from './fx/fxSystem';
 import { OilSlickRenderer } from './fx/oilSlickRenderer';
 import { TrailRenderer } from './fx/trailRenderer';
 import { QUALITY_PROFILES } from './qualityProfiles';
+import { SceneEventDrainer } from './sceneEvents';
 import { ShipRenderer } from './shipRenderer';
 import { TerrainRenderer } from './terrainRenderer';
 import type { Viewport } from './viewport';
 import { WakeRenderer } from './wakeRenderer';
 import { WaterMesh } from './water/waterMesh';
+import { WeatherOverlay } from './weatherOverlay';
 
 /**
  * Unified world & overlay scene coordinator. Owns WaterMesh, TerrainRenderer, WakeRenderer,
@@ -36,6 +39,9 @@ export class SceneRenderer {
   readonly combatRenderer: CombatRenderer;
   private readonly cameraTrauma = new CameraTrauma();
   private readonly shakeOut = { dxM: 0, dyM: 0, zoomMult: 1 };
+  private readonly envState = createEnvironmentFrameState();
+  private readonly eventDrainer = new SceneEventDrainer();
+  private readonly weatherOverlay: WeatherOverlay;
   private readonly fpsText: Text;
 
   private settings: GraphicsSettings;
@@ -44,9 +50,7 @@ export class SceneRenderer {
   private lastFrameMs = 0;
   private emaFrameMs = 16.67;
   private fpsUpdateCooldownS = 0;
-  private lastVisualSeq = 0;
   private lastSimTimeS = -1;
-  private lastFlagshipId = -1;
 
   constructor(viewport: Viewport, initialSettings: GraphicsSettings = DEFAULT_GRAPHICS_SETTINGS) {
     this.viewport = viewport;
@@ -64,6 +68,7 @@ export class SceneRenderer {
     viewport.worldLayer.addChild(this.trailRenderer.airLayer);
     this.fxSystem = new FxSystem(viewport.worldLayer, initialSettings.quality);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
+    this.weatherOverlay = new WeatherOverlay(viewport.screenOverlayLayer);
 
     this.fpsText = new Text({
       text: '',
@@ -114,6 +119,7 @@ export class SceneRenderer {
     this.shipRenderer.setVisible(visible);
     this.fxSystem.setVisible(visible);
     this.combatRenderer.setVisible(visible);
+    this.weatherOverlay.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
     this.viewport.setGridVisible(visible && this.debugEnabled);
     if (!visible) {
@@ -140,10 +146,13 @@ export class SceneRenderer {
     return this.settings;
   }
 
+  getEnvironmentState(): Readonly<EnvironmentFrameState> {
+    return this.envState;
+  }
+
   resetCaches(): void {
-    this.lastVisualSeq = 0;
+    this.eventDrainer.reset();
     this.lastSimTimeS = -1;
-    this.lastFlagshipId = -1;
     this.waterMesh.resetCaches();
     this.terrainRenderer.resetCaches();
     this.wakeRenderer.resetCaches();
@@ -170,12 +179,29 @@ export class SceneRenderer {
     }
     this.lastSimTimeS = state.simTimeS;
 
-    this.drainVisualEvents(state);
+    this.eventDrainer.drain(state, {
+      fxSystem: this.fxSystem,
+      trailRenderer: this.trailRenderer,
+      oilSlickRenderer: this.oilSlickRenderer,
+      damageEmitter: this.damageEmitter,
+      shipRenderer: this.shipRenderer,
+      cameraTrauma: this.cameraTrauma,
+      viewport: this.viewport,
+    });
     const cam = this.viewport.getCameraView();
     this.cameraTrauma.step(dtSim, cam.pixelsPerMeter, state.paused, this.shakeOut);
     this.viewport.setShakeOffset(this.shakeOut.dxM, this.shakeOut.dyM, this.shakeOut.zoomMult);
 
-    this.waterMesh.update(state, this.viewport.getRenderCameraView(), this.settings.quality);
+    evaluateEnvironment(
+      this.settings.environment,
+      state.mode,
+      state.simTimeS,
+      this.settings.reduceMotion,
+      this.envState,
+    );
+    const renderCam = this.viewport.getRenderCameraView();
+    this.shipShadowLayer.alpha = Math.min(1.4, this.envState.shadowAlpha / 0.34);
+    this.waterMesh.update(state, renderCam, this.settings.quality, this.envState);
     this.terrainRenderer.render(state);
     this.wakeRenderer.render(state, effectiveAlpha);
     this.oilSlickRenderer.render(state.simTimeS);
@@ -184,75 +210,16 @@ export class SceneRenderer {
     this.damageEmitter.step(state, effectiveAlpha, this.fxSystem);
     this.fxSystem.step(state.simTimeS);
     this.combatRenderer.render(state, effectiveAlpha);
+    this.weatherOverlay.render(
+      this.envState,
+      renderCam.viewportWidthPx,
+      renderCam.viewportHeightPx,
+      state.simTimeS,
+      this.settings.quality,
+    );
     if (this.debugEnabled && this.visible) {
       this.updateFpsReadout(state);
     }
-  }
-
-  private triggerShipRecoil(state: ReadonlyWorldState, shipId: number, x_M: number, y_M: number): void {
-    if (shipId < 0) return;
-    for (let s = 0; s < state.ships.length; s += 1) {
-      const ship = state.ships[s];
-      if (ship !== undefined && ship.id === shipId) {
-        this.shipRenderer.triggerMuzzleRecoil(ship, x_M, y_M, state.simTimeS);
-        return;
-      }
-    }
-  }
-
-  private drainVisualEvents(state: ReadonlyWorldState): void {
-    if (state.flagship !== null) this.lastFlagshipId = state.flagship.id;
-    const ring = state.visualEvents;
-    if (ring.latestSeq < this.lastVisualSeq) {
-      this.lastVisualSeq = 0;
-      this.fxSystem.resetCaches();
-      this.trailRenderer.resetCaches();
-      this.oilSlickRenderer.resetCaches();
-      this.damageEmitter.resetCaches();
-      this.cameraTrauma.reset();
-    }
-    if (ring.latestSeq === this.lastVisualSeq) return;
-    const ownShipId = state.flagship?.id ?? this.lastFlagshipId;
-    const cam = this.viewport.getCameraView();
-    const startSeq = Math.max(this.lastVisualSeq + 1, ring.latestSeq - ring.capacity + 1);
-
-    for (let seq = startSeq; seq <= ring.latestSeq; seq += 1) {
-      const ev = ring.entries[seq % ring.capacity];
-      if (ev === undefined || ev.seq !== seq) continue;
-      this.fxSystem.emitEvent(ev);
-      if (ev.kind === 'muzzle') {
-        this.triggerShipRecoil(state, ev.shipId, ev.x_M, ev.y_M);
-        if (ev.shipId === ownShipId && ev.scale >= 1.35) {
-          this.cameraTrauma.addTrauma(Math.min(0.18, ev.scale * 0.07));
-          this.cameraTrauma.addZoomPunch(0.012);
-        }
-      } else if (ev.kind === 'launch') {
-        this.triggerShipRecoil(state, ev.shipId, ev.x_M, ev.y_M);
-        if (ev.shipId === ownShipId && ev.scale >= 1.35) {
-          this.cameraTrauma.addTrauma(0.08);
-          this.cameraTrauma.addZoomPunch(0.008);
-        }
-      } else if (ev.kind === 'hull_hit') {
-        if (ev.shipId >= 0) this.shipRenderer.triggerHitFlash(ev.shipId, state.simTimeS);
-        if (ev.shipId === ownShipId) this.cameraTrauma.addTrauma(Math.min(0.32, 0.12 + ev.scale * 0.08));
-      } else if (ev.kind === 'explosion') {
-        const dist = Math.hypot(ev.x_M - cam.centerX_M, ev.y_M - cam.centerY_M);
-        if (dist < 140) {
-          const att = 1 - dist / 140;
-          this.cameraTrauma.addTrauma(Math.min(0.38, (0.1 + ev.scale * 0.04) * att * att));
-        }
-      } else if (ev.kind === 'ship_sunk') {
-        this.oilSlickRenderer.spawnSlick(ev.x_M, ev.y_M, Math.max(4.5, Math.min(18, ev.scale * 3.4)), ev.angleRad, state.simTimeS);
-        const dist = Math.hypot(ev.x_M - cam.centerX_M, ev.y_M - cam.centerY_M);
-        if (dist < 200) {
-          const att = 1 - dist / 200;
-          this.cameraTrauma.addTrauma(Math.min(0.65, (0.28 + ev.scale * 0.05) * att));
-        }
-        if (ev.shipId === ownShipId) this.cameraTrauma.addZoomPunch(0.02);
-        if (state.flagship === null && ev.shipId === this.lastFlagshipId) this.lastFlagshipId = -1;
-      }
-    }
-    this.lastVisualSeq = ring.latestSeq;
   }
 
   private updateFpsReadout(state: ReadonlyWorldState): void {
@@ -271,6 +238,7 @@ export class SceneRenderer {
   }
 
   destroy(): void {
+    this.weatherOverlay.destroy();
     this.viewport.screenOverlayLayer.removeChild(this.fpsText);
     this.fpsText.destroy();
     this.terrainShadowLayer.filters = [];

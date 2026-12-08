@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ARENA_SCENARIOS, type ArenaScenarioId } from '../data/arenaScenarios';
 import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { SceneRenderer } from '../render/sceneRenderer';
@@ -6,81 +7,73 @@ import type { Viewport } from '../render/viewport';
 import type { PortDistributionMode, PortType } from '../schemas/campaign';
 import type { CampaignSave } from '../schemas/campaignSave';
 import type { ArsenalFactionId } from '../schemas/faction';
+import type { EnvironmentPreset, GraphicsSettings } from '../schemas/graphicsSettings';
 import type { World } from '../sim/world';
 import { CampaignMinimap } from './CampaignMinimap';
 import { CampaignSavesModal } from './CampaignSavesModal';
 import { CampaignObjectiveBar, CampaignVictoryModal } from './CampaignVictoryModal';
+import { DevConsolePanel } from './DevConsolePanel';
 import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSnapshot';
 import { HudWeaponGroups } from './HudWeaponGroups';
 import { CicBadge } from './theme/CicBadge';
 import { CicButton } from './theme/CicButton';
 import { CicMeter } from './theme/CicMeter';
 import { CicPanel } from './theme/CicPanel';
+import { CicTabs, type CicTabItem } from './theme/CicTabs';
+
+type HudTabId = 'combat' | 'operations';
+const HUD_TABS: readonly CicTabItem<HudTabId>[] = [
+  { id: 'combat', label: 'Combat' },
+  { id: 'operations', label: 'Operations' },
+];
+const QUICK_ENV_ITEMS: readonly CicTabItem<EnvironmentPreset>[] = [
+  { id: 'auto', label: 'Auto' }, { id: 'day', label: 'Day' }, { id: 'dusk', label: 'Dusk' },
+  { id: 'night', label: 'Night' }, { id: 'storm', label: 'Storm' },
+];
 
 interface HudProps {
   readonly world: World; readonly viewport: Viewport; readonly sceneRenderer: SceneRenderer;
-  readonly chartOpen: boolean; readonly onOpenDrydock: () => void; readonly onToggleChart: () => void; readonly onExitToMenu: () => void;
+  readonly chartOpen: boolean; readonly devConsoleOpen: boolean; readonly graphicsSettings: GraphicsSettings;
+  readonly onUpdateGraphicsSettings: (next: GraphicsSettings) => void;
+  readonly onOpenDrydock: () => void; readonly onToggleChart: () => void;
+  readonly onOpenSettings: () => void; readonly onToggleDevConsole: () => void;
+  readonly onExitToMenu: () => void;
   readonly onSaveCampaign: (slotId: string, slotName: string) => CampaignSave | null;
   readonly onLoadCampaign: (save: CampaignSave) => void;
   readonly onModalPaused: (open: boolean) => void;
 }
 
 export function Hud({
-  world, viewport, sceneRenderer, chartOpen, onOpenDrydock, onToggleChart, onExitToMenu, onSaveCampaign, onLoadCampaign, onModalPaused,
+  world, viewport, sceneRenderer, chartOpen, devConsoleOpen, graphicsSettings,
+  onUpdateGraphicsSettings, onOpenDrydock, onToggleChart, onOpenSettings,
+  onToggleDevConsole, onExitToMenu, onSaveCampaign, onLoadCampaign, onModalPaused,
 }: HudProps) {
   const [snap, setSnap] = useState<HudSnapshot>(() => captureHudSnapshot(world, viewport, sceneRenderer));
+  const [hudTab, setHudTab] = useState<HudTabId>('combat');
   const [arenaEnemyFaction, setArenaEnemyFaction] = useState<ArsenalFactionId | 'mixed'>('mixed');
   const [showSaves, setShowSaves] = useState(false);
-  const refresh = useCallback(() => {
-    setSnap(captureHudSnapshot(world, viewport, sceneRenderer));
-  }, [world, viewport, sceneRenderer]);
 
-  useEffect(() => {
-    const id = window.setInterval(refresh, 100);
-    return () => window.clearInterval(id);
-  }, [refresh]);
+  const refresh = useCallback(() => { setSnap(captureHudSnapshot(world, viewport, sceneRenderer)); }, [world, viewport, sceneRenderer]);
+  useEffect(() => { const id = window.setInterval(refresh, 100); return () => window.clearInterval(id); }, [refresh]);
 
   const handleTogglePause = () => { world.enqueueCommand({ type: 'set_paused', paused: !snap.paused }); world.drainCommands(); refresh(); };
   const handleStepOnce = () => { world.enqueueCommand({ type: 'set_paused', paused: true }); world.enqueueCommand({ type: 'step_once' }); world.advanceTick(); refresh(); };
-  const handleSpawnWave = () => {
-    world.enqueueCommand({ type: 'spawn_skirmish_wave', perSideCount: 4, enemyFaction: arenaEnemyFaction });
-    world.drainCommands(); refresh();
-  };
-  const handleRepair = () => {
-    world.enqueueCommand({ type: snap.mode === 'campaign' ? 'instant_dock_repair' : 'repair_ship' });
-    world.drainCommands(); refresh();
-  };
-  const handleTakeCommand = () => {
-    world.enqueueCommand({ type: 'take_command_allied' });
+  const handleSpawnWave = () => { world.enqueueCommand({ type: 'spawn_skirmish_wave', perSideCount: 4, enemyFaction: arenaEnemyFaction }); world.drainCommands(); refresh(); };
+  const handleLoadScenario = (nextId: ArenaScenarioId) => {
+    world.enqueueCommand({ type: 'load_arena_scenario', scenarioId: nextId });
     world.drainCommands();
-    if (world.getFlagship() !== null) viewport.setFollowEnabled(true);
+    const pos = world.getFlagship()?.body.translation();
+    viewport.setCamera(pos?.x ?? 0, pos?.y ?? 0, 10, true);
     refresh();
   };
-  const handleRespawnFlagship = () => {
-    world.enqueueCommand({ type: 'respawn_flagship' });
-    world.drainCommands();
-    viewport.setFollowEnabled(true);
-    refresh();
-  };
-  const handleTogglePilot = () => {
-    world.enqueueCommand({ type: 'set_flagship_ai', enabled: !(snap.ship?.aiControlled ?? false) });
-    world.drainCommands(); refresh();
-  };
-  const handleFastTransit = (portId: string) => {
-    world.enqueueCommand({ type: 'fast_transit_port', portId });
-    world.drainCommands();
-    viewport.setFollowEnabled(true);
-    if (chartOpen) onToggleChart();
-    refresh();
-  };
-  const handleSetTradeTaxShare = (share: number) => {
-    world.enqueueCommand({ type: 'set_trade_tax_share', share });
-    world.drainCommands(); refresh();
-  };
-  const handleSetPortUpgradePolicy = (distributionMode: PortDistributionMode, priorityOrder?: readonly PortType[]) => {
-    world.enqueueCommand({ type: 'set_port_upgrade_policy', distributionMode, priorityOrder });
-    world.drainCommands(); refresh();
-  };
+  const handleRepair = () => { world.enqueueCommand({ type: snap.mode === 'campaign' ? 'instant_dock_repair' : 'repair_ship' }); world.drainCommands(); refresh(); };
+  const handleTakeCommand = () => { world.enqueueCommand({ type: 'take_command_allied' }); world.drainCommands(); if (world.getFlagship() !== null) viewport.setFollowEnabled(true); refresh(); };
+  const handleRespawnFlagship = () => { world.enqueueCommand({ type: 'respawn_flagship' }); world.drainCommands(); viewport.setFollowEnabled(true); refresh(); };
+  const handleTogglePilot = () => { world.enqueueCommand({ type: 'set_flagship_ai', enabled: !(snap.ship?.aiControlled ?? false) }); world.drainCommands(); refresh(); };
+  const handleFastTransit = (portId: string) => { world.enqueueCommand({ type: 'fast_transit_port', portId }); world.drainCommands(); viewport.setFollowEnabled(true); if (chartOpen) onToggleChart(); refresh(); };
+  const handleSetTradeTaxShare = (share: number) => { world.enqueueCommand({ type: 'set_trade_tax_share', share }); world.drainCommands(); refresh(); };
+  const handleSetPortUpgradePolicy = (distributionMode: PortDistributionMode, priorityOrder?: readonly PortType[]) => { world.enqueueCommand({ type: 'set_port_upgrade_policy', distributionMode, priorityOrder }); world.drainCommands(); refresh(); };
+
   const pilotAi = snap.ship?.aiControlled ?? false;
   const isCampaign = snap.mode === 'campaign';
   const prog = snap.progression;
@@ -91,134 +84,169 @@ export function Hud({
   }, [showSaves, showVictory, onModalPaused]);
 
   return (
-    <div className="p-3 flex flex-col items-start gap-2">
-      <CicPanel as="section" tone={snap.ship === null ? 'hostile' : snap.paused ? 'warn' : 'default'} className="pointer-events-auto max-h-[calc(100vh-1.5rem)] w-80 overflow-y-auto px-3 py-2">
-        <header className="flex items-center justify-between border-b border-cic-line/70 pb-1.5 mb-1.5">
-          <div className="flex items-center gap-1.5">
-            <span className="cic-title text-sm font-bold text-cic-accent-bright">{isCampaign ? 'CAMPAIGN' : 'ARENA'}</span>
-            <CicBadge tone={snap.difficulty === 'hardcore' ? 'hostile' : 'accent'}>
-              {snap.difficulty === 'hardcore' ? 'HARDCORE (FF ON)' : 'CASUAL'}
+    <div className="flex items-start gap-3 p-3">
+      <CicPanel as="section" tone={snap.ship === null ? 'hostile' : snap.paused ? 'warn' : 'default'} className="pointer-events-auto max-h-[calc(100vh-1.5rem)] w-80 overflow-y-auto px-3 py-2.5">
+        <header className="flex items-center justify-between gap-1.5 pb-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="cic-title text-sm font-bold text-slate-100 whitespace-nowrap">{isCampaign ? 'CAMPAIGN' : 'ARENA'}</span>
+            <CicBadge tone={snap.difficulty === 'hardcore' ? 'hostile' : 'accent'} className="whitespace-nowrap">
+              {snap.difficulty === 'hardcore' ? 'HC' : 'CASUAL'}
             </CicBadge>
+            <CicBadge tone="muted" className="whitespace-nowrap">{snap.environmentKind.toUpperCase()}</CicBadge>
           </div>
-          <CicBadge tone={snap.paused ? 'warn' : 'ok'}>
-            {snap.paused ? 'PAUSED' : 'RUNNING'}
-          </CicBadge>
+          <div className="flex items-center gap-1 shrink-0">
+            {snap.paused && <CicBadge tone="warn" className="whitespace-nowrap">PAUSED</CicBadge>}
+            <CicButton variant="ghost" size="xs" onClick={onOpenSettings} className="px-2 whitespace-nowrap">
+              Menu <span className="cic-kbd">Esc</span>
+            </CicButton>
+          </div>
         </header>
 
-        <dl className="grid grid-cols-2 gap-y-0.5 text-xs leading-snug text-slate-300">
-          <dt className="text-slate-400">Tick / Time</dt>
-          <dd className="text-right tabular-nums text-slate-100">{snap.tick} ({snap.simTimeS.toFixed(1)} s)</dd>
-          <dt className="text-slate-400">Active Ships</dt>
-          <dd className="text-right tabular-nums text-slate-100">
-            <span className="text-sky-300">{snap.allyCount}</span> vs <span className="text-red-300">{snap.enemyCount}</span>
-          </dd>
-          <dt className="text-slate-400">Shells / Debris</dt>
-          <dd className="text-right tabular-nums text-slate-100">{snap.projectileCount} / {snap.debrisCount} • {snap.pixelsPerMeter.toFixed(1)} px/m</dd>
-        </dl>
+        <CicTabs items={HUD_TABS} value={hudTab} onChange={setHudTab} variant="underline" size="xs" fullWidth />
 
-        {isCampaign && prog !== null && (
-          <div className="mt-1.5 space-y-1">
-            <CampaignObjectiveBar victory={prog.victory} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} />
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 rounded-sm border border-cic-line/70 bg-cic-bg/80 px-2 py-1.5 text-[11px]">
-              <div>
-                <span className="text-slate-400">Banked </span><span className="font-bold text-amber-300">{prog.bankedC} C</span>
-                {prog.portNetwork.playerTradeRateCPerMin > 0 && <span className="ml-1 text-[10px] text-emerald-300">(+{prog.portNetwork.playerTradeRateCPerMin}/m)</span>}
-              </div>
-              <div className="text-right"><span className="text-slate-400">Hold </span><span className="font-bold text-cyan-300">{prog.unbankedR}/{prog.cargoCapR} R</span></div>
-              <div><span className="text-slate-400">Budget </span><span className="font-semibold text-sky-200">{prog.pCap} P</span></div>
-              <div className="text-right"><span className="text-slate-400">Ports </span><span className="text-emerald-300">{prog.portsControlled}/{prog.totalPorts}</span> <span className="text-slate-500">• Esc {prog.activeEscorts}/{prog.maxEscorts}</span></div>
-            </div>
-          </div>
-        )}
-
-        {isCampaign && snap.dockedPortName !== null && (
-          <div className="mt-1.5 flex items-center justify-between rounded-sm border border-cyan-500/60 bg-cyan-950/60 px-2 py-1 text-[11px] text-cyan-200">
-            <span>
-              DOCKED: {snap.dockedPortName}
-              {snap.dockedPortType !== null && snap.dockedPortTier !== null
-                ? ` [${getPortTypeSpec(snap.dockedPortType).shortTag} T${snap.dockedPortTier} • ${getPortTypeSpec(snap.dockedPortType).repairMultByTier[snap.dockedPortTier]}×]`
-                : ' (2×)'}
-            </span>
-            <CicButton variant="primary" size="xs" onClick={handleRepair} className="px-1.5 py-0.5 text-[10px]">Repair</CicButton>
-          </div>
-        )}
-
-        {isCampaign && snap.activeCapturePort !== null && (
-          <div className={`mt-1.5 rounded-sm border px-2 py-1 text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/70 bg-amber-950/60 text-amber-200' : 'border-sky-500/70 bg-sky-950/60 text-sky-200'}`}>
-            <div className="flex items-center justify-between">
-              <span className="cic-title font-semibold">
-                {snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name} [{getPortTypeSpec(snap.activeCapturePort.portType).shortTag}]
+        {hudTab === 'combat' && (
+          <div className="mt-2.5 space-y-2.5">
+            <div className="flex items-center justify-between rounded border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
+              <span className="text-slate-400">Theater Strength</span>
+              <span className="font-mono tabular-nums font-semibold">
+                <span className="text-sky-300">{snap.allyCount} Allied</span>
+                <span className="mx-1.5 text-slate-600">vs</span>
+                <span className="text-red-300">{snap.enemyCount} Hostile</span>
               </span>
-              <span>{Math.round(snap.activeCapturePort.progress * 100)}%</span>
             </div>
-            <CicMeter ratio={snap.activeCapturePort.progress} tone={snap.activeCapturePort.state === 'contested' ? 'warn' : 'accent'} className="mt-1" />
+
+            {isCampaign && prog !== null && (
+              <div className="space-y-1.5">
+                <CampaignObjectiveBar victory={prog.victory} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} />
+                <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 rounded border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-[11px]">
+                  <div>
+                    <span className="text-slate-400">Banked </span><span className="font-mono font-bold text-amber-300">{prog.bankedC} C</span>
+                    {prog.portNetwork.playerTradeRateCPerMin > 0 && <span className="font-mono ml-1 text-[10px] text-emerald-300">(+{prog.portNetwork.playerTradeRateCPerMin}/m)</span>}
+                  </div>
+                  <div className="text-right"><span className="text-slate-400">Hold </span><span className="font-mono font-bold text-cyan-300">{prog.unbankedR}/{prog.cargoCapR} R</span></div>
+                  <div><span className="text-slate-400">Budget </span><span className="font-mono font-semibold text-sky-200">{prog.pCap} P</span></div>
+                  <div className="text-right"><span className="text-slate-400">Ports </span><span className="font-mono text-emerald-300">{prog.portsControlled}/{prog.totalPorts}</span> <span className="font-mono text-slate-500">• {prog.activeEscorts}/{prog.maxEscorts} Esc</span></div>
+                </div>
+              </div>
+            )}
+
+            {isCampaign && snap.dockedPortName !== null && (
+              <div className="flex items-center justify-between gap-2 rounded border border-cyan-500/50 bg-cyan-950/50 px-2.5 py-1.5 text-[11px] text-cyan-100">
+                <span className="truncate">
+                  DOCKED: {snap.dockedPortName}
+                  {snap.dockedPortType !== null && snap.dockedPortTier !== null ? ` [${getPortTypeSpec(snap.dockedPortType).shortTag} T${snap.dockedPortTier}]` : ''}
+                </span>
+                <CicButton variant="primary" size="xs" onClick={handleRepair} className="h-6 shrink-0 px-2 text-[10px]">Repair</CicButton>
+              </div>
+            )}
+
+            {isCampaign && snap.activeCapturePort !== null && (
+              <div className={`rounded border px-2.5 py-1.5 text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/60 bg-amber-950/50 text-amber-200' : 'border-sky-500/60 bg-sky-950/50 text-sky-200'}`}>
+                <div className="flex items-center justify-between">
+                  <span className="cic-title font-semibold">{snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name}</span>
+                  <span className="font-mono">{Math.round(snap.activeCapturePort.progress * 100)}%</span>
+                </div>
+                <CicMeter ratio={snap.activeCapturePort.progress} tone={snap.activeCapturePort.state === 'contested' ? 'warn' : 'accent'} className="mt-1" />
+              </div>
+            )}
+
+            {snap.ship !== null ? (
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-2.5">
+                <div className="flex items-center justify-between pb-1.5">
+                  <span className="cic-title text-sm font-bold text-sky-200">{snap.ship.name}</span>
+                  <CicBadge tone={pilotAi ? 'warn' : 'ok'}>{pilotAi ? `AI:${snap.ship.aiState}` : 'MANUAL'}</CicBadge>
+                </div>
+                <dl className="grid grid-cols-2 gap-y-0.5 text-[11px] text-slate-300">
+                  <dt className="text-slate-400">Speed</dt>
+                  <dd className="font-mono text-right tabular-nums text-slate-100">{snap.ship.speed_MS.toFixed(1)} m/s</dd>
+                  <dt className="text-slate-400">Hull / Mass</dt>
+                  <dd className="font-mono text-right tabular-nums text-slate-100">{snap.ship.aliveCount}/{snap.ship.totalCount} • {snap.ship.massT.toFixed(0)} t</dd>
+                  <dt className="text-slate-400">Integrity</dt>
+                  <dd className="font-mono text-right tabular-nums text-cyan-300">{formatRepairLabel(snap.ship)}</dd>
+                </dl>
+                <CicMeter ratio={snap.ship.totalCount > 0 ? snap.ship.aliveCount / snap.ship.totalCount : 0} tone={snap.ship.aliveCount < snap.ship.totalCount * 0.5 ? 'warn' : 'ok'} className="mt-1.5" />
+                <HudWeaponGroups groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} />
+              </div>
+            ) : (
+              <div className="space-y-2 rounded border border-red-500/60 bg-red-950/50 p-2.5 text-center text-xs">
+                <div className="cic-title font-bold text-red-300">FLAGSHIP LOST</div>
+                <div className="flex gap-1.5">
+                  {snap.hasSpareAlly && <CicButton variant="primary" size="xs" onClick={handleTakeCommand} className="flex-1">Take Cmd (Tab)</CicButton>}
+                  <CicButton variant="ok" size="xs" onClick={handleRespawnFlagship} className="flex-1">{isCampaign ? 'Respawn Port' : 'Respawn Ship'}</CicButton>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        <div className="mt-2 border-t border-cic-line/70 pt-1.5">
-          {snap.ship !== null ? (
-            <>
-              <dl className="grid grid-cols-2 gap-y-0.5 text-xs leading-snug text-slate-300">
-                <dt className="text-slate-400">Flagship</dt>
-                <dd className="cic-title text-right font-bold text-cic-accent-bright">{snap.ship.name}</dd>
-                <dt className="text-slate-400">Pilot / Speed</dt>
-                <dd className="text-right tabular-nums text-slate-100">{pilotAi ? `AI:${snap.ship.aiState.toUpperCase()}` : 'MANUAL'} • {snap.ship.speed_MS.toFixed(1)} m/s</dd>
-                <dt className="text-slate-400">Blocks / Mass</dt>
-                <dd className="text-right tabular-nums text-slate-100">{snap.ship.aliveCount}/{snap.ship.totalCount} • {snap.ship.massT.toFixed(0)} t</dd>
-                <dt className="text-slate-400">CoM Offset</dt>
-                <dd className="text-right tabular-nums text-yellow-300">({snap.ship.localComX_M.toFixed(2)}, {snap.ship.localComY_M.toFixed(2)}) m</dd>
-                <dt className="text-slate-400">Hull Repair</dt>
-                <dd className="text-right tabular-nums text-cyan-300">{formatRepairLabel(snap.ship)}</dd>
-              </dl>
-              <CicMeter ratio={snap.ship.totalCount > 0 ? snap.ship.aliveCount / snap.ship.totalCount : 0} tone={snap.ship.aliveCount < snap.ship.totalCount * 0.5 ? 'warn' : 'ok'} className="mt-1.5" />
-            </>
-          ) : (
-            <div className="space-y-1.5 rounded-sm bg-red-950/60 border border-red-700/60 p-2 text-center text-xs">
-              <div className="cic-title font-bold text-red-300">FLAGSHIP LOST</div>
-              <div className="flex gap-1.5">
-                {snap.hasSpareAlly && <CicButton variant="primary" size="xs" onClick={handleTakeCommand} className="flex-1">Take Cmd (Tab)</CicButton>}
-                <CicButton variant="ok" size="xs" onClick={handleRespawnFlagship} className="flex-1">{isCampaign ? 'Respawn Port' : 'Respawn Ship'}</CicButton>
-              </div>
+        {hudTab === 'operations' && (
+          <div className="mt-2.5 space-y-2.5 text-xs">
+            <CicButton variant="primary" size="sm" onClick={onOpenDrydock} className="w-full justify-between">
+              <span>Open Ship Drydock</span><span className="cic-kbd">B</span>
+            </CicButton>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <CicButton variant="secondary" size="xs" active={pilotAi} onClick={handleTogglePilot}>Pilot: {pilotAi ? 'AI (G)' : 'Manual (G)'}</CicButton>
+              <CicButton variant={snap.followEnabled ? 'ok' : 'secondary'} size="xs" onClick={() => { viewport.toggleFollow(); refresh(); }}>Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}</CicButton>
             </div>
-          )}
-          {snap.ship !== null && <HudWeaponGroups groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} />}
-        </div>
 
-        <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px]">
-          <CicButton variant="secondary" chamfer onClick={onOpenDrydock} className="col-span-2 border-cyan-500/70 bg-cyan-950/65 text-cyan-100 font-semibold">Open Ship Drydock (B)</CicButton>
-          <CicButton variant="primary" onClick={handleTogglePause}>{snap.paused ? 'Resume' : 'Pause'}</CicButton>
-          <CicButton variant="secondary" onClick={handleStepOnce}>Step +1</CicButton>
-          {!isCampaign ? (
-            <>
-              <CicButton variant="warn" onClick={handleSpawnWave}>+4v4 Wave</CicButton>
-              <CicButton variant="secondary" onClick={handleRepair} className="border-cyan-700/70 text-cyan-200">Repair Hull</CicButton>
-              <select
-                value={arenaEnemyFaction}
-                onChange={(e) => setArenaEnemyFaction(e.target.value as ArsenalFactionId | 'mixed')}
-                className="col-span-2 cursor-pointer rounded-sm border border-cic-line bg-cic-bg/95 px-2 py-1 text-[11px] text-amber-200 focus:border-amber-400 focus:outline-none"
-              >
-                <option value="mixed">Wave Opponent: Mixed 3-Faction</option>
-                {getAvailableFactions().map((p) => (
-                  <option key={p.meta.id} value={p.meta.id}>Wave Opponent: {p.meta.code} ({p.meta.name})</option>
-                ))}
-              </select>
-            </>
-          ) : (
-            <>
-              <CicButton variant="secondary" onClick={onToggleChart} className="border-sky-600/70 text-sky-200">{chartOpen ? 'Hide Chart (M)' : 'World Chart (M)'}</CicButton>
-              <CicButton variant="ok" onClick={() => setShowSaves(true)}>Saves</CicButton>
-            </>
-          )}
-          <CicButton variant="secondary" active={pilotAi} onClick={handleTogglePilot} className={`whitespace-nowrap px-1.5 text-[11px] ${pilotAi ? 'border-violet-500/80 bg-violet-950/65 text-violet-200' : ''}`}>Pilot: {pilotAi ? 'AI (G)' : 'Manual (G)'}</CicButton>
-          <CicButton variant={snap.followEnabled ? 'ok' : 'secondary'} onClick={() => { viewport.toggleFollow(); refresh(); }} className="whitespace-nowrap px-1.5 text-[11px]">Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}</CicButton>
-          <CicButton variant="ghost" active={snap.debugEnabled} onClick={() => { sceneRenderer.toggleDebug(); refresh(); }} className="whitespace-nowrap px-1.5 text-[11px]">Debug (F1): {snap.debugEnabled ? 'ON' : 'OFF'}</CicButton>
-          <CicButton variant="ghost" onClick={onExitToMenu} className="whitespace-nowrap px-1.5 text-[11px] hover:border-red-700/60 hover:text-red-200">Exit to Menu</CicButton>
-        </div>
+            {isCampaign ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <CicButton variant="secondary" size="xs" onClick={onToggleChart}>{chartOpen ? 'Hide Chart (M)' : 'World Chart (M)'}</CicButton>
+                <CicButton variant="ok" size="xs" onClick={() => setShowSaves(true)}>Campaign Saves</CicButton>
+                <CicButton variant="secondary" size="xs" disabled={snap.dockedPortName === null} onClick={handleRepair}>Dock Repair</CicButton>
+                <CicButton variant="secondary" size="xs" disabled={!snap.hasSpareAlly} onClick={handleTakeCommand}>Switch Ally (Tab)</CicButton>
+              </div>
+            ) : (
+              <div className="space-y-2 rounded border border-slate-800 bg-slate-950/60 p-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Arena Scenario</div>
+                <select value={snap.arenaScenarioId} onChange={(e) => handleLoadScenario(e.target.value as ArenaScenarioId)} className="w-full cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none">
+                  {ARENA_SCENARIOS.map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
+                </select>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <CicButton variant="warn" size="xs" onClick={handleSpawnWave}>+4v4 Wave</CicButton>
+                  <CicButton variant="secondary" size="xs" onClick={handleRepair}>Repair Hull</CicButton>
+                </div>
+                <select value={arenaEnemyFaction} onChange={(e) => setArenaEnemyFaction(e.target.value as ArsenalFactionId | 'mixed')} className="w-full cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-amber-200 focus:border-amber-400 focus:outline-none">
+                  <option value="mixed">Wave Opponent: Mixed 3-Faction</option>
+                  {getAvailableFactions().map((p) => <option key={p.meta.id} value={p.meta.id}>Wave Opponent: {p.meta.code}</option>)}
+                </select>
+              </div>
+            )}
 
-        <footer className="mt-1.5 border-t border-cic-line/60 pt-1 text-[10px] leading-tight text-slate-400 text-center">
-          WASD: Helm • LMB/RMB/Space/R: Fire • Edge: Pan • B: Drydock{isCampaign ? ' • M: Chart' : ''}
+            <div className="space-y-1 rounded border border-slate-800 bg-slate-950/60 p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Sea &amp; Weather Preset</div>
+              <CicTabs items={QUICK_ENV_ITEMS} value={graphicsSettings.environment} onChange={(environment) => onUpdateGraphicsSettings({ ...graphicsSettings, environment })} variant="segmented" size="xs" fullWidth />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <CicButton variant="secondary" size="xs" onClick={handleTogglePause}>{snap.paused ? 'Resume' : 'Pause'}</CicButton>
+              <CicButton variant={devConsoleOpen ? 'warn' : 'ghost'} size="xs" onClick={onToggleDevConsole}>Dev Console (~)</CicButton>
+              <CicButton variant="ghost" size="xs" onClick={onOpenSettings}>Settings (Esc)</CicButton>
+              <CicButton variant="hostile" size="xs" onClick={onExitToMenu}>Exit to Menu</CicButton>
+            </div>
+          </div>
+        )}
+
+        <footer className="mt-2.5 flex items-center justify-between border-t border-slate-800 pt-2 text-[10px] text-slate-400">
+          <span><span className="cic-kbd">WASD</span> Helm • <span className="cic-kbd">LMB/RMB/Space</span> Fire</span>
+          <span><span className="cic-kbd">~</span> Dev</span>
         </footer>
       </CicPanel>
+
+      {devConsoleOpen && (
+        <DevConsolePanel
+          snap={snap}
+          environment={graphicsSettings.environment}
+          onTogglePause={handleTogglePause}
+          onStepOnce={handleStepOnce}
+          onToggleDebug={() => { sceneRenderer.toggleDebug(); refresh(); }}
+          onRepair={handleRepair}
+          onSpawnWave={handleSpawnWave}
+          onSetEnvironment={(environment) => onUpdateGraphicsSettings({ ...graphicsSettings, environment })}
+          onClose={onToggleDevConsole}
+        />
+      )}
 
       {isCampaign && prog !== null && prog.toasts.length > 0 && (
         <div className="pointer-events-none fixed top-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-1 font-mono text-xs">
@@ -228,9 +256,7 @@ export function Hud({
                 : t.tone === 'good' ? 'border-emerald-400/70 bg-emerald-950/85 text-emerald-200'
                   : t.tone === 'warn' ? 'border-red-400/70 bg-red-950/85 text-red-200'
                     : 'border-sky-400/70 bg-slate-950/85 text-sky-200'
-            }`}>
-              {t.text}
-            </div>
+            }`}>{t.text}</div>
           ))}
         </div>
       )}

@@ -1,58 +1,67 @@
 import { useState } from 'react';
+import { ARENA_SCENARIOS, DEFAULT_ARENA_SCENARIO_ID, type ArenaScenarioId } from '../data/arenaScenarios';
 import { getAvailableFactions } from '../data/blocks';
 import type { DifficultyMode } from '../schemas/campaign';
 import type { CampaignSave } from '../schemas/campaignSave';
-import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsQuality, type GraphicsSettings } from '../schemas/graphicsSettings';
 import { CampaignSavesModal } from './CampaignSavesModal';
 import { ModManagerModal } from './ModManagerModal';
 import { loadStoredMods } from './modStorage';
 import { CicBadge } from './theme/CicBadge';
 import { CicButton } from './theme/CicButton';
 import { CicPanel } from './theme/CicPanel';
+import { CicTabs, type CicTabItem } from './theme/CicTabs';
 
 interface MainMenuProps {
   readonly onSelectCampaign: () => void;
   readonly onLoadCampaign: (save: CampaignSave) => void;
-  readonly onStartArena: (difficulty: DifficultyMode) => void;
+  readonly onStartArena: (difficulty: DifficultyMode, scenarioId: ArenaScenarioId) => void;
   readonly onModsChanged?: () => void;
-  readonly graphicsSettings?: GraphicsSettings;
-  readonly onUpdateGraphicsSettings?: (next: GraphicsSettings) => void;
+  readonly onOpenSettings: () => void;
 }
+
+const ARENA_DIFFICULTY_TABS: readonly CicTabItem<DifficultyMode>[] = [
+  { id: 'casual', label: 'Casual (FF Off)' },
+  { id: 'hardcore', label: 'Hardcore (FF On)' },
+];
 
 export function MainMenu({
   onSelectCampaign,
   onLoadCampaign,
   onStartArena,
   onModsChanged,
-  graphicsSettings = DEFAULT_GRAPHICS_SETTINGS,
-  onUpdateGraphicsSettings,
+  onOpenSettings,
 }: MainMenuProps) {
   const [arenaDifficulty, setArenaDifficulty] = useState<DifficultyMode>('casual');
+  const [arenaScenario, setArenaScenario] = useState<ArenaScenarioId>(DEFAULT_ARENA_SCENARIO_ID);
   const [showMods, setShowMods] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
   const [, setModRev] = useState(0);
   const factions = getAvailableFactions();
   const enabledModCount = loadStoredMods().filter((m) => m.enabled).length;
+  const activeScenario = ARENA_SCENARIOS.find((s) => s.id === arenaScenario) ?? ARENA_SCENARIOS[0];
 
   return (
     <div className="cic-backdrop pointer-events-auto fixed inset-0 flex items-start sm:items-center justify-center overflow-y-auto p-4 sm:p-6 text-slate-100">
       <CicPanel className="my-auto w-full max-w-4xl p-6 sm:p-8">
-        <header className="border-b border-cic-line/70 pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <header className="border-b border-slate-800 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="cic-title text-4xl font-bold tracking-[0.22em] text-cic-accent-bright leading-none">
+              <h1 className="cic-title text-4xl font-bold tracking-[0.2em] text-slate-100 leading-none">
                 DRAFTLINE
               </h1>
               <p className="mt-1.5 text-xs text-slate-400">
-                Modular 2D Modern Naval Warship Builder &amp; Fleet Combat
+                Modular 2D Modern Naval Warship Builder &amp; Fleet Command Workstation
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <CicBadge tone="accent">
-                ARSENALS: {factions.map((p) => p.meta.code).join(' • ')}
+                {factions.length} ARSENALS: {factions.map((p) => p.meta.code).join(' • ')}
               </CicBadge>
-              <CicButton variant="warn" size="xs" onClick={() => setShowMods(true)}>
+              <CicButton variant="secondary" size="sm" onClick={() => setShowMods(true)}>
                 Mod Packs ({enabledModCount})
+              </CicButton>
+              <CicButton variant="primary" size="sm" onClick={onOpenSettings}>
+                Settings
               </CicButton>
             </div>
           </div>
@@ -62,24 +71,24 @@ export function MainMenu({
           <CicPanel as="section" tone="accent" className="flex flex-col justify-between p-5">
             <div>
               <div className="flex items-center justify-between">
-                <h2 className="cic-title text-xl font-bold text-cic-accent">CAMPAIGN MODE</h2>
-                <CicBadge tone="accent">M4e • {factions.length} FACTIONS</CicBadge>
+                <h2 className="cic-title text-xl font-bold text-sky-300">CAMPAIGN OPERATIONS</h2>
+                <CicBadge tone="accent">{factions.length} FACTIONS</CicBadge>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Start from your chosen faction&apos;s Home Harbor across a procedurally generated sea theater. Capture Naval Ports, defeat Rival Grand Armadas, and customize your flagship in Drydock.
+                Command your flagship from Home Harbor across a procedural sea theater with dynamic weather &amp; time-of-day, Living Ports, Rival Grand Armadas, and Drydock fleet refits.
               </p>
-              <ul className="mt-3 space-y-1 text-[11px] text-slate-400">
-                <li>• {factions.length} Asymmetric Factions, World Seed &amp; Theater Size (3 – 24 km)</li>
-                <li>• Quick Autosave, 3 Save Slots &amp; Mod Pack Overlay Support</li>
-                <li>• Live Tactical Chart (M), Port Repair Aura &amp; Re-Possession (Tab)</li>
+              <ul className="mt-3 space-y-1 text-xs text-slate-400">
+                <li>• {factions.length} Asymmetric Factions &amp; Configurable 3–24 km Theaters</li>
+                <li>• Dynamic Sea Cycle (Day / Dusk / Night / Storm) &amp; Spatial Audio</li>
+                <li>• Quick Autosave, 3 Save Slots &amp; Tactical World Chart</li>
               </ul>
             </div>
             <div className="mt-5 flex gap-2">
-              <CicButton variant="primary" size="md" chamfer onClick={onSelectCampaign} className="flex-1 font-semibold">
-                New Campaign →
+              <CicButton variant="primary" size="md" onClick={onSelectCampaign} className="flex-1 font-semibold">
+                New Campaign
               </CicButton>
               <CicButton variant="ok" size="md" onClick={() => setShowSaves(true)} className="font-semibold">
-                Load Campaign
+                Load Save
               </CicButton>
             </div>
           </CicPanel>
@@ -87,93 +96,74 @@ export function MainMenu({
           <CicPanel as="section" tone="warn" className="flex flex-col justify-between p-5">
             <div>
               <div className="flex items-center justify-between">
-                <h2 className="cic-title text-xl font-bold text-amber-300">ARENA MODE</h2>
-                <CicBadge tone="muted">COMBAT SANDBOX</CicBadge>
+                <h2 className="cic-title text-xl font-bold text-amber-300">ARENA TEST RANGE</h2>
+                <CicBadge tone="muted">FLEET SANDBOX</CicBadge>
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Jump straight into a bounded 360 m × 260 m fleet test range. Spawn custom warships on either team, spawn skirmish waves, bind weapons, and stress-test hull fracture physics.
-              </p>
-              <div className="mt-4">
-                <div className="cic-title mb-1.5 text-[11px] font-semibold text-slate-400">ARENA RULESET</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <CicButton
-                    variant={arenaDifficulty === 'casual' ? 'ok' : 'ghost'}
-                    active={arenaDifficulty === 'casual'}
-                    size="sm"
-                    onClick={() => setArenaDifficulty('casual')}
-                    className="font-semibold"
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-400">Fleet Scenario</label>
+                  <select
+                    value={arenaScenario}
+                    onChange={(e) => setArenaScenario(e.target.value as ArenaScenarioId)}
+                    className="w-full cursor-pointer rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
                   >
-                    Casual (FF Off)
-                  </CicButton>
-                  <CicButton
-                    variant={arenaDifficulty === 'hardcore' ? 'hostile' : 'ghost'}
-                    active={arenaDifficulty === 'hardcore'}
-                    size="sm"
-                    onClick={() => setArenaDifficulty('hardcore')}
-                    className="font-semibold"
-                  >
-                    Hardcore (FF On)
-                  </CicButton>
+                    {ARENA_SCENARIOS.map((sc) => (
+                      <option key={sc.id} value={sc.id}>{sc.name}</option>
+                    ))}
+                  </select>
+                  {activeScenario !== undefined && (
+                    <p className="mt-1 text-[11px] text-slate-400">{activeScenario.summary}</p>
+                  )}
+                </div>
+
+                <div>
+                  <div className="mb-1 text-[11px] font-medium text-slate-400">Engagement Ruleset</div>
+                  <CicTabs
+                    items={ARENA_DIFFICULTY_TABS}
+                    value={arenaDifficulty}
+                    onChange={setArenaDifficulty}
+                    variant="segmented"
+                    size="xs"
+                    fullWidth
+                  />
                 </div>
               </div>
             </div>
             <CicButton
               variant="warn"
               size="md"
-              chamfer
-              onClick={() => onStartArena(arenaDifficulty)}
+              onClick={() => onStartArena(arenaDifficulty, arenaScenario)}
               className="mt-5 w-full font-semibold"
             >
-              Launch Arena Sandbox →
+              Launch Arena Scenario
             </CicButton>
           </CicPanel>
         </div>
 
-        <CicPanel topAccent={false} className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="cic-title text-[11px] font-semibold text-slate-400">GRAPHICS QUALITY</span>
-            {(['low', 'medium', 'high'] as const).map((q: GraphicsQuality) => (
-              <CicButton
-                key={q}
-                variant={graphicsSettings.quality === q ? 'primary' : 'ghost'}
-                active={graphicsSettings.quality === q}
-                size="xs"
-                onClick={() => onUpdateGraphicsSettings?.({ ...graphicsSettings, quality: q })}
-                className="uppercase"
-              >
-                {q}
-              </CicButton>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
-              <input
-                type="checkbox"
-                checked={graphicsSettings.reduceMotion}
-                onChange={(e) => onUpdateGraphicsSettings?.({ ...graphicsSettings, reduceMotion: e.target.checked })}
-                className="accent-sky-400"
-              />
-              Reduce Motion
-            </label>
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
-              <input
-                type="checkbox"
-                checked={graphicsSettings.colorblindTeams}
-                onChange={(e) => onUpdateGraphicsSettings?.({ ...graphicsSettings, colorblindTeams: e.target.checked })}
-                className="accent-sky-400"
-              />
-              Colorblind Teams
-            </label>
-          </div>
-        </CicPanel>
-
-        <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-cic-line/60 pt-3.5 text-[11px] text-slate-400">
-          <span>Helm: WASD / Arrows • Weapons: LMB / RMB / Space / R • Edge-Pan + C Follow</span>
-          <span>Drydock: B (G Grid) • Bind Mode: K • World Chart: M • Switch Ally: Tab</span>
+        <footer className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3.5 text-[11px] text-slate-400">
+          <span>
+            <span className="cic-kbd">WASD</span> Helm • <span className="cic-kbd">LMB/RMB/Space</span> Fire • <span className="cic-kbd">B</span> Drydock • <span className="cic-kbd">M</span> Chart
+          </span>
+          <span>
+            <span className="cic-kbd">Esc</span> Settings • <span className="cic-kbd">~</span> Dev Console
+          </span>
         </footer>
       </CicPanel>
-      {showMods && <ModManagerModal onClose={() => setShowMods(false)} onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }} />}
-      {showSaves && <CampaignSavesModal mode="menu" onLoadSave={onLoadCampaign} onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }} onClose={() => setShowSaves(false)} />}
+
+      {showMods && (
+        <ModManagerModal
+          onClose={() => setShowMods(false)}
+          onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }}
+        />
+      )}
+      {showSaves && (
+        <CampaignSavesModal
+          mode="menu"
+          onLoadSave={onLoadCampaign}
+          onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }}
+          onClose={() => setShowSaves(false)}
+        />
+      )}
     </div>
   );
 }

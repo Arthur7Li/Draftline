@@ -1,6 +1,12 @@
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { PortDistributionMode, PortType } from '../schemas/campaign';
 import type { ReadonlyPortNetworkView } from '../sim/worldTypes';
+import { CicTabs, type CicTabItem } from './theme/CicTabs';
+
+const DISTRIBUTION_TABS: readonly CicTabItem<PortDistributionMode>[] = [
+  { id: 'equal', label: 'Equal All' },
+  { id: 'priority', label: 'Priority Rank' },
+];
 
 interface PortLogisticsBarProps {
   readonly network: ReadonlyPortNetworkView;
@@ -51,30 +57,15 @@ export function PortLogisticsBar({ network, onSetTradeTaxShare, onSetPortUpgrade
       </div>
 
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-cic-line/60 pt-1.5">
-        <div className="flex items-center gap-1">
-          <span className="text-slate-400 mr-1">Port Leveling:</span>
-          <button
-            type="button"
-            onClick={() => onSetPortUpgradePolicy('equal')}
-            className={`cursor-pointer rounded-sm border px-2 py-0.5 text-[10px] font-semibold ${
-              network.distributionMode === 'equal'
-                ? 'border-sky-400 bg-sky-900/60 text-sky-200'
-                : 'border-cic-line bg-cic-bg text-slate-400 hover:bg-cic-elevated'
-            }`}
-          >
-            Equal All
-          </button>
-          <button
-            type="button"
-            onClick={() => onSetPortUpgradePolicy('priority')}
-            className={`cursor-pointer rounded-sm border px-2 py-0.5 text-[10px] font-semibold ${
-              network.distributionMode === 'priority'
-                ? 'border-emerald-400 bg-emerald-900/60 text-emerald-200'
-                : 'border-cic-line bg-cic-bg text-slate-400 hover:bg-cic-elevated'
-            }`}
-          >
-            Priority Rank
-          </button>
+        <div className="flex items-center gap-1.5">
+          <span className="text-slate-400">Port Leveling:</span>
+          <CicTabs
+            items={DISTRIBUTION_TABS}
+            value={network.distributionMode}
+            onChange={(mode) => onSetPortUpgradePolicy(mode)}
+            variant="segmented"
+            size="xs"
+          />
         </div>
 
         {network.distributionMode === 'priority' && (

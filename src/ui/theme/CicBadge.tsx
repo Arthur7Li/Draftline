@@ -19,7 +19,7 @@ interface CicBadgeProps {
 /** Crisp uppercase Naval CIC status or classification tag. */
 export function CicBadge({ tone = 'accent', className = '', children }: CicBadgeProps) {
   return (
-    <span className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase ${BADGE_CLASSES[tone]} ${className}`}>
+    <span className={`font-mono inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase ${BADGE_CLASSES[tone]} ${className}`}>
       {children}
     </span>
   );

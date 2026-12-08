@@ -1,3 +1,4 @@
+import type { ArenaScenarioId } from '../data/arenaScenarios';
 import type { CampaignSave } from '../schemas/campaignSave';
 import type {
   AdmiraltyUpgradeId,
@@ -25,6 +26,7 @@ export interface WorldOptions {
   readonly friendlyFire?: boolean;
   readonly campaign?: CampaignConfig;
   readonly campaignSave?: CampaignSave;
+  readonly arenaScenario?: ArenaScenarioId;
 }
 
 export interface ReadonlyPortTurretView {

@@ -13,59 +13,89 @@ import { DrydockPanel } from './ui/DrydockPanel';
 import { Hud } from './ui/Hud';
 import { MainMenu } from './ui/MainMenu';
 import { syncActiveModsFromStorage } from './ui/modStorage';
+import { SettingsModal } from './ui/SettingsModal';
 
 function AppRoot({ session }: { readonly session: AppSession }) {
   const [snap, setSnap] = useState<SessionSnapshot>(() => session.getSnapshot());
   useEffect(() => session.subscribe(() => setSnap(session.getSnapshot())), [session]);
 
+  const settingsOverlay = snap.settingsOpen ? (
+    <SettingsModal
+      context={snap.screen === 'drydock' ? 'drydock' : snap.screen === 'playing' ? 'playing' : 'menu'}
+      isCampaign={snap.world?.getState().mode === 'campaign'}
+      settings={snap.graphicsSettings}
+      onUpdateSettings={session.updateGraphicsSettings}
+      onTestAudio={() => session.audioEngine.playTestSample()}
+      onExitToMenu={snap.screen === 'playing' ? session.backToMenu : undefined}
+      onClose={() => session.setSettingsOpen(false)}
+    />
+  ) : null;
+
   if (snap.screen === 'menu') {
     return (
-      <MainMenu
-        onSelectCampaign={session.openCampaignSetup}
-        onLoadCampaign={session.loadCampaignSave}
-        onStartArena={session.startArena}
-        onModsChanged={session.onModsChanged}
-        graphicsSettings={snap.graphicsSettings}
-        onUpdateGraphicsSettings={session.updateGraphicsSettings}
-      />
+      <>
+        <MainMenu
+          onSelectCampaign={session.openCampaignSetup}
+          onLoadCampaign={session.loadCampaignSave}
+          onStartArena={session.startArena}
+          onModsChanged={session.onModsChanged}
+          onOpenSettings={() => session.setSettingsOpen(true)}
+        />
+        {settingsOverlay}
+      </>
     );
   }
   if (snap.screen === 'campaign_setup') {
     return (
-      <CampaignSetupScreen
-        onBack={session.backToMenu}
-        onLaunch={session.startCampaign}
-      />
+      <>
+        <CampaignSetupScreen
+          onBack={session.backToMenu}
+          onLaunch={session.startCampaign}
+        />
+        {settingsOverlay}
+      </>
     );
   }
   if (snap.screen === 'drydock' && snap.world !== null) {
     return (
-      <DrydockPanel
-        editor={session.editor}
-        controller={session.editorController}
-        world={snap.world}
-        onLaunchFlagship={(bp) => session.leaveDrydock(bp)}
-        onSpawnShip={session.spawnInArena}
-        onCancelDrydock={() => session.leaveDrydock(null)}
-        onResetView={() => session.viewport.setCamera(0, 0, 24, false)}
-      />
+      <>
+        <DrydockPanel
+          editor={session.editor}
+          controller={session.editorController}
+          world={snap.world}
+          onLaunchFlagship={(bp) => session.leaveDrydock(bp)}
+          onSpawnShip={session.spawnInArena}
+          onCancelDrydock={() => session.leaveDrydock(null)}
+          onResetView={() => session.viewport.setCamera(0, 0, 24, false)}
+          onOpenSettings={() => session.setSettingsOpen(true)}
+        />
+        {settingsOverlay}
+      </>
     );
   }
   if (snap.world === null) return null;
   return (
-    <Hud
-      key={snap.worldInstanceId}
-      world={snap.world}
-      viewport={session.viewport}
-      sceneRenderer={session.sceneRenderer}
-      chartOpen={snap.chartOpen}
-      onOpenDrydock={session.enterDrydock}
-      onToggleChart={session.toggleChart}
-      onExitToMenu={session.backToMenu}
-      onSaveCampaign={session.saveCampaignToSlot}
-      onLoadCampaign={session.loadCampaignSave}
-      onModalPaused={session.setModalPaused}
-    />
+    <>
+      <Hud
+        key={snap.worldInstanceId}
+        world={snap.world}
+        viewport={session.viewport}
+        sceneRenderer={session.sceneRenderer}
+        chartOpen={snap.chartOpen}
+        devConsoleOpen={snap.devConsoleOpen}
+        graphicsSettings={snap.graphicsSettings}
+        onUpdateGraphicsSettings={session.updateGraphicsSettings}
+        onOpenDrydock={session.enterDrydock}
+        onToggleChart={session.toggleChart}
+        onOpenSettings={() => session.setSettingsOpen(true)}
+        onToggleDevConsole={session.toggleDevConsole}
+        onExitToMenu={session.backToMenu}
+        onSaveCampaign={session.saveCampaignToSlot}
+        onLoadCampaign={session.loadCampaignSave}
+        onModalPaused={session.setModalPaused}
+      />
+      {settingsOverlay}
+    </>
   );
 }
 

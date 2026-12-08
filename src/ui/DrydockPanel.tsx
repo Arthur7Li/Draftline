@@ -16,6 +16,7 @@ import { DrydockTelemetryCard } from './DrydockTelemetryCard';
 import { deleteFromHangar, isBlueprintCompatible, loadSavedHangar, saveBlueprintToHangar, saveWorkingDraft } from './hangarStorage';
 import { CicButton } from './theme/CicButton';
 import { CicPanel } from './theme/CicPanel';
+import { CicTabs, type CicTabItem } from './theme/CicTabs';
 
 interface DrydockPanelProps {
   readonly editor: BlueprintEditor;
@@ -25,10 +26,11 @@ interface DrydockPanelProps {
   readonly onSpawnShip: (bp: ShipBlueprint, faction: FactionId) => void;
   readonly onCancelDrydock: () => void;
   readonly onResetView: () => void;
+  readonly onOpenSettings: () => void;
 }
 
 export function DrydockPanel({
-  editor, controller, world, onLaunchFlagship, onSpawnShip, onCancelDrydock, onResetView,
+  editor, controller, world, onLaunchFlagship, onSpawnShip, onCancelDrydock, onResetView, onOpenSettings,
 }: DrydockPanelProps) {
   const [, setRev] = useState(() => editor.revision);
   const [worldRev, setWorldRev] = useState(0);
@@ -104,6 +106,11 @@ export function DrydockPanel({
   };
 
   const canLaunch = (analysis.forwardThrustKN > 0 || analysis.weaponCount > 0 || analysis.connectedCount > 0) && refitValidation.ok;
+  const paletteTabItems: CicTabItem<(typeof PALETTE_GROUPS)[number]['id']>[] = PALETTE_GROUPS.map((grp) => ({
+    id: grp.id,
+    label: grp.label,
+    badge: getFactionPaletteBlocks(editor.activeFaction, grp.id).length,
+  }));
   void worldRev;
 
   return (
@@ -164,6 +171,7 @@ export function DrydockPanel({
           <CicButton variant="ghost" size="xs" disabled={!editor.canUndo()} onClick={() => editor.undo()}>Undo</CicButton>
           <CicButton variant="ghost" size="xs" disabled={!editor.canRedo()} onClick={() => editor.redo()}>Redo</CicButton>
           <CicButton variant="ghost" size="xs" onClick={onResetView}>Center (0)</CicButton>
+          <CicButton variant="ghost" size="xs" onClick={onOpenSettings}>Settings</CicButton>
           {progression !== null && (
             <CicButton variant="warn" size="xs" onClick={() => { controller.setEnabled(false); setShowAdmiralty(true); }} className="font-semibold">Admiralty &amp; Escorts</CicButton>
           )}
@@ -191,22 +199,15 @@ export function DrydockPanel({
       </div>
 
       <CicPanel as="footer" topAccent={false} className="pointer-events-auto flex flex-col gap-1.5 border-t-0 border-b-2 border-b-sky-400/50 px-3 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cic-line/60 pb-1.5">
-          <div className="flex flex-wrap items-center gap-1">
-            {PALETTE_GROUPS.map((grp) => {
-              const count = getFactionPaletteBlocks(editor.activeFaction, grp.id).length;
-              const isSelected = editor.activeGroup === grp.id;
-              return (
-                <button
-                  key={grp.id} type="button" onClick={() => editor.setActiveGroup(grp.id)}
-                  className={`cic-title cursor-pointer rounded-sm px-2.5 py-1 text-xs font-semibold transition ${
-                    isSelected ? 'bg-sky-600/85 text-white shadow' : 'bg-cic-bg/85 text-slate-400 hover:bg-cic-elevated hover:text-slate-200'
-                  }`}
-                >
-                  {grp.label} ({count})
-                </button>
-              );
-            })}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <CicTabs
+              items={paletteTabItems}
+              value={editor.activeGroup}
+              onChange={(grp) => editor.setActiveGroup(grp)}
+              variant="segmented"
+              size="xs"
+            />
             <span className="ml-1 text-[10px] text-slate-500">[Tab] Cycle • [/] Step</span>
           </div>
           <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">

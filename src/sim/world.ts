@@ -1,4 +1,5 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
+import { DEFAULT_ARENA_SCENARIO_ID, type ArenaScenarioId } from '../data/arenaScenarios';
 import { CORVETTE_MK1_BLUEPRINT } from '../data/blueprints';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignConfig, DifficultyMode, GameMode } from '../schemas/campaign';
@@ -24,7 +25,6 @@ import { stepShipTurrets, type ProjectileSpawnParams } from './turrets';
 import { emitSlotDestroyedVisualEvents } from './visualEvents';
 import { executeWorldCommand, type WorldCommandHost } from './worldCommands';
 import type { ColliderSlotRef, MutableWorldState, ReadonlyArenaBounds, ReadonlyObstacleView, ReadonlyPortView, ReadonlyWorldState, WorldOptions } from './worldTypes';
-
 export type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 export type { ReadonlyVisualEventRing, VisualEvent, VisualEventKind } from './visualEvents';
 export type { ColliderSlotRef, ReadonlyActiveCaptureView, ReadonlyArenaBounds, ReadonlyCampaignProgressionView, ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortNetworkView, ReadonlyPortView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView, ReadonlyWorldState, WorldOptions } from './worldTypes';
@@ -37,7 +37,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   private readonly rapier: typeof RAPIER; private readonly sandbox: boolean;
   private readonly mode: GameMode; private readonly difficulty: DifficultyMode;
   private readonly friendlyFire: boolean; private readonly campaignConfig: CampaignConfig | null;
-  private campaignSaveOpt: CampaignSave | null;
+  private campaignSaveOpt: CampaignSave | null; private arenaScenarioId: ArenaScenarioId;
   private rapierWorld: RAPIER.World; private prng: SeededPrng;
   private tick = 0; private simTimeS = 0; private paused = false; private pendingStepOnce = false;
   private disposed = false; private nextEntityId = 1; private flagshipId: number | null = null;
@@ -66,6 +66,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.mode = opts?.mode ?? (this.campaignConfig !== null ? 'campaign' : 'arena');
     this.difficulty = opts?.difficulty ?? this.campaignConfig?.difficulty ?? 'casual';
     this.sandbox = Boolean(opts?.sandbox) && this.campaignConfig === null;
+    this.arenaScenarioId = opts?.arenaScenario ?? DEFAULT_ARENA_SCENARIO_ID;
     this.friendlyFire = opts?.friendlyFire ?? this.difficulty === 'hardcore';
     this.rapier = getRapier();
     this.rapierWorld = this.createRapierWorld();
@@ -86,7 +87,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
         this.campaignSaveOpt = null;
       } else this.lastPlayerBlueprint = this.campaignDirector.getSpawnCoords(this).blueprint;
     } else if (this.sandbox) {
-      this.flagshipId = populateSandboxArena(this);
+      this.flagshipId = populateSandboxArena(this, this.arenaScenarioId, this.lastPlayerBlueprint);
       this.lastPlayerBlueprint = this.getFlagship()?.blueprint ?? CORVETTE_MK1_BLUEPRINT;
     }
   }
@@ -126,6 +127,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   bumpPortRevision(): void { this.arena.bumpPortRevision(); }
   getSimTimeS(): number { return this.simTimeS; }
   getCampaignDirector(): CampaignDirector | null { return this.campaignDirector; }
+  getArenaScenarioId(): ArenaScenarioId { return this.arenaScenarioId; }
   exportCampaignSave(slotId: string, slotName: string, requiredModIds: readonly string[]): CampaignSave | null {
     if (this.campaignConfig === null || this.campaignDirector === null) return null;
     return buildCampaignSave({
@@ -140,6 +142,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   private suppressMidTickSync = false;
   onPlayerBlueprintChanged(bp: ShipBlueprint): void { this.lastPlayerBlueprint = bp; this.campaignDirector?.setPlayerBlueprint(bp); }
   canApplyFlagshipRefit(bp: ShipBlueprint, assumeDocked = false): boolean { return this.campaignDirector === null || this.campaignDirector.validateRefit(this, bp, assumeDocked).ok; }
+  loadArenaScenario(scenarioId: ArenaScenarioId): void { if (this.mode === 'arena') { this.arenaScenarioId = scenarioId; this.resetWorld(); } }
 
   takeCommandOfAlliedShip(): boolean {
     const combatPool = this.ships.filter((s) => s.faction === 'player' && s.id !== this.flagshipId && !s.aiMem.isCivilian);
@@ -205,8 +208,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     const ship = new Ship(id, blueprint, this.rapier, this.rapierWorld, registry, x_M, y_M, rotationRad, faction, aiControlled, orbitSign);
     this.ships.push(ship);
     if (this.flagshipId === null && faction === 'player' && !aiControlled) this.flagshipId = ship.id;
-    this.syncStateView();
-    return ship;
+    this.syncStateView(); return ship;
   }
   removeShip(shipId: number): boolean {
     this.assertNotDisposed();
@@ -244,8 +246,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   destroyShipSlot(shipId: number, slotIndex: number): boolean {
     this.assertNotDisposed();
     const found = this.findShipById(shipId); if (found === null) return false;
-    const ship = found.ship; const slot = ship.slots[slotIndex];
-    if (slot === undefined || !slot.alive) return false;
+    const ship = found.ship; const slot = ship.slots[slotIndex]; if (slot === undefined || !slot.alive) return false;
     const shipPos = ship.body.translation(); const shipRot = ship.body.rotation();
     const hitWx = shipPos.x + slot.localX_M * Math.cos(shipRot) - slot.localY_M * Math.sin(shipRot);
     const hitWy = shipPos.y + slot.localX_M * Math.sin(shipRot) + slot.localY_M * Math.cos(shipRot);

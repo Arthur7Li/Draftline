@@ -6,6 +6,7 @@ import { CicBadge } from './theme/CicBadge';
 import { CicButton } from './theme/CicButton';
 import { CicMeter } from './theme/CicMeter';
 import { CicPanel } from './theme/CicPanel';
+import { CicTabs, type CicTabItem } from './theme/CicTabs';
 
 interface DrydockBlockInspectorProps {
   readonly editor: BlueprintEditor;
@@ -29,6 +30,11 @@ export function DrydockBlockInspector({
   const effectiveUnlockC = Math.max(0, Math.ceil(def.unlockCost * (1 - intelPct / 100)));
   const canAffordUnlock = progression !== null && !intelGateBlocked && progression.bankedC >= effectiveUnlockC;
   const activeMeta = FACTION_METAS.find((f) => f.id === editor.activeFaction) ?? FACTION_METAS[0];
+  const factionTabs: CicTabItem<(typeof FACTION_METAS)[number]['id']>[] = FACTION_METAS.map((f) => ({
+    id: f.id,
+    label: f.code.split(' ')[0] ?? f.code,
+    disabled: !f.available,
+  }));
   const w = def.weapon;
 
   const tags: string[] = [];
@@ -52,35 +58,18 @@ export function DrydockBlockInspector({
 
   return (
     <CicPanel as="aside" className="pointer-events-auto flex max-h-full w-72 flex-col gap-2 overflow-y-auto p-3">
-      <div className="border-b border-cic-line/70 pb-2">
-        <div className="cic-title mb-1.5 text-[11px] font-semibold text-slate-400">
-          CAMPAIGN ARSENAL DOCTRINES
+      <div className="border-b border-slate-800 pb-2">
+        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          Arsenal Doctrine
         </div>
-        <div className="grid grid-cols-3 gap-1">
-          {FACTION_METAS.map((f) => {
-            const active = editor.activeFaction === f.id;
-            const hex = `#${f.accentColor.toString(16).padStart(6, '0')}`;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                disabled={!f.available}
-                onClick={() => editor.setActiveFaction(f.id)}
-                className={`cursor-pointer rounded-sm border px-1.5 py-1 text-center text-[10px] font-semibold transition ${
-                  active
-                    ? 'border-sky-400 bg-cic-elevated text-white shadow'
-                    : 'border-cic-line/80 bg-cic-bg/80 text-slate-300 hover:border-slate-500'
-                }`}
-                style={active ? { borderColor: hex } : undefined}
-              >
-                <div>{f.code}</div>
-                <div className="text-[9px] font-normal text-slate-400">
-                  {progression?.playerFaction === f.id ? 'YOURS' : f.available ? 'ARSENAL' : 'LOCKED'}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        <CicTabs
+          items={factionTabs}
+          value={editor.activeFaction}
+          onChange={(fid) => editor.setActiveFaction(fid)}
+          variant="segmented"
+          size="xs"
+          fullWidth
+        />
         {activeMeta !== undefined && (
           <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
             <span className="font-semibold text-slate-200">{activeMeta.name}:</span>{' '}

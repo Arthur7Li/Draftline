@@ -1,3 +1,4 @@
+import type { ArenaScenarioId } from '../data/arenaScenarios';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { AdmiraltyUpgradeId, PortDistributionMode, PortType } from '../schemas/campaign';
 import type { ArsenalFactionId } from '../schemas/faction';
@@ -37,4 +38,5 @@ export type SimCommand =
   | { readonly type: 'bank_salvage_now' }
   | { readonly type: 'set_trade_tax_share'; readonly share: number }
   | { readonly type: 'set_port_upgrade_policy'; readonly distributionMode: PortDistributionMode; readonly priorityOrder?: readonly PortType[] }
-  | { readonly type: 'dismiss_victory' };
+  | { readonly type: 'dismiss_victory' }
+  | { readonly type: 'load_arena_scenario'; readonly scenarioId: ArenaScenarioId };

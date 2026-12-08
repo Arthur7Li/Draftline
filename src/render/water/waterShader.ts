@@ -29,6 +29,13 @@ uniform float uTime;
 uniform float uOctaves;
 uniform float uIslandCount;
 uniform vec4 uIslands[48];
+uniform vec3 uDeepOcean;
+uniform vec3 uMidWater;
+uniform vec3 uShallowWater;
+uniform vec3 uHarborWater;
+uniform vec3 uLightDir;
+uniform vec3 uSpecColor;
+uniform float uSwellScale;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -84,24 +91,18 @@ void main(void) {
   // Broad deep-ocean swell + single-FBM wave surface + fast analytic normal
   float swell = sin(worldPos.x * 0.022 + worldPos.y * 0.015 + uTime * 0.55) * 0.5 + 0.5;
   float h = waveHeight(worldPos, uTime);
-  vec2 grad = fastRippleGrad(worldPos, uTime) * (0.28 + 0.45 * h) * detailFade;
+  vec2 grad = fastRippleGrad(worldPos, uTime) * (0.28 + 0.45 * h) * detailFade * uSwellScale;
   vec3 normal = normalize(vec3(-grad.x * 1.6, -grad.y * 1.6, 1.0));
 
-  vec3 lightDir = normalize(vec3(-0.48, -0.68, 0.55));
+  vec3 lightDir = normalize(uLightDir);
   float diffuse = clamp(dot(normal, lightDir), 0.0, 1.0);
   vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
   float spec = pow(max(0.0, dot(normal, halfVec)), 36.0) * detailFade;
 
-  // Low-contrast tactical naval palette so cyan/orange rims and tracers pop cleanly
-  vec3 deepOcean = vec3(0.028, 0.082, 0.132);
-  vec3 midWater = vec3(0.042, 0.128, 0.192);
-  vec3 shallowWater = vec3(0.078, 0.275, 0.325);
-  vec3 harborWater = vec3(0.022, 0.068, 0.115);
-
   float waveMix = mix(0.25, 0.78, h) * (0.65 + 0.35 * swell);
-  vec3 color = mix(deepOcean, midWater, mix(0.35, waveMix, 0.35 + 0.65 * detailFade));
-  color += vec3(0.015, 0.036, 0.052) * diffuse;
-  color += vec3(0.24, 0.44, 0.56) * spec * 0.34;
+  vec3 color = mix(uDeepOcean, uMidWater, mix(0.35, waveMix, 0.35 + 0.65 * detailFade));
+  color += uSpecColor * 0.085 * diffuse;
+  color += uSpecColor * spec * 0.34;
 
   // Coastal bathymetry & animated shore surf foam around nearest islands & ports
   float shallowFactor = 0.0;
@@ -126,9 +127,9 @@ void main(void) {
     }
   }
 
-  color = mix(color, shallowWater, shallowFactor * 0.65);
-  color = mix(color, harborWater, harborFactor * 0.45);
-  color = mix(color, vec3(0.76, 0.91, 0.97), foamFactor * 0.28 * (0.4 + 0.6 * detailFade));
+  color = mix(color, uShallowWater, shallowFactor * 0.65);
+  color = mix(color, uHarborWater, harborFactor * 0.45);
+  color = mix(color, vec3(0.76, 0.91, 0.97), foamFactor * 0.28 * (0.4 + 0.6 * detailFade) * mix(0.9, 1.25, clamp(uSwellScale - 0.9, 0.0, 1.0)));
 
   gl_FragColor = vec4(color, 1.0);
 }

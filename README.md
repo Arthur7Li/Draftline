@@ -1,8 +1,8 @@
-# Draftline (`v0.1.0` — Visual Overhaul Phases 1–7)
+# Draftline (`v0.1.0` — Visual & Audio Overhaul Complete)
 
 Modular 2D **"Naval *Reassembly*"** warship physics, shipbuilding, and campaign fleet skirmish game built with TypeScript, Rapier2D (WASM), PixiJS v8, React 19, Tailwind CSS v4, Zod, and Vitest.
 
-> **Current Status:** **Systems MVP (`v0.1.0`) Complete & Hardened** — **Post-MVP Visual Overhaul (Phases 1–7) Complete** (Audio SFX & Weather deferred next).
+> **Current Status:** **Systems MVP (`v0.1.0`) & Post-MVP Phases 1–8 Complete** (Procedural Web Audio, Dynamic Sea/Weather Environment, Arena Scenarios & Formal Defense Workstation UI).
 
 ## Key Features
 - **Compound Rigid-Body Physics (`src/sim/`):** Warships are assembled on a `2.0 m` orthogonal grid of squares and oriented wedges anchored at a `(0, 0)` faction `*:command` core, with instant `CoM`/inertia recomputation, anisotropic hydrodynamic keel drag, hydrofoil/trimaran drag modifiers, and ERA splash resistance.
@@ -16,7 +16,8 @@ Modular 2D **"Naval *Reassembly*"** warship physics, shipbuilding, and campaign 
 - **Procedural Campaign, Living Ports, Save/Load & Grand Armada Finale (`M4b–M4e`):** Switch cleanly between **Campaign Mode** (`Casual` vs `Hardcore` Friendly Fire ON) and **Arena Mode**. Generate `3.0–24.0 km` sea theaters (`Regional 4 km` to `Massive 20 km`), harvest regenerating **Resource Shoals** alongside autonomous harvesters, capture & level specialized **Home, Defense, Trade, and Shipyard** ports (`Tier 1–3`, configurable `0–90%` tax split), reverse-engineer rival tech (`>= 25%` Combat Intel), upgrade Flagship `P`-Budget (`260 → 5,000 P`), commission Allied Escorts, persist full campaign runs via **Quick Autosave + 3 manual slots + JSON export/import** (with mod-dependency validation), and trigger the **Rival Grand Armada** endgame at `60%` Port Control.
 - **3-Layer Campaign AI & Ordnance Interception Matrix:** `360°` rotating turrets with per-weapon ballistic lead, Hardcore reaction-lagged friendly-fire gating (`0.34 s / 0.20 s`), island-overflying missiles, submerged terminal-homing torpedoes (`30 m` surfacing latch), universal gun/SAM point-defense, `brawler / skirmisher / sniper / escort` tactical doctrines, 3-ray archipelago steering, torpedo evasion, and flagship-led Counter-Attack Task Forces.
 - **Headless Determinism:** Zero DOM/Pixi/React imports across `src/sim/`, `src/schemas/`, `src/data/`, and `src/mods/`, using `SeededPrng` and verified in Node Vitest.
-- **Visual Overhaul Phases 1–7 (GLSL Ocean, Wakes, Combat VFX, Damage/Sinking Juice, Drydock WYSIWYG, Naval CIC HUD/UI, Merged Warships, Islands & Ports):** Forced-WebGL PixiJS v8 rendering via `SceneRenderer` featuring a custom GLSL ocean shader (`WaterMesh` with zoom-adaptive waves, specular glint, shallow coastal bathymetry & surf foam, and calm harbor basins), persistent ±19.5° Kelvin V-wake foam arms and stern wash (`WakeRenderer`), single-atlas `ParticleContainer` combat VFX (`FxSystem` driven by `VisualEventRing`: muzzle flashes & gun smoke, VLS backblast, surface-specific hull/water/rock hits, intercept bursts, HE fireballs/shockwaves, burning damage smoke/fire plumes via `DamageEmitter`, block shards, and sinking bubble fields), wind-drifted missile smoke ribbons & torpedo bubble trails (`TrailRenderer`), fading 30s surface oil slicks (`OilSlickRenderer`), charred hull scorch blobs + shared-silhouette hit flashes + burst turret recoil (`ShipRenderer`), velocity-interpolated darkening sinking debris (`DebrisRenderer`), `CameraTrauma` shake & zoom punch (`Reduce Motion`-aware, water-synced), WYSIWYG Drydock merged hulls on blueprint drafting paper with a toggleable block-grid overlay (`EditorRenderer`), continuous exposed-edge merged ship hulls with faction camo/`edgeStyle` (`FactionVisualTheme`), outer team IFF rims + bow chevrons, silhouette-only ship & terrain drop shadows (`BlurFilter`), deterministic multi-band organic islands, concrete caisson Arena seawalls, cached role-specific ports, persisted Main Menu graphics settings (`Low`/`Medium`/`High` quality, `Reduce Motion`, `Colorblind Teams`), and a cohesive **Naval CIC UI** built with self-hosted `Rajdhani` + `JetBrains Mono`, Tailwind v4 `@theme` tokens, corner-bracketed `CicPanel`s, chamfered `CicButton`s, hull/weapon readiness `CicMeter`s, and CIC radar-scope Tactical Charts.
+- **Phase 8 Procedural Web Audio, Dynamic Environment & Arena Fleet Scenarios:** Zero-asset Web Audio engine (`src/audio/`) consuming `VisualEventRing` with camera-relative stereo panning, distance attenuation, and 24-voice polyphony gating, paired with zoom/weather-reactive sea/rain/thunder/radar ambience and workstation UI feedback; smooth Campaign `Clear Day → Golden Dusk → Night Ops → Squall Storm` `simTimeS` cycle (plus manual overrides) driving GLSL shader lighting, rain streaks, and lightning flashes (`environment.ts`, `WeatherOverlay`); and `5` curated **Arena Fleet Scenarios** (`4v4 Fleet Patrol`, `Capital Cruiser Clash`, `VLS & SAM Saturation`, `Littoral Torpedo Brawl`, `Clear Sea Trials`).
+- **Visual Overhaul & Formal Defense Workstation UI (`Phases 1–8`):** Forced-WebGL PixiJS v8 rendering (`SceneRenderer`, `WaterMesh` GLSL ocean, Kelvin `WakeRenderer`, `FxSystem` particles, `TrailRenderer`, `OilSlickRenderer`, `DamageEmitter`, `CameraTrauma`, WYSIWYG Drydock, continuous merged hulls, organic islands, cached ports) paired with a clean **Defense Workstation UI** (Rajdhani headers, UI sans-serif copy, JetBrains Mono telemetry/keycaps, `CicTabs`/`CicSwitch`/`CicSlider`, 4-tab `SettingsModal` (`Esc`), tabbed `Combat`/`Operations` `Hud`, and toggleable `~` `DevConsolePanel`).
 
 ## Quickstart
 ```bash
@@ -38,7 +39,8 @@ npm run dev
 | `Scroll Wheel` | Zoom viewport (`px/m`) |
 | `C` | Toggle camera `Follow` / `Free` |
 | `M` | *(Campaign)* Toggle Zoomable Tactical World Chart + Fast-Transit (locks combat hotkeys while open) |
-| `Escape` | Close open modal (`M` World Chart / Saves / Mod Manager), exit Drydock `Bind (K)` mode, or cancel Drydock |
+| `Escape` | Open/Close `System Settings` (auto-pauses mid-game), close open modal (`M` Chart / Saves / Mods), or exit Drydock |
+| `~` | Toggle Developer Telemetry Console (Tick, Rapier Bodies/Colliders, CoM, Step `+1`, `F1` debug) |
 | `Tab` | *(Fleet)* Switch Flagship command to nearest surviving Ally |
 | `G` | Toggle flagship pilot (`Manual` / `AI`) |
 | `B` | Open Ship Drydock / Launch updated Flagship |
@@ -59,5 +61,5 @@ npm run build       # Production Vite bundle
 
 ## Documentation
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Coordinate frame (`+X` East, `+Y` South, CW `+θ`), SI-scaled units `(m, t, s, rad)`, subsystem contracts, and Post-MVP roadmap.
-- [STATUS.md](STATUS.md) — Current milestone (`v0.1.0` + Visual Overhaul Phases 1–7), verified test/build status, and next tasks.
+- [STATUS.md](STATUS.md) — Current milestone (`v0.1.0` + Phases 1–8), verified test/build status, and next tasks.
 - [AGENTS.md](AGENTS.md) — Coding invariants and workflow conventions.

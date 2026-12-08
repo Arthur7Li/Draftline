@@ -1,15 +1,16 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cic-bg: #050d16;
-  --color-cic-panel: #081523;
-  --color-cic-elevated: #0d2136;
-  --color-cic-line: #1c3d5c;
+  --color-cic-bg: #070d16;
+  --color-cic-panel: #0b1320;
+  --color-cic-elevated: #111c2d;
+  --color-cic-line: #1e2d42;
   --color-cic-accent: #38bdf8;
-  --color-cic-accent-bright: #67e8f9;
+  --color-cic-accent-bright: #7dd3fc;
   --color-cic-warn: #f59e0b;
   --color-cic-hostile: #f87171;
   --color-cic-ok: #34d399;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   --font-display: "Rajdhani", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -23,7 +24,8 @@ body {
   overflow: hidden;
   background-color: var(--color-cic-bg);
   color: #e2e8f0;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
@@ -39,58 +41,65 @@ body {
 }
 
 .cic-backdrop {
-  background-color: #040b13;
+  background-color: #050a12;
   background-image:
-    radial-gradient(circle at 50% 25%, rgba(14, 116, 144, 0.2), transparent 60%),
-    linear-gradient(to right, rgba(56, 189, 248, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
-  background-size: 100% 100%, 36px 36px, 36px 36px;
+    radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.11), transparent 58%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
 }
 
 .cic-panel {
-  background-color: rgba(7, 19, 32, 0.91);
-  background-image:
-    linear-gradient(to right, rgba(103, 232, 249, 0.55), rgba(103, 232, 249, 0.55)),
-    linear-gradient(to bottom, rgba(103, 232, 249, 0.55), rgba(103, 232, 249, 0.55)),
-    linear-gradient(to left, rgba(103, 232, 249, 0.55), rgba(103, 232, 249, 0.55)),
-    linear-gradient(to top, rgba(103, 232, 249, 0.55), rgba(103, 232, 249, 0.55));
-  background-position: 0 0, 0 0, 100% 100%, 100% 100%;
-  background-size: 10px 2px, 2px 10px, 10px 2px, 2px 10px;
-  background-repeat: no-repeat;
-  border: 1px solid rgba(56, 189, 248, 0.24);
+  background-color: rgba(11, 19, 32, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   box-shadow:
-    0 12px 28px rgba(2, 6, 14, 0.72),
-    inset 0 1px 0 rgba(103, 232, 249, 0.08);
-  backdrop-filter: blur(8px);
+    0 12px 32px rgba(2, 6, 15, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(10px);
 }
 
 .cic-panel-top {
-  border-top: 2px solid rgba(56, 189, 248, 0.72);
+  border-top: 2px solid rgba(56, 189, 248, 0.65);
 }
 
 .cic-panel-top-warn {
-  border-top: 2px solid rgba(245, 158, 11, 0.78);
+  border-top: 2px solid rgba(245, 158, 11, 0.72);
 }
 
 .cic-panel-top-hostile {
-  border-top: 2px solid rgba(248, 113, 113, 0.78);
+  border-top: 2px solid rgba(248, 113, 113, 0.72);
 }
 
 .cic-panel-top-ok {
-  border-top: 2px solid rgba(52, 211, 153, 0.78);
+  border-top: 2px solid rgba(52, 211, 153, 0.72);
 }
 
 .cic-title {
   font-family: var(--font-display);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
 }
 
 .cic-chamfer {
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  border-radius: 0.25rem;
+}
+
+.cic-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .cic-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(56, 189, 248, 0.35) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
 }
