@@ -1,4 +1,4 @@
-import { FACTION_METAS, getBlockDef } from '../data/blocks';
+import { FACTION_METAS, getBlockDef, getCoopArsenalFactions } from '../data/blocks';
 import { getDefaultWeaponGroup, getWeaponGroupMeta } from '../data/weaponGroups';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
 import type { ReadonlyCampaignProgressionView } from '../sim/worldTypes';
@@ -12,6 +12,7 @@ interface DrydockBlockInspectorProps {
   readonly editor: BlueprintEditor;
   readonly inspectedBlockId: string | null;
   readonly progression: ReadonlyCampaignProgressionView | null;
+  readonly isCoop?: boolean;
   readonly onUnlockBlock?: (blockId: string) => void;
 }
 
@@ -19,6 +20,7 @@ export function DrydockBlockInspector({
   editor,
   inspectedBlockId,
   progression,
+  isCoop = false,
   onUnlockBlock,
 }: DrydockBlockInspectorProps) {
   const inspectedId = inspectedBlockId ?? editor.hoveredPaletteBlockId ?? editor.activeBlockId;
@@ -29,11 +31,12 @@ export function DrydockBlockInspector({
   const intelGateBlocked = isRivalTech && intelPct < 25;
   const effectiveUnlockC = Math.max(0, Math.ceil(def.unlockCost * (1 - intelPct / 100)));
   const canAffordUnlock = progression !== null && !intelGateBlocked && progression.bankedC >= effectiveUnlockC;
-  const activeMeta = FACTION_METAS.find((f) => f.id === editor.activeFaction) ?? FACTION_METAS[0];
-  const factionTabs: CicTabItem<(typeof FACTION_METAS)[number]['id']>[] = FACTION_METAS.map((f) => ({
+  const availableMetas = isCoop ? getCoopArsenalFactions().map((p) => p.meta) : FACTION_METAS;
+  const activeMeta = availableMetas.find((f) => f.id === editor.activeFaction) ?? availableMetas[0];
+  const factionTabs: CicTabItem<(typeof availableMetas)[number]['id']>[] = availableMetas.map((f) => ({
     id: f.id,
     label: f.code.split(' ')[0] ?? f.code,
-    disabled: !f.available,
+    disabled: isCoop ? false : !f.available,
   }));
   const w = def.weapon;
 

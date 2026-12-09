@@ -262,6 +262,9 @@ export class Viewport {
     if (worldState.arenaBounds !== null) {
       this.maxPanX_M = worldState.arenaBounds.halfWidth_M + 140;
       this.maxPanY_M = worldState.arenaBounds.halfHeight_M + 140;
+    } else {
+      this.maxPanX_M = Number.POSITIVE_INFINITY;
+      this.maxPanY_M = Number.POSITIVE_INFINITY;
     }
     if (this.dirty) {
       if (this.gridGraphics.visible) {

@@ -22,7 +22,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
   const settingsOverlay = snap.settingsOpen ? (
     <SettingsModal
       context={snap.screen === 'drydock' ? 'drydock' : snap.screen === 'playing' ? 'playing' : 'menu'}
-      isCampaign={snap.world?.getState().mode === 'campaign'}
+      isCampaign={snap.world?.getState().mode === 'campaign' || snap.world?.getState().mode === 'coop'}
       settings={snap.graphicsSettings}
       onUpdateSettings={session.updateGraphicsSettings}
       onTestAudio={() => session.audioEngine.playTestSample()}
@@ -38,6 +38,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
           onSelectCampaign={session.openCampaignSetup}
           onLoadCampaign={session.loadCampaignSave}
           onStartArena={session.startArena}
+          onJoinCoop={session.joinCoopRealm}
           onModsChanged={session.onModsChanged}
           onOpenSettings={() => session.setSettingsOpen(true)}
         />

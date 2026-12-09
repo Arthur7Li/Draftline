@@ -20,6 +20,7 @@ import type {
 interface InternalObstacle {
   readonly view: ReadonlyObstacleView;
   readonly body: RAPIER.RigidBody;
+  readonly colliderHandle: number;
 }
 
 export interface MutablePortRecord {
@@ -118,10 +119,36 @@ export class ArenaTerrain {
     );
     this.obstacleColliderHandles.add(collider.handle);
     const view: ReadonlyObstacleView = { id, x_M, y_M, radius_M };
-    this.obstacles.push({ view, body });
+    this.obstacles.push({ view, body, colliderHandle: collider.handle });
     this.obstacleGrid.insert(view);
     this.terrainRevision += 1;
     return view;
+  }
+
+  removeObstacle(obstacleId: number, rapierWorld: RAPIER.World): boolean {
+    return this.removeObstacles(new Set([obstacleId]), rapierWorld) > 0;
+  }
+
+  removeObstacles(obstacleIds: ReadonlySet<number>, rapierWorld: RAPIER.World): number {
+    if (obstacleIds.size === 0) return 0;
+    let removed = 0;
+    for (let i = this.obstacles.length - 1; i >= 0; i -= 1) {
+      const obs = this.obstacles[i];
+      if (obs === undefined || !obstacleIds.has(obs.view.id)) continue;
+      rapierWorld.removeRigidBody(obs.body);
+      this.obstacleColliderHandles.delete(obs.colliderHandle);
+      this.obstacles.splice(i, 1);
+      removed += 1;
+    }
+    if (removed > 0) {
+      this.obstacleGrid.clear();
+      for (let i = 0; i < this.obstacles.length; i += 1) {
+        const obs = this.obstacles[i];
+        if (obs !== undefined) this.obstacleGrid.insert(obs.view);
+      }
+      this.terrainRevision += 1;
+    }
+    return removed;
   }
 
   fillNearbyObstacles(cx_M: number, cy_M: number, radiusM: number, out: ReadonlyObstacleView[]): void {

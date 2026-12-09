@@ -128,11 +128,15 @@ export function stepPortDefenses(
   prng: SeededPrng,
   friendlyFire: boolean,
   spawnProjectile: (params: ProjectileSpawnParams) => void,
+  focusPoints?: readonly { readonly x_M: number; readonly y_M: number }[],
 ): void {
   for (let pIdx = 0; pIdx < ports.length; pIdx += 1) {
     const port = ports[pIdx];
     if (port === undefined || port.faction === 'neutral' || port.turrets.length === 0) continue;
-    if (Math.hypot(port.x_M - focusX_M, port.y_M - focusY_M) > PORT_ACTIVE_DEFENSE_DIST_M) continue;
+    const active = focusPoints !== undefined && focusPoints.length > 0
+      ? focusPoints.some((fp) => Math.hypot(port.x_M - fp.x_M, port.y_M - fp.y_M) <= PORT_ACTIVE_DEFENSE_DIST_M)
+      : Math.hypot(port.x_M - focusX_M, port.y_M - focusY_M) <= PORT_ACTIVE_DEFENSE_DIST_M;
+    if (!active) continue;
 
     const portFaction: FactionId = port.faction;
     let hostileClose = false;

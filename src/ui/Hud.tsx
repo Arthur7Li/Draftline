@@ -2,18 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { ARENA_SCENARIOS, type ArenaScenarioId } from '../data/arenaScenarios';
 import { getAvailableFactions, getFactionPack } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
+import type { GameWorldHandle } from '../net/worldHandle';
 import type { SceneRenderer } from '../render/sceneRenderer';
 import type { Viewport } from '../render/viewport';
 import type { PortDistributionMode, PortType } from '../schemas/campaign';
 import type { CampaignSave } from '../schemas/campaignSave';
+import type { CoopPingKind } from '../schemas/coop';
 import type { ArsenalFactionId } from '../schemas/faction';
 import type { EnvironmentPreset, GraphicsSettings } from '../schemas/graphicsSettings';
-import type { World } from '../sim/world';
 import { CampaignMinimap } from './CampaignMinimap';
 import { CampaignSavesModal } from './CampaignSavesModal';
 import { CampaignObjectiveBar, CampaignVictoryModal } from './CampaignVictoryModal';
+import { CoopRespawnModal } from './CoopRespawnModal';
+import { CoopSquadBar } from './CoopSquadBar';
 import { DevConsolePanel } from './DevConsolePanel';
 import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSnapshot';
+import { HudToastStack } from './HudToastStack';
 import { HudWeaponGroups } from './HudWeaponGroups';
 import { CicBadge } from './theme/CicBadge';
 import { CicButton } from './theme/CicButton';
@@ -32,7 +36,7 @@ const QUICK_ENV_ITEMS: readonly CicTabItem<EnvironmentPreset>[] = [
 ];
 
 interface HudProps {
-  readonly world: World; readonly viewport: Viewport; readonly sceneRenderer: SceneRenderer;
+  readonly world: GameWorldHandle; readonly viewport: Viewport; readonly sceneRenderer: SceneRenderer;
   readonly chartOpen: boolean; readonly devConsoleOpen: boolean; readonly graphicsSettings: GraphicsSettings;
   readonly onUpdateGraphicsSettings: (next: GraphicsSettings) => void;
   readonly onOpenDrydock: () => void; readonly onToggleChart: () => void;
@@ -62,12 +66,12 @@ export function Hud({
   const handleLoadScenario = (nextId: ArenaScenarioId) => {
     world.enqueueCommand({ type: 'load_arena_scenario', scenarioId: nextId });
     world.drainCommands();
-    const pos = world.getFlagship()?.body.translation();
+    const pos = world.getFlagshipPosition();
     viewport.setCamera(pos?.x ?? 0, pos?.y ?? 0, 10, true);
     refresh();
   };
-  const handleRepair = () => { world.enqueueCommand({ type: snap.mode === 'campaign' ? 'instant_dock_repair' : 'repair_ship' }); world.drainCommands(); refresh(); };
-  const handleTakeCommand = () => { world.enqueueCommand({ type: 'take_command_allied' }); world.drainCommands(); if (world.getFlagship() !== null) viewport.setFollowEnabled(true); refresh(); };
+  const handleRepair = () => { world.enqueueCommand({ type: snap.mode === 'arena' ? 'repair_ship' : 'instant_dock_repair' }); world.drainCommands(); refresh(); };
+  const handleTakeCommand = () => { world.enqueueCommand({ type: 'take_command_allied' }); world.drainCommands(); if (world.getFlagshipPosition() !== null) viewport.setFollowEnabled(true); refresh(); };
   const handleRespawnFlagship = () => { world.enqueueCommand({ type: 'respawn_flagship' }); world.drainCommands(); viewport.setFollowEnabled(true); refresh(); };
   const handleTogglePilot = () => { world.enqueueCommand({ type: 'set_flagship_ai', enabled: !(snap.ship?.aiControlled ?? false) }); world.drainCommands(); refresh(); };
   const handleFastTransit = (portId: string) => { world.enqueueCommand({ type: 'fast_transit_port', portId }); world.drainCommands(); viewport.setFollowEnabled(true); if (chartOpen) onToggleChart(); refresh(); };
@@ -76,6 +80,8 @@ export function Hud({
 
   const pilotAi = snap.ship?.aiControlled ?? false;
   const isCampaign = snap.mode === 'campaign';
+  const isCoop = snap.mode === 'coop';
+  const isTheater = isCampaign || isCoop;
   const prog = snap.progression;
   const showVictory = isCampaign && prog !== null && prog.victory.phase === 'victory' && !prog.victory.dismissed;
   useEffect(() => {
@@ -88,7 +94,7 @@ export function Hud({
       <CicPanel as="section" tone={snap.ship === null ? 'hostile' : snap.paused ? 'warn' : 'default'} className="pointer-events-auto max-h-[calc(100vh-1.5rem)] w-80 overflow-y-auto px-3 py-2.5">
         <header className="flex items-center justify-between gap-1.5 pb-2">
           <div className="flex items-center gap-1 min-w-0">
-            <span className="cic-title text-sm font-bold text-slate-100 whitespace-nowrap">{isCampaign ? 'CAMPAIGN' : 'ARENA'}</span>
+            <span className="cic-title text-sm font-bold text-slate-100 whitespace-nowrap">{isCoop ? 'CO-OP REALM' : isCampaign ? 'CAMPAIGN' : 'ARENA'}</span>
             <CicBadge tone={snap.difficulty === 'hardcore' ? 'hostile' : 'accent'} className="whitespace-nowrap">
               {snap.difficulty === 'hardcore' ? 'HC' : 'CASUAL'}
             </CicBadge>
@@ -115,9 +121,13 @@ export function Hud({
               </span>
             </div>
 
-            {isCampaign && prog !== null && (
+            {isTheater && prog !== null && (
               <div className="space-y-1.5">
-                <CampaignObjectiveBar victory={prog.victory} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} />
+                {isCampaign ? <CampaignObjectiveBar victory={prog.victory} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} /> : (
+                  <div className="flex items-center justify-between rounded border border-emerald-500/40 bg-emerald-950/35 px-2.5 py-1 text-[10px] text-emerald-200">
+                    <span className="font-semibold">CF-0 FRONTIER</span><span className="font-mono">{snap.coop?.discoveredChunks.length ?? 1} Sectors Explored</span>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 rounded border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-[11px]">
                   <div>
                     <span className="text-slate-400">Banked </span><span className="font-mono font-bold text-amber-300">{prog.bankedC} C</span>
@@ -130,7 +140,7 @@ export function Hud({
               </div>
             )}
 
-            {isCampaign && snap.dockedPortName !== null && (
+            {isTheater && snap.dockedPortName !== null && (
               <div className="flex items-center justify-between gap-2 rounded border border-cyan-500/50 bg-cyan-950/50 px-2.5 py-1.5 text-[11px] text-cyan-100">
                 <span className="truncate">
                   DOCKED: {snap.dockedPortName}
@@ -140,7 +150,7 @@ export function Hud({
               </div>
             )}
 
-            {isCampaign && snap.activeCapturePort !== null && (
+            {isTheater && snap.activeCapturePort !== null && (
               <div className={`rounded border px-2.5 py-1.5 text-[11px] ${snap.activeCapturePort.state === 'contested' ? 'border-amber-500/60 bg-amber-950/50 text-amber-200' : 'border-sky-500/60 bg-sky-950/50 text-sky-200'}`}>
                 <div className="flex items-center justify-between">
                   <span className="cic-title font-semibold">{snap.activeCapturePort.state === 'contested' ? 'CONTESTED' : 'CAPTURING'} {snap.activeCapturePort.name}</span>
@@ -190,10 +200,14 @@ export function Hud({
               <CicButton variant={snap.followEnabled ? 'ok' : 'secondary'} size="xs" onClick={() => { viewport.toggleFollow(); refresh(); }}>Cam: {snap.followEnabled ? 'Follow (C)' : 'Free (C)'}</CicButton>
             </div>
 
-            {isCampaign ? (
+            {isTheater ? (
               <div className="grid grid-cols-2 gap-1.5">
                 <CicButton variant="secondary" size="xs" onClick={onToggleChart}>{chartOpen ? 'Hide Chart (M)' : 'World Chart (M)'}</CicButton>
-                <CicButton variant="ok" size="xs" onClick={() => setShowSaves(true)}>Campaign Saves</CicButton>
+                {isCoop ? (
+                  <CicButton variant="ok" size="xs" onClick={() => world.coop?.requestBackup()}>Realm Backup (.json)</CicButton>
+                ) : (
+                  <CicButton variant="ok" size="xs" onClick={() => setShowSaves(true)}>Campaign Saves</CicButton>
+                )}
                 <CicButton variant="secondary" size="xs" disabled={snap.dockedPortName === null} onClick={handleRepair}>Dock Repair</CicButton>
                 <CicButton variant="secondary" size="xs" disabled={!snap.hasSpareAlly} onClick={handleTakeCommand}>Switch Ally (Tab)</CicButton>
               </div>
@@ -220,7 +234,7 @@ export function Hud({
             </div>
 
             <div className="grid grid-cols-2 gap-1.5">
-              <CicButton variant="secondary" size="xs" onClick={handleTogglePause}>{snap.paused ? 'Resume' : 'Pause'}</CicButton>
+              {!isCoop && <CicButton variant="secondary" size="xs" onClick={handleTogglePause}>{snap.paused ? 'Resume' : 'Pause'}</CicButton>}
               <CicButton variant={devConsoleOpen ? 'warn' : 'ghost'} size="xs" onClick={onToggleDevConsole}>Dev Console (~)</CicButton>
               <CicButton variant="ghost" size="xs" onClick={onOpenSettings}>Settings (Esc)</CicButton>
               <CicButton variant="hostile" size="xs" onClick={onExitToMenu}>Exit to Menu</CicButton>
@@ -236,38 +250,35 @@ export function Hud({
 
       {devConsoleOpen && (
         <DevConsolePanel
-          snap={snap}
-          environment={graphicsSettings.environment}
-          onTogglePause={handleTogglePause}
-          onStepOnce={handleStepOnce}
-          onToggleDebug={() => { sceneRenderer.toggleDebug(); refresh(); }}
-          onRepair={handleRepair}
-          onSpawnWave={handleSpawnWave}
-          onSetEnvironment={(environment) => onUpdateGraphicsSettings({ ...graphicsSettings, environment })}
+          snap={snap} environment={graphicsSettings.environment}
+          onTogglePause={handleTogglePause} onStepOnce={handleStepOnce}
+          onToggleDebug={() => { sceneRenderer.toggleDebug(); refresh(); }} onRepair={handleRepair}
+          onSpawnWave={handleSpawnWave} onSetEnvironment={(environment) => onUpdateGraphicsSettings({ ...graphicsSettings, environment })}
           onClose={onToggleDevConsole}
         />
       )}
 
-      {isCampaign && prog !== null && prog.toasts.length > 0 && (
-        <div className="pointer-events-none fixed top-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-1 font-mono text-xs">
-          {prog.toasts.map((t) => (
-            <div key={t.id} className={`rounded border px-3 py-1 font-semibold shadow-lg backdrop-blur-sm ${
-              t.tone === 'gold' ? 'border-amber-400/70 bg-amber-950/85 text-amber-200'
-                : t.tone === 'good' ? 'border-emerald-400/70 bg-emerald-950/85 text-emerald-200'
-                  : t.tone === 'warn' ? 'border-red-400/70 bg-red-950/85 text-red-200'
-                    : 'border-sky-400/70 bg-slate-950/85 text-sky-200'
-            }`}>{t.text}</div>
-          ))}
-        </div>
-      )}
+      {isTheater && prog !== null && <HudToastStack toasts={prog.toasts} />}
 
-      {isCampaign && prog !== null && (
+      {isCoop && snap.coop !== null && (
+        <CoopSquadBar
+          players={snap.coop.players} localPlayerId={snap.coop.localPlayerId} realmId={snap.coop.realmId}
+          status={snap.coop.status} localFlagship={snap.state.flagship} ships={snap.state.ships}
+          onSquadRally={(id) => { world.coop?.sendSquadRally(id); viewport.setFollowEnabled(true); refresh(); }}
+        />
+      )}
+      {isCoop && snap.ship === null && (
+        <CoopRespawnModal ports={snap.state.ports} onRespawnAtPort={(portId) => { world.coop?.sendRespawnAtPort(portId); viewport.setFollowEnabled(true); refresh(); }} onOpenDrydock={onOpenDrydock} />
+      )}
+      {isTheater && prog !== null && (
         <CampaignMinimap
           bounds={snap.state.arenaBounds} obstacles={snap.state.obstacles} ports={snap.state.ports} shoals={snap.state.shoals}
           ships={snap.state.ships} fleetBlips={snap.state.fleetBlips} skirmishBlips={snap.state.skirmishBlips}
           flagship={snap.state.flagship} wreckBuoy={prog.wreckBuoy} theaterAlert={prog.theaterAlert} portNetwork={prog.portNetwork}
           camera={snap.camera} expanded={chartOpen} onToggleExpanded={onToggleChart} onFastTransitPort={handleFastTransit}
           onSetTradeTaxShare={handleSetTradeTaxShare} onSetPortUpgradePolicy={handleSetPortUpgradePolicy}
+          coopPlayers={snap.coop?.players} coopPings={snap.coop?.pings} discoveredChunks={snap.coop?.discoveredChunks}
+          localPlayerId={snap.coop?.localPlayerId} onPlacePing={isCoop ? (kind: CoopPingKind, x: number, y: number) => world.coop?.sendPing(kind, x, y) : undefined}
         />
       )}
       {showVictory && prog !== null && (

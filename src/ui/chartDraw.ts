@@ -40,7 +40,7 @@ export function getChartTransform(size: number, pad: number, bounds: ReadonlyAre
   return { scale, cx_M, cy_M, toPx: (x: number, y: number): [number, number] => [size * 0.5 + (x - cx_M) * scale, size * 0.5 + (y - cy_M) * scale] };
 }
 
-function drawPortIcon(ctx: CanvasRenderingContext2D, px: number, py: number, r: number, type: PortType): void {
+export function drawPortIcon(ctx: CanvasRenderingContext2D, px: number, py: number, r: number, type: PortType): void {
   ctx.beginPath();
   if (type === 'defense') {
     ctx.rect(px - r, py - r, r * 2, r * 2);
@@ -76,6 +76,18 @@ export function drawChartCanvas(canvas: HTMLCanvasElement, props: ChartDrawInput
   }
   const [bx0, by0] = toPx(-hw, -hh);
   ctx.strokeStyle = '#245075'; ctx.lineWidth = 1; ctx.strokeRect(bx0, by0, hw * 2 * scale, hh * 2 * scale);
+
+  drawChartEntities(ctx, props, scale, toPx, view, isExpanded);
+}
+
+export function drawChartEntities(
+  ctx: CanvasRenderingContext2D,
+  props: ChartDrawInput,
+  scale: number,
+  toPx: (x: number, y: number) => [number, number],
+  view: ChartViewState,
+  isExpanded: boolean,
+): void {
 
   ctx.fillStyle = '#1a3044';
   ctx.strokeStyle = 'rgba(103, 232, 249, 0.25)';

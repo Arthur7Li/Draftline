@@ -212,15 +212,21 @@ export class CampaignProgression {
     return def.faction === this.playerFaction || (this.reverseEngProgress.get(blockId) ?? 0) >= 25;
   }
 
+  grantBlockIntel(blockId: string, targetPct: number, unlockNow = false): boolean {
+    const prev = this.reverseEngProgress.get(blockId) ?? 0;
+    const next = Math.min(100, Math.max(prev, Math.round(targetPct)));
+    this.reverseEngProgress.set(blockId, next);
+    const had = this.unlockedBlockIds.has(blockId);
+    if (unlockNow || next >= 100) this.unlockedBlockIds.add(blockId);
+    return (!had && this.unlockedBlockIds.has(blockId)) || next > prev;
+  }
+
   unlockBlock(blockId: string, simTimeS: number): boolean {
     if (!this.canPurchaseBlockUnlock(blockId)) return false;
-    const def = getBlockDef(blockId);
-    const cost = this.getEffectiveUnlockCost(blockId);
+    const def = getBlockDef(blockId); const cost = this.getEffectiveUnlockCost(blockId);
     if (!this.spendCredits(cost)) return false;
-    this.unlockedBlockIds.add(blockId);
-    this.reverseEngProgress.set(blockId, 100);
-    this.pushToast(`R&D UNLOCKED: ${def.name}`, 'good', simTimeS);
-    return true;
+    this.unlockedBlockIds.add(blockId); this.reverseEngProgress.set(blockId, 100);
+    this.pushToast(`R&D UNLOCKED: ${def.name}`, 'good', simTimeS); return true;
   }
 
   getNextUpgradeCost(id: AdmiraltyUpgradeId): number | null {
@@ -252,24 +258,14 @@ export class CampaignProgression {
     return dropped;
   }
 
-  validateRefit(
-    bp: ShipBlueprint, difficulty: DifficultyMode, docked: boolean, enemyWithin140M: boolean,
-  ): RefitValidation {
+  validateRefit(bp: ShipBlueprint, difficulty: DifficultyMode, docked: boolean, enemyWithin140M: boolean): RefitValidation {
     const locked = findLockedBlockIds(bp, this.unlockedBlockIds);
-    if (locked.length > 0 && locked[0] !== undefined) {
-      return { ok: false, reason: `Locked: ${getBlockDef(locked[0]).name}` };
-    }
+    if (locked.length > 0 && locked[0] !== undefined) return { ok: false, reason: `Locked: ${getBlockDef(locked[0]).name}` };
     const pts = computeBlueprintPoints(bp);
     const cap = this.getPCap();
-    if (pts > cap) {
-      return { ok: false, reason: `Over Budget: ${pts} / ${cap} P` };
-    }
-    if (difficulty === 'hardcore' && !docked) {
-      return { ok: false, reason: 'Hardcore: Dock at Allied Port to refit' };
-    }
-    if (difficulty === 'casual' && !docked && enemyWithin140M) {
-      return { ok: false, reason: 'Enemies within 140m — clear or dock' };
-    }
+    if (pts > cap) return { ok: false, reason: `Over Budget: ${pts} / ${cap} P` };
+    if (difficulty === 'hardcore' && !docked) return { ok: false, reason: 'Hardcore: Dock at Allied Port to refit' };
+    if (difficulty === 'casual' && !docked && enemyWithin140M) return { ok: false, reason: 'Enemies within 140m — clear or dock' };
     return { ok: true, reason: null };
   }
 

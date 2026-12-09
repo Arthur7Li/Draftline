@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { getAvailableFactions, getFactionBlueprints, getFactionPack, getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
+import { getAvailableFactions, getCoopArsenalFactions, getFactionBlueprints, getFactionPack, getFactionPaletteBlocks, PALETTE_GROUPS } from '../data/blocks';
 import { BUILTIN_BLUEPRINTS } from '../data/blueprints';
 import { formatDrydockBlockTag } from '../data/weaponGroups';
 import type { EditorController } from '../input/editorController';
+import type { GameWorldHandle } from '../net/worldHandle';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { AdmiraltyUpgradeId } from '../schemas/campaign';
 import type { BlueprintEditor } from '../sim/blueprintEditor';
 import { blueprintSnapshotsEqual, blueprintStructureEqual } from '../sim/blueprintStamp';
 import type { FactionId } from '../sim/shipTypes';
-import type { World } from '../sim/world';
 import { DrydockAdmiraltyDrawer } from './DrydockAdmiraltyDrawer';
 import { DrydockBlockInspector } from './DrydockBlockInspector';
 import { DrydockJsonModal } from './DrydockJsonModal';
@@ -21,7 +21,7 @@ import { CicTabs, type CicTabItem } from './theme/CicTabs';
 interface DrydockPanelProps {
   readonly editor: BlueprintEditor;
   readonly controller: EditorController;
-  readonly world: World;
+  readonly world: GameWorldHandle;
   readonly onLaunchFlagship: (bp: ShipBlueprint) => void;
   readonly onSpawnShip: (bp: ShipBlueprint, faction: FactionId) => void;
   readonly onCancelDrydock: () => void;
@@ -50,27 +50,33 @@ export function DrydockPanel({
       saveWorkingDraft(editor.toDraftBlueprint());
     }
   }), [editor]);
+  useEffect(() => {
+    if (!world.isCoop) return undefined;
+    const id = window.setInterval(() => setWorldRev((r) => r + 1), 250);
+    return () => window.clearInterval(id);
+  }, [world]);
   useEffect(() => () => { if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current); }, []);
   useEffect(() => { setInspectedLockedId(null); }, [editor.activeFaction, editor.activeGroup]);
 
   const wState = world.getState();
   const isArenaMode = wState.mode === 'arena';
+  const isCoop = wState.mode === 'coop';
   const progression = wState.progression;
+  const presetFactions = isCoop ? getCoopArsenalFactions() : getAvailableFactions();
   useEffect(() => {
     controller.setBlockUnlockFilter(progression !== null ? (id) => progression.unlockedBlockIds.has(id) : null);
     return () => controller.setBlockUnlockFilter(null);
   }, [controller, progression]);
 
-  const director = world.getCampaignDirector();
   const analysis = editor.getAnalysis();
   const groupBlocks = getFactionPaletteBlocks(editor.activeFaction, editor.activeGroup);
   const launchBp = editor.buildLaunchBlueprint();
-  const liveFlagship = world.getFlagship();
-  const structureSame = liveFlagship !== null && blueprintStructureEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
-  const exactSame = structureSame && liveFlagship.blueprint.name === launchBp.name
-    && blueprintSnapshotsEqual(liveFlagship.blueprint.blocks, launchBp.blocks);
-  const refitValidation = director !== null && !structureSame ? director.validateRefit(world, launchBp, liveFlagship === null) : { ok: true, reason: null };
-  const dockedPortId = director?.getDockedPortId() ?? null;
+  const liveFlagshipBp = world.getFlagshipBlueprint();
+  const structureSame = liveFlagshipBp !== null && blueprintStructureEqual(liveFlagshipBp.blocks, launchBp.blocks);
+  const exactSame = structureSame && liveFlagshipBp.name === launchBp.name
+    && blueprintSnapshotsEqual(liveFlagshipBp.blocks, launchBp.blocks);
+  const refitValidation = !structureSame ? world.validateFlagshipRefit(launchBp, liveFlagshipBp === null) : { ok: true, reason: null };
+  const dockedPortId = world.getDockedPortId();
   const dockedPortType = wState.dockedPortName !== null
     ? (wState.ports.find((p) => p.faction === 'player' && (dockedPortId !== null ? p.id === dockedPortId : p.name === wState.dockedPortName))?.portType ?? null)
     : null;
@@ -92,17 +98,22 @@ export function DrydockPanel({
   };
   const handleUnlockBlock = (blockId: string) => {
     world.enqueueCommand({ type: 'unlock_block', blockId }); world.drainCommands();
-    if (world.getCampaignDirector()?.progression.isBlockUnlocked(blockId)) { setInspectedLockedId(null); editor.setActiveBlock(blockId); flashToast('Block R&D Unlocked!'); }
+    if (isCoop) { flashToast('Requested Coalition R&D Unlock'); }
+    else if (world.getState().progression?.unlockedBlockIds.has(blockId)) { setInspectedLockedId(null); editor.setActiveBlock(blockId); flashToast('Block R&D Unlocked!'); }
     setWorldRev((r) => r + 1);
   };
   const handleBuyUpgrade = (upgradeId: AdmiraltyUpgradeId) => {
     world.enqueueCommand({ type: 'buy_admiralty_upgrade', upgradeId }); world.drainCommands(); setWorldRev((r) => r + 1);
   };
   const handleCommissionEscort = () => {
-    const bp = editor.buildLaunchBlueprint(); const before = director?.getActiveEscortCount() ?? 0;
+    const bp = editor.buildLaunchBlueprint(); const before = progression?.activeEscorts ?? 0;
     world.enqueueCommand({ type: 'commission_escort', blueprint: bp }); world.drainCommands();
-    const after = director?.getActiveEscortCount() ?? 0;
-    flashToast(after > before ? `Commissioned Escort "${bp.name}"` : 'Cannot commission escort'); setWorldRev((r) => r + 1);
+    if (isCoop) { flashToast(`Requested Escort "${bp.name}"`); }
+    else {
+      const after = world.getState().progression?.activeEscorts ?? 0;
+      flashToast(after > before ? `Commissioned Escort "${bp.name}"` : 'Cannot commission escort');
+    }
+    setWorldRev((r) => r + 1);
   };
 
   const canLaunch = (analysis.forwardThrustKN > 0 || analysis.weaponCount > 0 || analysis.connectedCount > 0) && refitValidation.ok;
@@ -124,7 +135,7 @@ export function DrydockPanel({
             className="cursor-pointer rounded-sm border border-cic-line bg-cic-bg px-2 py-1 text-slate-200 focus:border-sky-400 focus:outline-none"
           >
             <option value="">Load Preset / Hangar...</option>
-            {getAvailableFactions().map((pack) => (
+            {presetFactions.map((pack) => (
               <optgroup key={pack.meta.id} label={`${pack.meta.code} — ${pack.meta.name}`}>
                 {getFactionBlueprints(pack.meta.id, BUILTIN_BLUEPRINTS).map((bp) => (
                   <option key={bp.id} value={`builtin:${bp.id}`}>{bp.name} ({bp.blocks.length})</option>
@@ -137,7 +148,7 @@ export function DrydockPanel({
               </optgroup>
             )}
           </select>
-          {(progression === null || progression.playerFaction === editor.activeFaction) && (
+          {(progression === null || progression.playerFaction === editor.activeFaction || (isCoop && progression.unlockedBlockIds.has(getFactionPack(editor.activeFaction).coreBlockId))) && (
             <CicButton variant="secondary" size="xs" onClick={() => editor.setCoreBlock(getFactionPack(editor.activeFaction).coreBlockId)}>
               Use {getFactionPack(editor.activeFaction).meta.code} Core
             </CicButton>
@@ -189,7 +200,7 @@ export function DrydockPanel({
       </CicPanel>
 
       <div className="flex min-h-0 flex-1 items-start justify-between gap-2 overflow-hidden py-2">
-        <DrydockBlockInspector editor={editor} inspectedBlockId={inspectedLockedId} progression={progression} onUnlockBlock={handleUnlockBlock} />
+        <DrydockBlockInspector editor={editor} inspectedBlockId={inspectedLockedId} progression={progression} isCoop={isCoop} onUnlockBlock={handleUnlockBlock} />
         <div className="flex max-h-full flex-col items-end gap-2 overflow-y-auto">
           <DrydockTelemetryCard analysis={analysis} spawnToast={spawnToast} pCap={progression?.pCap ?? null} onPruneDisconnected={() => editor.pruneDisconnected()} />
           {!refitValidation.ok && refitValidation.reason !== null && (
@@ -270,7 +281,7 @@ export function DrydockPanel({
         <DrydockAdmiraltyDrawer
           progression={progression} dockedPortName={wState.dockedPortName} dockedPortType={dockedPortType}
           shipName={editor.shipName} shipPoints={analysis.totalPoints}
-          refitOk={director !== null ? director.validateRefit(world, launchBp, liveFlagship === null).ok : true}
+          refitOk={world.validateFlagshipRefit(launchBp, liveFlagshipBp === null).ok}
           refitReason={refitValidation.reason}
           onBuyUpgrade={handleBuyUpgrade} onCommissionEscort={handleCommissionEscort}
           onClose={() => { setShowAdmiralty(false); controller.setEnabled(true); }}

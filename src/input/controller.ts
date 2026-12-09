@@ -1,7 +1,7 @@
 import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
+import type { GameWorldHandle } from '../net/worldHandle';
 import type { SceneRenderer } from '../render/sceneRenderer';
 import type { Viewport } from '../render/viewport';
-import type { World } from '../sim/world';
 
 /**
  * Binds keyboard helm (WASD / Arrows), mouse aim & multi-group weapon firing
@@ -9,7 +9,7 @@ import type { World } from '../sim/world';
  * autopilot (G), camera follow (C), Drydock (B), Chart (M), Take Command (Tab), F1 debug, and Alt+Click break.
  */
 export class InputController {
-  private world: World | null;
+  private world: GameWorldHandle | null;
   private readonly viewport: Viewport;
   private readonly sceneRenderer: SceneRenderer;
   private readonly heldKeys = new Set<string>();
@@ -29,7 +29,7 @@ export class InputController {
   private readonly onToggleSettings?: () => void;
 
   constructor(
-    world: World | null,
+    world: GameWorldHandle | null,
     viewport: Viewport,
     sceneRenderer: SceneRenderer,
     onOpenDrydock?: () => void,
@@ -53,7 +53,7 @@ export class InputController {
     this.viewport.setDebugBreakHandler(this.onDebugBreakClick);
   }
 
-  setWorld(world: World | null): void {
+  setWorld(world: GameWorldHandle | null): void {
     this.onBlur();
     this.world = world;
     this.lastAimX = Number.NaN;

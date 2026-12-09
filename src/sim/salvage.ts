@@ -54,9 +54,15 @@ export class SalvageManager {
 
   initShoals(plans: readonly CampaignShoalPlan[]): void {
     this.shoals.length = 0;
+    this.addShoals(plans);
+  }
+
+  addShoals(plans: readonly CampaignShoalPlan[]): void {
+    const existing = new Set(this.shoals.map((s) => s.id));
     for (let i = 0; i < plans.length; i += 1) {
       const p = plans[i];
-      if (p === undefined) continue;
+      if (p === undefined || existing.has(p.id)) continue;
+      existing.add(p.id);
       const maxReserveR = Math.round(45 * p.richness);
       this.shoals.push({
         id: p.id, x_M: p.x_M, y_M: p.y_M, tier: p.tier, richness: p.richness,

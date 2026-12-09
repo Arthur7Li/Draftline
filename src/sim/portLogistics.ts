@@ -10,6 +10,8 @@ import {
 } from './portUpgrades';
 import type { SeededPrng } from './prng';
 import type { SalvageManager } from './salvage';
+
+export type LogisticsSalvageHost = Pick<SalvageManager, 'getShoals' | 'harvestShoalOffscreen' | 'spawnCombatSalvage'>;
 import type { Ship } from './ship';
 import type { ReadonlyPortNetworkView } from './worldTypes';
 
@@ -90,7 +92,7 @@ export class PortLogistics {
 
   onFleetShipDestroyed(
     ship: Ship, wx_M: number, wy_M: number, fleets: readonly FleetRecord[],
-    salvage: SalvageManager, prng: SeededPrng,
+    salvage: LogisticsSalvageHost, prng: SeededPrng,
   ): void {
     for (let i = 0; i < fleets.length; i += 1) {
       const f = fleets[i];
@@ -117,7 +119,7 @@ export class PortLogistics {
   }
   step(
     dt: number, simTimeS: number, ports: MutablePortRecord[], fleets: FleetRecord[],
-    salvage: SalvageManager, progression: CampaignProgression, prng: SeededPrng,
+    salvage: LogisticsSalvageHost, progression: CampaignProgression, prng: SeededPrng,
     removeShip: (shipId: number) => boolean, bumpPortRevision: () => void,
   ): void {
     this.stepHarvestersAndConvoys(dt, simTimeS, ports, fleets, salvage, progression, removeShip);
@@ -137,7 +139,7 @@ export class PortLogistics {
 
   private stepHarvestersAndConvoys(
     dt: number, simTimeS: number, ports: readonly MutablePortRecord[], fleets: FleetRecord[],
-    salvage: SalvageManager, progression: CampaignProgression, removeShip: (id: number) => boolean,
+    salvage: LogisticsSalvageHost, progression: CampaignProgression, removeShip: (id: number) => boolean,
   ): void {
     const shoals = salvage.getShoals();
     for (let i = 0; i < fleets.length; i += 1) {
@@ -202,7 +204,7 @@ export class PortLogistics {
 
   private maintainTradeFleets(
     dt: number, ports: readonly MutablePortRecord[], fleets: FleetRecord[],
-    salvage: SalvageManager, prng: SeededPrng,
+    salvage: LogisticsSalvageHost, prng: SeededPrng,
   ): void {
     const shoals = salvage.getShoals();
     for (let i = 0; i < ports.length; i += 1) {

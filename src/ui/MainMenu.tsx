@@ -3,7 +3,9 @@ import { ARENA_SCENARIOS, DEFAULT_ARENA_SCENARIO_ID, type ArenaScenarioId } from
 import { getAvailableFactions } from '../data/blocks';
 import type { DifficultyMode } from '../schemas/campaign';
 import type { CampaignSave } from '../schemas/campaignSave';
+import type { CoopPlayerIdentity } from '../schemas/coop';
 import { CampaignSavesModal } from './CampaignSavesModal';
+import { CoopJoinModal } from './CoopJoinModal';
 import { ModManagerModal } from './ModManagerModal';
 import { loadStoredMods } from './modStorage';
 import { CicBadge } from './theme/CicBadge';
@@ -15,6 +17,7 @@ interface MainMenuProps {
   readonly onSelectCampaign: () => void;
   readonly onLoadCampaign: (save: CampaignSave) => void;
   readonly onStartArena: (difficulty: DifficultyMode, scenarioId: ArenaScenarioId) => void;
+  readonly onJoinCoop: (serverUrl: string, identity: CoopPlayerIdentity) => Promise<void>;
   readonly onModsChanged?: () => void;
   readonly onOpenSettings: () => void;
 }
@@ -28,6 +31,7 @@ export function MainMenu({
   onSelectCampaign,
   onLoadCampaign,
   onStartArena,
+  onJoinCoop,
   onModsChanged,
   onOpenSettings,
 }: MainMenuProps) {
@@ -35,6 +39,7 @@ export function MainMenu({
   const [arenaScenario, setArenaScenario] = useState<ArenaScenarioId>(DEFAULT_ARENA_SCENARIO_ID);
   const [showMods, setShowMods] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
+  const [showCoopJoin, setShowCoopJoin] = useState(false);
   const [, setModRev] = useState(0);
   const factions = getAvailableFactions();
   const enabledModCount = loadStoredMods().filter((m) => m.enabled).length;
@@ -42,7 +47,7 @@ export function MainMenu({
 
   return (
     <div className="cic-backdrop pointer-events-auto fixed inset-0 flex items-start sm:items-center justify-center overflow-y-auto p-4 sm:p-6 text-slate-100">
-      <CicPanel className="my-auto w-full max-w-4xl p-6 sm:p-8">
+      <CicPanel className="my-auto w-full max-w-5xl p-6 sm:p-8">
         <header className="border-b border-slate-800 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -67,7 +72,7 @@ export function MainMenu({
           </div>
         </header>
 
-        <div className="mt-5 grid gap-5 md:grid-cols-2">
+        <div className="mt-5 grid gap-5 md:grid-cols-3">
           <CicPanel as="section" tone="accent" className="flex flex-col justify-between p-5">
             <div>
               <div className="flex items-center justify-between">
@@ -138,6 +143,31 @@ export function MainMenu({
               Launch Arena Scenario
             </CicButton>
           </CicPanel>
+
+          <CicPanel as="section" tone="ok" className="flex flex-col justify-between p-5">
+            <div>
+              <div className="flex items-center justify-between">
+                <h2 className="cic-title text-xl font-bold text-emerald-300">CO-OP REALM</h2>
+                <CicBadge tone="ok">3+ PLAYERS</CicBadge>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                Drop in anytime to a persistent auto-hibernating Coalition sea theater. Start as <span className="font-semibold text-emerald-200">CF-0 Coalition</span> and reverse-engineer or capture rival superpower fleets.
+              </p>
+              <ul className="mt-3 space-y-1 text-xs text-slate-400">
+                <li>• Infinite Procedural Voronoi Ocean &amp; Deep Citadels</li>
+                <li>• Shared War Chest, P-Cap &amp; Multi-Faction Drydock</li>
+                <li>• 50m Repair-Aura, Tactical Pings &amp; Squad Rally</li>
+              </ul>
+            </div>
+            <CicButton
+              variant="ok"
+              size="md"
+              onClick={() => setShowCoopJoin(true)}
+              className="mt-5 w-full font-semibold"
+            >
+              Join Co-op Realm
+            </CicButton>
+          </CicPanel>
         </div>
 
         <footer className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3.5 text-[11px] text-slate-400">
@@ -162,6 +192,12 @@ export function MainMenu({
           onLoadSave={onLoadCampaign}
           onModsChanged={() => { setModRev((r) => r + 1); onModsChanged?.(); }}
           onClose={() => setShowSaves(false)}
+        />
+      )}
+      {showCoopJoin && (
+        <CoopJoinModal
+          onJoin={onJoinCoop}
+          onClose={() => setShowCoopJoin(false)}
         />
       )}
     </div>

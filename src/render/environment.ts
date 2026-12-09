@@ -174,7 +174,7 @@ export function evaluateEnvironment(
   if (preset !== 'auto') {
     pA = PROFILES[preset];
     pB = pA;
-  } else if (mode === 'campaign') {
+  } else if (mode === 'campaign' || mode === 'coop') {
     const t = Math.max(0, simTimeS);
     const totalCycle = CYCLE_PHASE_DURATION_S * CYCLE_ORDER.length;
     const cyclePos = t % totalCycle;

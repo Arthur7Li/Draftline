@@ -1,0 +1,163 @@
+import { getBlockDef } from '../data/blocks';
+import type { ShipBlueprint } from '../schemas/blueprint';
+import type { CoopPlayerPublicView } from '../schemas/coop';
+import type { CoopServerMsg, NetShipSlotStatic, NetShipSnapshot } from '../schemas/coopNet';
+import { CELL_SIZE_M } from '../sim/constants';
+import type { ReadonlyDebrisBlockView, ReadonlyDebrisView } from '../sim/debris';
+import type { ReadonlyProjectileView } from '../sim/projectiles';
+import type { ReadonlyShipSlotView, ReadonlyShipView } from '../sim/shipTypes';
+import type { ReadonlyCampaignProgressionView, ReadonlySalvageOrbView } from '../sim/worldTypes';
+
+export type SnapshotMsg = Extract<CoopServerMsg, { type: 'snapshot' }>;
+export type NetDebrisSnap = SnapshotMsg['debris'][number];
+export type NetDebrisBlock = NonNullable<NetDebrisSnap['blocks']>[number];
+
+export const TELEPORT_SNAP_M = 120;
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function lerpAngleRad(a: number, b: number, t: number): number {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+export function interpolateShip(
+  sa: NetShipSnapshot | undefined,
+  sb: NetShipSnapshot,
+  t: number,
+  slotCache: ReadonlyMap<number, { revision: number; slots: readonly NetShipSlotStatic[] }>,
+): ReadonlyShipView {
+  const snap = sa === undefined || Math.hypot(sb.x_M - sa.x_M, sb.y_M - sa.y_M) > TELEPORT_SNAP_M;
+  const x_M = snap ? sb.x_M : lerp(sa.x_M, sb.x_M, t);
+  const y_M = snap ? sb.y_M : lerp(sa.y_M, sb.y_M, t);
+  const rotationRad = snap ? sb.rotationRad : lerpAngleRad(sa.rotationRad, sb.rotationRad, t);
+  const cos = Math.cos(rotationRad);
+  const sin = Math.sin(rotationRad);
+  const cached = sb.slots ?? slotCache.get(sb.id)?.slots ?? [];
+
+  const slots: ReadonlyShipSlotView[] = cached.map((sl, idx) => {
+    const def = getBlockDef(sl.blockId);
+    const bAngle = sb.turretAngles[idx] ?? 0;
+    const aAngle = sa?.turretAngles[idx];
+    return {
+      index: sl.index, gx: sl.gx, gy: sl.gy,
+      localX_M: sl.gx * CELL_SIZE_M, localY_M: sl.gy * CELL_SIZE_M,
+      def, rotation: sl.rotation, fireGroup: sl.fireGroup, alive: sl.alive, hp: sl.hp,
+      thrustRatio: sb.thrustRatios[idx] ?? 0,
+      gimbalRad: sb.gimbalRads[idx] ?? 0,
+      turretAngleRad: snap || aAngle === undefined ? bAngle : lerpAngleRad(aAngle, bAngle, t),
+      weaponCooldownS: sb.weaponCooldowns[idx] ?? 0,
+      justRegrewS: 0,
+    };
+  });
+
+  return {
+    id: sb.id, faction: sb.faction, blueprintId: sb.blueprintId, name: sb.name,
+    x_M, y_M, rotationRad, vx_MS: sb.vx_MS, vy_MS: sb.vy_MS, speed_MS: Math.hypot(sb.vx_MS, sb.vy_MS),
+    angvelRadS: sb.angvelRadS, massT: sb.massT, inertiaTM2: sb.inertiaTM2,
+    localComX_M: sb.localComX_M, localComY_M: sb.localComY_M,
+    worldComX_M: x_M + sb.localComX_M * cos - sb.localComY_M * sin,
+    worldComY_M: y_M + sb.localComX_M * sin + sb.localComY_M * cos,
+    aimWorldX_M: sb.aimWorldX_M, aimWorldY_M: sb.aimWorldY_M,
+    fireGroupsMask: sb.fireGroupsMask, aiControlled: sb.aiControlled, isElite: sb.isElite,
+    aiState: sb.aiState, aiRole: sb.aiRole, aiEvading: sb.aiEvading,
+    isTaskForceFlagship: sb.isTaskForceFlagship, isGrandArmada: sb.isGrandArmada,
+    aiTargetId: sb.aiTargetId, aliveCount: sb.aliveCount, totalCount: sb.totalCount,
+    regrowCooldownS: sb.regrowCooldownS, isReconstructing: sb.isReconstructing, hullRevision: sb.hullRevision,
+    slots,
+  };
+}
+
+export function interpolateDebris(
+  da: NetDebrisSnap | undefined,
+  db: NetDebrisSnap,
+  t: number,
+  debrisCache: ReadonlyMap<number, { revision: number; blocks: readonly NetDebrisBlock[] }>,
+): ReadonlyDebrisView {
+  const snap = da === undefined || Math.hypot(db.x_M - da.x_M, db.y_M - da.y_M) > TELEPORT_SNAP_M;
+  const cachedBlocks = db.blocks ?? debrisCache.get(db.id)?.blocks ?? [];
+  const blocks: ReadonlyDebrisBlockView[] = cachedBlocks.map((b) => ({
+    gx: b.gx, gy: b.gy, localX_M: b.gx * CELL_SIZE_M, localY_M: b.gy * CELL_SIZE_M,
+    def: getBlockDef(b.blockId), rotation: b.rotation, alive: b.alive, hp: b.hp,
+  }));
+  return {
+    id: db.id,
+    x_M: snap ? db.x_M : lerp(da.x_M, db.x_M, t),
+    y_M: snap ? db.y_M : lerp(da.y_M, db.y_M, t),
+    rotationRad: snap ? db.rotationRad : lerpAngleRad(da.rotationRad, db.rotationRad, t),
+    vx_MS: db.vx_MS, vy_MS: db.vy_MS, angvelRadS: db.angvelRadS,
+    ageS: db.ageS, fadeAlpha: db.fadeAlpha, aliveCount: db.aliveCount, revision: db.revision,
+    blocks,
+  };
+}
+
+export function interpolateProjectiles(
+  aList: SnapshotMsg['projectiles'],
+  bList: SnapshotMsg['projectiles'],
+  t: number,
+): ReadonlyProjectileView[] {
+  const prev = new Map<number, SnapshotMsg['projectiles'][number]>();
+  for (const p of aList) prev.set(p.id, p);
+  return bList.map((pb) => {
+    const pa = prev.get(pb.id);
+    const snap = pa === undefined || Math.hypot(pb.x_M - pa.x_M, pb.y_M - pa.y_M) > TELEPORT_SNAP_M;
+    return { ...pb, x_M: snap ? pb.x_M : lerp(pa.x_M, pb.x_M, t), y_M: snap ? pb.y_M : lerp(pa.y_M, pb.y_M, t) };
+  });
+}
+
+export function interpolateSalvageOrbs(
+  aList: SnapshotMsg['salvageOrbs'],
+  bList: SnapshotMsg['salvageOrbs'],
+  t: number,
+): ReadonlySalvageOrbView[] {
+  const prev = new Map<number, SnapshotMsg['salvageOrbs'][number]>();
+  for (const o of aList) prev.set(o.id, o);
+  return bList.map((ob) => {
+    const oa = prev.get(ob.id);
+    const snap = oa === undefined || Math.hypot(ob.x_M - oa.x_M, ob.y_M - oa.y_M) > TELEPORT_SNAP_M;
+    return { ...ob, x_M: snap ? ob.x_M : lerp(oa.x_M, ob.x_M, t), y_M: snap ? ob.y_M : lerp(oa.y_M, ob.y_M, t) };
+  });
+}
+
+export function buildCoopProgressionView(msg: SnapshotMsg, localRec: CoopPlayerPublicView | null): ReadonlyCampaignProgressionView {
+  const p = msg.progression;
+  const lx = localRec?.x_M ?? 0;
+  const ly = localRec?.y_M ?? 0;
+  let nearestBuoy: { readonly x_M: number; readonly y_M: number; readonly valueR: number } | null = null;
+  let bestD = Infinity;
+  for (const b of p.wreckBuoys) {
+    const d = Math.hypot(b.x_M - lx, b.y_M - ly);
+    if (d < bestD) { bestD = d; nearestBuoy = b; }
+  }
+  return {
+    playerFaction: p.playerFaction, bankedC: p.bankedC,
+    unbankedR: localRec?.unbankedR ?? 0, cargoCapR: localRec?.cargoCapR ?? 180,
+    pCap: p.pCap, rankTitle: p.rankTitle, magnetRadius_M: p.magnetRadius_M,
+    salvageYieldMult: p.salvageYieldMult, repairRateMult: p.repairRateMult,
+    portLogisticsBonus: p.portLogisticsBonus, maxEscorts: p.maxEscorts,
+    activeEscorts: localRec?.activeEscorts ?? 0,
+    portsControlled: p.portsControlled, totalPorts: p.totalPorts, theaterAlert: p.theaterAlert,
+    portNetwork: p.portNetwork,
+    unlockedBlockIds: new Set(p.unlockedBlockIds),
+    reverseEngProgress: new Map(p.reverseEngProgress),
+    upgrades: p.upgrades,
+    wreckBuoy: nearestBuoy,
+    bankingBeam: null,
+    victory: {
+      phase: 'expanding', dismissed: true, portControlRatio: 0, triggerThreshold: 1,
+      portsNeededForFinale: 0, armadas: [], enemyShipsSunk: 0, elitesSunk: 0,
+    },
+    toasts: p.toasts,
+  };
+}
+
+export function blueprintFromShipView(ship: ReadonlyShipView): ShipBlueprint {
+  return {
+    id: ship.blueprintId,
+    name: ship.name,
+    blocks: ship.slots.map((s) => ({ gx: s.gx, gy: s.gy, blockId: s.def.id, rotation: s.rotation, fireGroup: s.fireGroup })),
+  };
+}

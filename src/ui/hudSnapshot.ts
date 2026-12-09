@@ -1,15 +1,18 @@
 import type { ArenaScenarioId } from '../data/arenaScenarios';
+import type { CoopDiscoveredChunkInfo } from '../net/clientWorldState';
+import type { CoopConnectionStatus } from '../net/coopClient';
+import type { GameWorldHandle } from '../net/worldHandle';
 import type { ResolvedEnvironmentKind } from '../render/environment';
 import type { SceneRenderer } from '../render/sceneRenderer';
 import type { ReadonlyCameraView, Viewport } from '../render/viewport';
 import type { DifficultyMode, GameMode, PortType } from '../schemas/campaign';
+import type { CoopPlayerPublicView, CoopTacticalPing } from '../schemas/coop';
 import type { AiState, ReadonlyShipView } from '../sim/shipTypes';
 import type {
   ReadonlyActiveCaptureView,
   ReadonlyCampaignProgressionView,
   ReadonlyWorldState,
-  World,
-} from '../sim/world';
+} from '../sim/worldTypes';
 import { summarizeShipWeaponGroups, type HudWeaponGroupSummary } from './HudWeaponGroups';
 
 export interface HudShipSummary {
@@ -26,6 +29,16 @@ export interface HudShipSummary {
   readonly aiState: AiState;
   readonly fireGroupsMask: number;
   readonly weaponGroups: readonly HudWeaponGroupSummary[];
+}
+
+export interface CoopHudSummary {
+  readonly realmId: string;
+  readonly localPlayerId: string;
+  readonly status: CoopConnectionStatus;
+  readonly lastError: string | null;
+  readonly players: readonly CoopPlayerPublicView[];
+  readonly pings: readonly CoopTacticalPing[];
+  readonly discoveredChunks: readonly CoopDiscoveredChunkInfo[];
 }
 
 export interface HudSnapshot {
@@ -54,6 +67,7 @@ export interface HudSnapshot {
   readonly environmentLabel: string;
   readonly arenaScenarioId: ArenaScenarioId;
   readonly ship: HudShipSummary | null;
+  readonly coop: CoopHudSummary | null;
 }
 
 function summarizeShip(ship: ReadonlyShipView | null): HudShipSummary | null {
@@ -68,7 +82,7 @@ function summarizeShip(ship: ReadonlyShipView | null): HudShipSummary | null {
 }
 
 export function captureHudSnapshot(
-  world: World,
+  world: GameWorldHandle,
   viewport: Viewport,
   sceneRenderer: SceneRenderer,
 ): HudSnapshot {
@@ -86,10 +100,22 @@ export function captureHudSnapshot(
       enemyCount += 1;
     }
   }
-  const dockedPortId = world.getCampaignDirector()?.getDockedPortId() ?? null;
+  const dockedPortId = world.getDockedPortId();
   const dockedPort = w.dockedPortName !== null
     ? w.ports.find((p) => p.faction === 'player' && (dockedPortId !== null ? p.id === dockedPortId : p.name === w.dockedPortName))
     : undefined;
+  const coopOverlay = world.coop?.getOverlayData() ?? null;
+  const coopSummary: CoopHudSummary | null = world.coop !== undefined && coopOverlay !== null
+    ? {
+        realmId: coopOverlay.realmId,
+        localPlayerId: coopOverlay.localPlayerId,
+        status: world.coop.getConnectionStatus(),
+        lastError: world.coop.getLastError(),
+        players: coopOverlay.players,
+        pings: coopOverlay.pings,
+        discoveredChunks: coopOverlay.discoveredChunks,
+      }
+    : null;
   return {
     state: w, camera: c, mode: w.mode, difficulty: w.difficulty, friendlyFire: w.friendlyFire,
     tick: w.tick, simTimeS: w.simTimeS, paused: w.paused,
@@ -105,6 +131,7 @@ export function captureHudSnapshot(
     environmentLabel: sceneRenderer.getEnvironmentState().label,
     arenaScenarioId: world.getArenaScenarioId(),
     ship: summarizeShip(w.flagship),
+    coop: coopSummary,
   };
 }
 

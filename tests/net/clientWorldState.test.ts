@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import { ClientWorldState, INTERP_DELAY_MS } from '../../src/net/clientWorldState';
+import type { CoopServerMsg, NetProgressionSnapshot, NetShipSnapshot } from '../../src/schemas/coopNet';
+
+type SnapshotMsg = Extract<CoopServerMsg, { type: 'snapshot' }>;
+type WelcomeMsg = Extract<CoopServerMsg, { type: 'welcome' }>;
+
+function makeProg(): NetProgressionSnapshot {
+  return {
+    playerFaction: 'coalition',
+    bankedC: 100,
+    pCap: 150,
+    rankTitle: 'Taskmaster',
+    magnetRadius_M: 28,
+    salvageYieldMult: 1,
+    repairRateMult: 1,
+    portLogisticsBonus: 0,
+    maxEscorts: 2,
+    portsControlled: 1,
+    totalPorts: 3,
+    theaterAlert: 0,
+    portNetwork: {
+      playerTaxShare: 0.4,
+      distributionMode: 'equal',
+      priorityOrder: ['defense', 'shipyard', 'trade'],
+      alliedTreasuryC: 0,
+      playerTradeRateCPerMin: 0,
+      treasuryRateCPerMin: 0,
+    },
+    unlockedBlockIds: ['coalition:command', 'coalition:hull_modular'],
+    reverseEngProgress: [],
+    upgrades: [],
+    wreckBuoys: [],
+    toasts: [],
+  };
+}
+
+function makeShip(overrides: Partial<NetShipSnapshot> = {}): NetShipSnapshot {
+  return {
+    id: 10,
+    faction: 'player',
+    ownerPlayerId: 'p1',
+    blueprintId: 'coalition:pioneer_cutter',
+    name: 'Pioneer Cutter',
+    x_M: 0,
+    y_M: 0,
+    rotationRad: 0,
+    vx_MS: 5,
+    vy_MS: 0,
+    angvelRadS: 0,
+    massT: 20,
+    inertiaTM2: 40,
+    localComX_M: 0,
+    localComY_M: 0,
+    aimWorldX_M: 50,
+    aimWorldY_M: 0,
+    fireGroupsMask: 0,
+    aiControlled: false,
+    isElite: false,
+    aiState: 'manual',
+    aiRole: 'brawler',
+    aiEvading: false,
+    isTaskForceFlagship: false,
+    isGrandArmada: false,
+    aiTargetId: null,
+    aliveCount: 2,
+    totalCount: 2,
+    regrowCooldownS: 0,
+    isReconstructing: false,
+    hullRevision: 1,
+    slots: [
+      { index: 0, gx: 0, gy: 0, blockId: 'coalition:command', rotation: 0, fireGroup: 'auto', alive: true, hp: 240 },
+      { index: 1, gx: 1, gy: 0, blockId: 'coalition:hull_modular', rotation: 0, fireGroup: 'auto', alive: true, hp: 95 },
+    ],
+    turretAngles: [0, 0],
+    weaponCooldowns: [0, 0],
+    thrustRatios: [0, 0],
+    gimbalRads: [0, 0],
+    ...overrides,
+  };
+}
+
+function makeWelcome(): WelcomeMsg {
+  return {
+    type: 'welcome',
+    playerId: 'p1',
+    realmId: 'alpha-realm',
+    worldSeed: 1234,
+    difficulty: 'casual',
+    friendlyFire: false,
+    modPacks: [],
+    chunks: [
+      {
+        cx: 0,
+        cy: 0,
+        biomeFaction: 'coalition',
+        obstacles: [{ id: 1, x_M: 300, y_M: -200, radius_M: 45 }],
+        ports: [],
+        shoals: [{ id: 's1', x_M: 200, y_M: 200, tier: 1, richness: 400, activeOrbs: 2 }],
+      },
+    ],
+    ports: [],
+  };
+}
+
+function makeSnap(tick: number, ship: NetShipSnapshot, visualEvents: SnapshotMsg['visualEvents'] = []): SnapshotMsg {
+  return {
+    type: 'snapshot',
+    tick,
+    simTimeS: tick / 60,
+    portRevision: 1,
+    ships: [ship],
+    debris: [],
+    projectiles: [],
+    salvageOrbs: [],
+    fleetBlips: [],
+    skirmishBlips: [],
+    visualEvents,
+    players: [
+      {
+        playerId: 'p1',
+        callsign: 'Apex',
+        colorHex: 0x38bdf8,
+        online: true,
+        flagshipId: ship.id,
+        inDrydock: false,
+        unbankedR: 25,
+        cargoCapR: 180,
+        dockedPortId: null,
+        dockedPortName: null,
+        x_M: ship.x_M,
+        y_M: ship.y_M,
+        aliveRatio: 1,
+        activeEscorts: 0,
+        maxEscorts: 2,
+      },
+    ],
+    progression: makeProg(),
+    activeCapturePort: null,
+    pings: [],
+    repairLinks: [],
+  };
+}
+
+describe('ClientWorldState', () => {
+  it('interpolates position and wraps rotation across pi with 75ms buffer', () => {
+    const client = new ClientWorldState();
+    client.applyWelcome(makeWelcome());
+    client.applySnapshot(makeSnap(1, makeShip({ x_M: 0, y_M: 0, rotationRad: Math.PI - 0.1 })), 1000);
+    client.applySnapshot(makeSnap(4, makeShip({ x_M: 100, y_M: 40, rotationRad: -Math.PI + 0.1, slots: undefined })), 1100);
+
+    // At nowMs = 1050 + INTERP_DELAY_MS -> renderMs = 1050 (t = 0.5 between 1000 and 1100)
+    const st = client.evaluate(1050 + INTERP_DELAY_MS);
+    expect(st.flagship).not.toBeNull();
+    expect(st.flagship?.x_M).toBeCloseTo(50, 3);
+    expect(st.flagship?.y_M).toBeCloseTo(20, 3);
+    expect(Math.abs(Math.abs(st.flagship?.rotationRad ?? 0) - Math.PI)).toBeLessThan(0.05);
+    // Slot cache retained when second snapshot omitted slots
+    expect(st.flagship?.slots.length).toBe(2);
+    expect(client.getFlagshipBlueprint()?.blocks.length).toBe(2);
+  });
+
+  it('snaps teleports over 120m instead of smearing across the map', () => {
+    const client = new ClientWorldState();
+    client.applyWelcome(makeWelcome());
+    client.applySnapshot(makeSnap(1, makeShip({ x_M: 0, y_M: 0 })), 1000);
+    client.applySnapshot(makeSnap(4, makeShip({ x_M: 600, y_M: 0, slots: undefined })), 1100);
+
+    const st = client.evaluate(1050 + INTERP_DELAY_MS);
+    expect(st.flagship?.x_M).toBe(600);
+  });
+
+  it('ingests visualEvents monotonically and merges discovered chunks', () => {
+    const client = new ClientWorldState();
+    client.applyWelcome(makeWelcome());
+    const initRev = client.getState().terrainRevision;
+
+    client.applySnapshot(makeSnap(1, makeShip(), [
+      { seq: 1, kind: 'muzzle', x_M: 10, y_M: 0, angleRad: 0, scale: 1, color: 0xffaa00, shipId: 10, armored: false },
+      { seq: 2, kind: 'explosion', x_M: 20, y_M: 5, angleRad: 0, scale: 2, color: 0xff5500, shipId: -1, armored: false },
+    ]), 1000);
+    // Duplicate seq 2 + new seq 3
+    client.applySnapshot(makeSnap(4, makeShip({ slots: undefined }), [
+      { seq: 2, kind: 'explosion', x_M: 20, y_M: 5, angleRad: 0, scale: 2, color: 0xff5500, shipId: -1, armored: false },
+      { seq: 3, kind: 'hull_hit', x_M: 30, y_M: 6, angleRad: 1, scale: 1, color: 0xffffff, shipId: 10, armored: true },
+    ]), 1050);
+
+    const st = client.evaluate(1200);
+    expect(st.visualEvents.latestSeq).toBe(3);
+
+    client.applyChunkDiscovered({
+      type: 'chunk_discovered',
+      chunk: {
+        cx: 1,
+        cy: 0,
+        biomeFaction: 'nato',
+        obstacles: [{ id: 2, x_M: 2100, y_M: 100, radius_M: 50 }],
+        ports: [],
+        shoals: [],
+      },
+    });
+    expect(client.getState().terrainRevision).toBeGreaterThan(initRev);
+    expect(client.getState().obstacles.length).toBe(2);
+    expect(client.getOverlayData().discoveredChunks.length).toBe(2);
+  });
+});

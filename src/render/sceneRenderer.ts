@@ -1,8 +1,10 @@
 import { BlurFilter, Container, Text, TextStyle } from 'pixi.js';
+import type { CoopOverlayData } from '../net/clientWorldState';
 import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsSettings } from '../schemas/graphicsSettings';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { CameraTrauma } from './cameraTrauma';
 import { CombatRenderer } from './combatRenderer';
+import { CoopOverlayRenderer } from './coopOverlayRenderer';
 import { createEnvironmentFrameState, evaluateEnvironment, type EnvironmentFrameState } from './environment';
 import { DamageEmitter } from './fx/damageEmitter';
 import { FxSystem } from './fx/fxSystem';
@@ -37,6 +39,7 @@ export class SceneRenderer {
   private readonly damageEmitter: DamageEmitter;
   readonly fxSystem: FxSystem;
   readonly combatRenderer: CombatRenderer;
+  readonly coopOverlayRenderer: CoopOverlayRenderer;
   private readonly cameraTrauma = new CameraTrauma();
   private readonly shakeOut = { dxM: 0, dyM: 0, zoomMult: 1 };
   private readonly envState = createEnvironmentFrameState();
@@ -68,6 +71,7 @@ export class SceneRenderer {
     viewport.worldLayer.addChild(this.trailRenderer.airLayer);
     this.fxSystem = new FxSystem(viewport.worldLayer, initialSettings.quality);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
+    this.coopOverlayRenderer = new CoopOverlayRenderer(viewport.worldLayer, viewport.screenOverlayLayer);
     this.weatherOverlay = new WeatherOverlay(viewport.screenOverlayLayer);
 
     this.fpsText = new Text({
@@ -119,6 +123,7 @@ export class SceneRenderer {
     this.shipRenderer.setVisible(visible);
     this.fxSystem.setVisible(visible);
     this.combatRenderer.setVisible(visible);
+    this.coopOverlayRenderer.setVisible(visible);
     this.weatherOverlay.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
     this.viewport.setGridVisible(visible && this.debugEnabled);
@@ -161,11 +166,12 @@ export class SceneRenderer {
     this.shipRenderer.resetCaches();
     this.damageEmitter.resetCaches();
     this.fxSystem.resetCaches();
+    this.coopOverlayRenderer.resetCaches();
     this.cameraTrauma.reset();
     this.viewport.setShakeOffset(0, 0, 1);
   }
 
-  render(state: ReadonlyWorldState, alpha: number): void {
+  render(state: ReadonlyWorldState, alpha: number, coopOverlay?: CoopOverlayData | null): void {
     const effectiveAlpha = state.paused ? 1 : Math.max(0, Math.min(1, alpha));
     const dtSim = this.lastSimTimeS >= 0 && state.simTimeS >= this.lastSimTimeS
       ? Math.min(0.1, state.simTimeS - this.lastSimTimeS)
@@ -210,6 +216,7 @@ export class SceneRenderer {
     this.damageEmitter.step(state, effectiveAlpha, this.fxSystem);
     this.fxSystem.step(state.simTimeS);
     this.combatRenderer.render(state, effectiveAlpha);
+    this.coopOverlayRenderer.render(state, renderCam, coopOverlay ?? null);
     this.weatherOverlay.render(
       this.envState,
       renderCam.viewportWidthPx,
@@ -246,6 +253,7 @@ export class SceneRenderer {
     this.terrainBlurFilter.destroy();
     this.shipBlurFilter.destroy();
     this.combatRenderer.destroy();
+    this.coopOverlayRenderer.destroy();
     this.fxSystem.destroy();
     this.shipRenderer.destroy();
     this.trailRenderer.destroy();
