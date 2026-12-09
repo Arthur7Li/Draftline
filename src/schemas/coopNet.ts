@@ -41,6 +41,7 @@ export const CoopClientMsgSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('request_backup'), passcode: z.string().max(64).optional() }),
   z.object({ type: z.literal('admin_restore_realm'), passcode: z.string().max(64), save: CoopRealmSaveSchema }),
   z.object({ type: z.literal('admin_reset_realm'), passcode: z.string().max(64), seed: z.number().int().optional() }),
+  z.object({ type: z.literal('ping_rtt'), sentAtMs: z.number() }),
 ]);
 export type CoopClientMsg = z.infer<typeof CoopClientMsgSchema>;
 
@@ -107,7 +108,7 @@ export const NetDebrisSnapshotSchema = z.object({
 
 export const NetProjectileSnapshotSchema = z.object({
   id: z.number().int().positive(),
-  ownerShipId: z.number().int().positive(),
+  ownerShipId: z.number().int(),
   faction: z.enum(['player', 'enemy']),
   x_M: z.number(),
   y_M: z.number(),
@@ -239,6 +240,7 @@ export const CoopServerMsgSchema = z.discriminatedUnion('type', [
     repairLinks: z.array(CoopRepairAuraLinkSchema),
   }),
   z.object({ type: z.literal('backup_data'), save: CoopRealmSaveSchema }),
+  z.object({ type: z.literal('pong_rtt'), sentAtMs: z.number() }),
   z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
 ]);
 export type CoopServerMsg = z.infer<typeof CoopServerMsgSchema>;

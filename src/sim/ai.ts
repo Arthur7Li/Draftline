@@ -38,6 +38,7 @@ export function stepFleetAi(
   ports?: readonly ReadonlyPortView[],
   flagshipId: number | null = null,
   dt = FIXED_DT,
+  resolveEscortFlagship?: (shipId: number) => Ship | null,
 ): void {
   let flagship: Ship | null = null;
   if (flagshipId !== null) {
@@ -105,7 +106,8 @@ export function stepFleetAi(
     computeTorpedoEvasion(ship, shipPos, activeProjectiles, evadeBuf);
     ship.aiMem.evading = evadeBuf.evading;
 
-    selectTacticalTarget(ship, shipPos, ships, sensorRangeM, flagship, targetBuf);
+    const effectiveFlagship = ship.aiMem.isEscort && resolveEscortFlagship !== undefined ? resolveEscortFlagship(ship.id) : flagship;
+    selectTacticalTarget(ship, shipPos, ships, sensorRangeM, effectiveFlagship, targetBuf);
     const bestTarget = targetBuf.target;
     const rawDist = targetBuf.rawDist;
 

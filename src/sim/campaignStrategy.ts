@@ -176,12 +176,13 @@ export class CampaignStrategy {
     prng: SeededPrng,
     progression: CampaignProgression,
     simTimeS: number,
+    focusPoints?: readonly { readonly x_M: number; readonly y_M: number }[],
   ): void {
     this.scrambleTimerS -= dt;
     if (this.scrambleTimerS <= 0) {
       this.scrambleTimerS = 2.0;
       this.updateGarrisonScrambles(fleets, ports);
-      this.updateEliteSectorHunt(fleets, flagshipPos, pCap);
+      this.updateEliteSectorHunt(fleets, flagshipPos, pCap, focusPoints);
     }
 
     if (this.getTheaterAlert() >= 1) {
@@ -226,15 +227,24 @@ export class CampaignStrategy {
     fleets: FleetRecord[],
     flagshipPos: { readonly x: number; readonly y: number } | null,
     pCap: number,
+    focusPoints?: readonly { readonly x_M: number; readonly y_M: number }[],
   ): void {
-    if (flagshipPos === null || (this.getTheaterAlert() < 2 && pCap < 650)) return;
+    const hasMulti = focusPoints !== undefined && focusPoints.length > 0;
+    if ((!hasMulti && flagshipPos === null) || (this.getTheaterAlert() < 2 && pCap < 650)) return;
     for (let i = 0; i < fleets.length; i += 1) {
       const f = fleets[i];
       if (f === undefined || !f.isElite || f.isGrandArmada || f.state !== 'dormant') continue;
-      const dist = Math.hypot(f.x_M - flagshipPos.x, f.y_M - flagshipPos.y);
+      let tx = flagshipPos?.x ?? 0; let ty = flagshipPos?.y ?? 0; let dist = flagshipPos !== null ? Math.hypot(f.x_M - tx, f.y_M - ty) : Infinity;
+      if (hasMulti) {
+        dist = Infinity;
+        for (const fp of focusPoints) {
+          const d = Math.hypot(f.x_M - fp.x_M, f.y_M - fp.y_M);
+          if (d < dist) { dist = d; tx = fp.x_M; ty = fp.y_M; }
+        }
+      }
       if (dist <= ELITE_HUNT_RADIUS_M && dist > 260) {
-        f.targetX_M = flagshipPos.x;
-        f.targetY_M = flagshipPos.y;
+        f.targetX_M = tx;
+        f.targetY_M = ty;
       } else if (f.targetX_M !== undefined) {
         f.targetX_M = undefined;
         f.targetY_M = undefined;

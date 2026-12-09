@@ -45,7 +45,14 @@ export function createHttpRequestHandler(
 
   return (req, res) => {
     const rawUrl = req.url ?? '/';
-    const pathname = decodeURIComponent(rawUrl.split('?')[0] ?? '/');
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(rawUrl.split('?')[0] ?? '/');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'Malformed URL' }));
+      return;
+    }
 
     if (req.method === 'GET' && pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

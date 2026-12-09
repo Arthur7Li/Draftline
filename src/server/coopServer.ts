@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
-import { applyActiveModPacks } from '../mods/modLoader';
 import type { DifficultyMode } from '../schemas/campaign';
 import type { CoopPlayerIdentity } from '../schemas/coop';
 import { CoopClientMsgSchema, type CoopServerMsg } from '../schemas/coopNet';
@@ -11,7 +10,7 @@ import { FIXED_DT } from '../sim/constants';
 import { CoopWorld } from '../sim/coopWorld';
 import { initRapier } from '../sim/rapier';
 import { createHttpRequestHandler, type RealmHealthStats } from './httpStatic';
-import { loadRealmSave, loadServerModPacks, saveRealmAtomic } from './realmPersistence';
+import { activateSavedModPacks, loadRealmSave, loadServerModPacks, saveRealmAtomic } from './realmPersistence';
 
 export interface CoopRealmServerOptions {
   readonly port?: number; readonly host?: string; readonly dataDir?: string; readonly distDir?: string;
@@ -23,11 +22,13 @@ export interface CoopRealmServerOptions {
 interface ClientConn {
   readonly ws: WebSocket; playerId: string | null; identity: CoopPlayerIdentity | null;
   readonly hullCache: Map<number, number>; readonly debrisCache: Map<number, number>;
-  lastPortRev: number; lastEventSeq: number; lastInputSeq: number;
+  lastPortRev: number; lastEventSeq: number; lastInputSeq: number; lastPingMs: number; isAlive: boolean;
 }
 
 const FIXED_STEP_NS = BigInt(Math.round(FIXED_DT * 1_000_000_000));
 const MAX_BACKPRESSURE_BYTES = 512_000;
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const PING_COOLDOWN_MS = 1500;
 
 /**
  * Single-port authoritative Node WebSocket + static HTTP server for Draftline Co-op Realms.
@@ -47,10 +48,9 @@ export class CoopRealmServer {
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
-  private lastHrNs = 0n;
-  private accumNs = 0n;
-  private ticksSinceSnapshot = 0;
-  private autosaveAccumS = 0;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private lastHrNs = 0n; private accumNs = 0n;
+  private ticksSinceSnapshot = 0; private snapshotSeq = 0; private autosaveAccumS = 0;
   private lastSavedPortsControlled = -1;
   private readonly snapshotStrideTicks: number;
 
@@ -90,11 +90,7 @@ export class CoopRealmServer {
     this.activeModPacks = loadServerModPacks(this.modsDir);
     const saved = loadRealmSave(this.savePath);
     if (saved !== null) {
-      if (this.activeModPacks.length === 0 && saved.activeModPacks.length > 0) {
-        const rep = applyActiveModPacks(saved.activeModPacks);
-        const set = new Set(rep.activeModIds);
-        this.activeModPacks = saved.activeModPacks.filter((m) => set.has(m.id));
-      }
+      if (this.activeModPacks.length === 0 && saved.activeModPacks.length > 0) this.activeModPacks = activateSavedModPacks(saved.activeModPacks);
       this.world = CoopWorld.fromRealmSave(saved);
     } else {
       const seed = this.options.worldSeed ?? crypto.randomInt(1, 0x7fffffff);
@@ -111,12 +107,17 @@ export class CoopRealmServer {
     this.httpServer = httpServer;
     this.wss = wss;
 
-    await new Promise<void>((resolve) => {
-      httpServer.listen(this.options.port, this.options.host, () => resolve());
-    });
+    await new Promise<void>((resolve) => { httpServer.listen(this.options.port, this.options.host, () => resolve()); });
+    this.heartbeatTimer = setInterval(() => this.sweepDeadSockets(), HEARTBEAT_INTERVAL_MS);
     const addr = httpServer.address();
-    const boundPort = typeof addr === 'object' && addr !== null ? addr.port : this.options.port;
-    return { port: boundPort, host: this.options.host };
+    return { port: typeof addr === 'object' && addr !== null ? addr.port : this.options.port, host: this.options.host };
+  }
+
+  private sweepDeadSockets(): void {
+    for (const conn of this.clients) {
+      if (!conn.isAlive) { conn.ws.terminate(); continue; }
+      conn.isAlive = false; if (conn.ws.readyState === WebSocket.OPEN) conn.ws.ping();
+    }
   }
 
   private sendMsg(ws: WebSocket, msg: CoopServerMsg): void {
@@ -126,9 +127,10 @@ export class CoopRealmServer {
   private onSocketConnect(ws: WebSocket): void {
     const conn: ClientConn = {
       ws, playerId: null, identity: null, hullCache: new Map(), debrisCache: new Map(),
-      lastPortRev: -1, lastEventSeq: 0, lastInputSeq: -1,
+      lastPortRev: -1, lastEventSeq: 0, lastInputSeq: -1, lastPingMs: 0, isAlive: true,
     };
     this.clients.add(conn);
+    ws.on('pong', () => { conn.isAlive = true; });
     ws.on('message', (raw) => this.onSocketMessage(conn, raw));
     ws.on('close', () => this.onSocketClose(conn));
     ws.on('error', () => { /* close fires cleanly */ });
@@ -151,6 +153,7 @@ export class CoopRealmServer {
     }
     const msg = res.data;
 
+    if (msg.type === 'ping_rtt') { this.sendMsg(conn.ws, { type: 'pong_rtt', sentAtMs: msg.sentAtMs }); return; }
     if (msg.type === 'hello') { this.handleHello(conn, msg.identity); return; }
     if (conn.playerId === null) {
       this.sendMsg(conn.ws, { type: 'error', code: 'UNAUTHENTICATED', message: 'Send hello first.' });
@@ -165,24 +168,29 @@ export class CoopRealmServer {
         break;
       case 'set_drydock': this.world.setDrydock(conn.playerId, msg.inDrydock); break;
       case 'command': this.world.executeCommand(conn.playerId, msg.cmd); this.broadcastNewChunks(); break;
-      case 'ping_map': this.world.addPing(conn.playerId, msg.kind, msg.x_M, msg.y_M); break;
-      case 'request_backup':
-        if (this.options.realmPasscode && msg.passcode !== this.options.realmPasscode) {
-          this.sendMsg(conn.ws, { type: 'error', code: 'BAD_PASSCODE', message: 'Invalid passcode for backup.' }); return;
-        }
+      case 'ping_map': {
+        const nowMs = Date.now();
+        if (nowMs - conn.lastPingMs >= PING_COOLDOWN_MS) { conn.lastPingMs = nowMs; this.world.addPing(conn.playerId, msg.kind, msg.x_M, msg.y_M); }
+        break;
+      }
+      case 'request_backup': {
+        const passOk = !this.options.realmPasscode || msg.passcode === this.options.realmPasscode || conn.identity?.passcode === this.options.realmPasscode;
+        if (!passOk) { this.sendMsg(conn.ws, { type: 'error', code: 'BAD_PASSCODE', message: 'Invalid passcode for backup.' }); return; }
         this.sendMsg(conn.ws, { type: 'backup_data', save: this.world.exportRealmSave(this.activeModPacks) });
         break;
+      }
       case 'admin_restore_realm':
       case 'admin_reset_realm': {
         const expected = this.options.adminPasscode ?? this.options.realmPasscode;
         if (!expected || msg.passcode !== expected) {
           this.sendMsg(conn.ws, { type: 'error', code: 'UNAUTHORIZED', message: 'Admin passcode required.' }); return;
         }
-        this.replaceWorld(
-          msg.type === 'admin_restore_realm'
-            ? CoopWorld.fromRealmSave(msg.save)
-            : new CoopWorld({ realmId: this.options.realmId, worldSeed: msg.seed ?? crypto.randomInt(1, 0x7fffffff), difficulty: this.options.difficulty, friendlyFire: this.options.friendlyFire }),
-        );
+        if (msg.type === 'admin_restore_realm') {
+          this.activeModPacks = msg.save.activeModPacks.length > 0 ? activateSavedModPacks(msg.save.activeModPacks) : loadServerModPacks(this.modsDir);
+          this.replaceWorld(CoopWorld.fromRealmSave(msg.save));
+        } else {
+          this.replaceWorld(new CoopWorld({ realmId: this.options.realmId, worldSeed: msg.seed ?? crypto.randomInt(1, 0x7fffffff), difficulty: this.options.difficulty, friendlyFire: this.options.friendlyFire }));
+        }
         break;
       }
     }
@@ -196,10 +204,7 @@ export class CoopRealmServer {
       return;
     }
     for (const other of this.clients) {
-      if (other !== conn && other.playerId === identity.playerToken) {
-        other.playerId = null;
-        other.ws.close(4002, 'Replaced by new connection');
-      }
+      if (other !== conn && other.playerId === identity.playerToken) { this.clients.delete(other); other.playerId = null; other.ws.close(4002, 'Replaced by new connection'); }
     }
     conn.playerId = identity.playerToken; conn.identity = identity;
     conn.hullCache.clear(); conn.debrisCache.clear(); conn.lastPortRev = -1; conn.lastEventSeq = 0; conn.lastInputSeq = -1;
@@ -252,7 +257,9 @@ export class CoopRealmServer {
       this.world.advanceTick(); this.accumNs -= FIXED_STEP_NS; steps += 1;
       this.ticksSinceSnapshot += 1; this.autosaveAccumS += FIXED_DT; this.broadcastNewChunks();
       if (this.ticksSinceSnapshot >= this.snapshotStrideTicks) {
-        this.ticksSinceSnapshot = 0; for (const conn of this.clients) this.sendSnapshotToClient(conn);
+        this.ticksSinceSnapshot = 0; this.snapshotSeq += 1;
+        const forceDynPorts = this.snapshotSeq % 5 === 0;
+        for (const conn of this.clients) this.sendSnapshotToClient(conn, forceDynPorts);
       }
     }
     if (steps === 4 && this.accumNs > FIXED_STEP_NS * 4n) this.accumNs = 0n;
@@ -271,15 +278,16 @@ export class CoopRealmServer {
     }
   }
 
-  private sendSnapshotToClient(conn: ClientConn): void {
+  private sendSnapshotToClient(conn: ClientConn, forceDynamicPorts = false): void {
     if (this.world === null || conn.playerId === null || conn.ws.readyState !== WebSocket.OPEN) return;
     if (conn.ws.bufferedAmount > MAX_BACKPRESSURE_BYTES) return;
-    const res = this.world.buildSnapshotMessage(conn.hullCache, conn.debrisCache, conn.lastPortRev, conn.lastEventSeq);
+    const res = this.world.buildSnapshotMessage(conn.hullCache, conn.debrisCache, conn.lastPortRev, conn.lastEventSeq, conn.playerId, forceDynamicPorts);
     conn.lastPortRev = res.nextPortRevision; conn.lastEventSeq = res.nextEventSeq; conn.ws.send(JSON.stringify(res.msg));
   }
 
   async stop(): Promise<void> {
     if (this.tickTimer !== null) { clearInterval(this.tickTimer); this.tickTimer = null; }
+    if (this.heartbeatTimer !== null) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
     for (const conn of this.clients) {
       if (this.world !== null && conn.playerId !== null) this.world.disconnectPlayer(conn.playerId);
       conn.playerId = null; conn.ws.close(1001, 'Server shutting down');

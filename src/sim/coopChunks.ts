@@ -4,7 +4,7 @@ import type { CoopChunkCoord } from '../schemas/coop';
 import type { NetChunkPayload, NetPortDynamic } from '../schemas/coopNet';
 import type { ArsenalFactionId } from '../schemas/faction';
 import type { MutablePortRecord } from './arena';
-import { chunkBounds, generateCoopSectorChunk, worldToChunkCoord, type CoopChunkPlan, type CoopFleetPlan } from './coopWorldGen';
+import { chunkBounds, generateCoopSectorChunk, hashChunkSeed, worldToChunkCoord, type CoopChunkPlan, type CoopFleetPlan } from './coopWorldGen';
 import { createPortTurrets } from './portDefenses';
 import type { ReadonlyObstacleView, ReadonlyPortView, ReadonlyShoalView } from './worldTypes';
 
@@ -155,9 +155,10 @@ export class CoopChunkManager {
     if (!skipFleets) {
       for (const fl of plan.fleets) host.addFleetPlan(fl);
     }
+    const baseObsId = ((hashChunkSeed(this.worldSeed, cx, cy) & 0x1fffff) * 64) + 1;
     const rec: CoopChunkRecord = {
       key: k, plan, physicsLoaded: false, obstacleIds: [],
-      obstacleViews: plan.islands.map((isl, idx) => ({ id: -(Math.abs(cx * 997 + cy * 131) + idx + 1), ...isl })),
+      obstacleViews: plan.islands.map((isl, idx) => ({ id: -(baseObsId + idx), ...isl })),
     };
     this.chunks.set(k, rec);
     return rec;

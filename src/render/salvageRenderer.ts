@@ -20,7 +20,7 @@ function findShipPos(ships: readonly ReadonlyShipView[], id: number): ReadonlySh
 /** Renders Campaign Resource Shoals, floating magnetic Salvage Orbs, Wreck Buoys, and Port Banking Beams. */
 export function drawSalvageAndBeams(g: Graphics, state: ReadonlyWorldState): void {
   g.clear();
-  if (state.mode !== 'campaign') return;
+  if (state.mode !== 'campaign' && state.mode !== 'coop') return;
   const t = state.simTimeS;
 
   // 1. Resource Shoals (emerald hexagonal shimmer rings)

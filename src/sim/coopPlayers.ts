@@ -21,6 +21,11 @@ export class CoopPlayerManager {
   getRecord(playerId: string): CoopPlayerRecord | undefined { return this.players.get(playerId); }
   getRecords(): IterableIterator<CoopPlayerRecord> { return this.players.values(); }
   getShipOwnerPlayerId(shipId: number): string | null { return this.shipToOwner.get(shipId) ?? null; }
+  getOwnerFlagshipForShip(shipId: number, ships: readonly Ship[]): Ship | null {
+    const ownerId = this.shipToOwner.get(shipId);
+    const fid = ownerId !== undefined ? this.players.get(ownerId)?.flagshipId : null;
+    return fid !== null && fid !== undefined ? (ships.find((s) => s.id === fid) ?? null) : null;
+  }
   getMaxPersonalEscorts(prog: CampaignProgression): number { return Math.min(2, prog.getMaxEscorts()); }
 
   getOnlineCount(): number { let n = 0; for (const p of this.players.values()) if (p.online) n += 1; return n; }
@@ -149,13 +154,13 @@ export class CoopPlayerManager {
     return host.getProgression().validateRefit(bp, host.difficulty, docked, enemyNear);
   }
 
-  replaceFlagship(playerId: string, bp: ShipBlueprint, host: CoopPlayerHost): boolean {
+  replaceFlagship(playerId: string, bp: ShipBlueprint, host: CoopPlayerHost, simTimeS = 0): boolean {
     const rec = this.players.get(playerId);
     if (rec === undefined || !rec.online) return false;
     const prev = rec.flagshipId !== null ? host.findShip(rec.flagshipId) : null;
     if (!this.validateRefit(playerId, bp, host, prev === null).ok) return false;
     rec.blueprint = bp; rec.inDrydock = false;
-    if (prev === null) return this.respawnFlagship(playerId, host, undefined, bp, 0);
+    if (prev === null) return this.respawnFlagship(playerId, host, undefined, bp, simTimeS, true);
     const pos = prev.body.translation(); const rot = prev.body.rotation();
     const lv = prev.body.linvel(); const av = prev.body.angvel();
     this.shipToOwner.delete(prev.id); host.removeShip(prev.id);
@@ -173,9 +178,10 @@ export class CoopPlayerManager {
     return true;
   }
 
-  respawnFlagship(playerId: string, host: CoopPlayerHost, portId?: string, bp?: ShipBlueprint, simTimeS = 0): boolean {
+  respawnFlagship(playerId: string, host: CoopPlayerHost, portId?: string, bp?: ShipBlueprint, simTimeS = 0, allowWhenAlive = false): boolean {
     const rec = this.players.get(playerId);
     if (rec === undefined || !rec.online) return false;
+    if (!allowWhenAlive && rec.flagshipId !== null && host.findShip(rec.flagshipId) !== null) return false;
     const chosenBp = bp ?? rec.blueprint;
     if (!this.validateRefit(playerId, chosenBp, host, true).ok) return false;
     rec.blueprint = chosenBp; rec.inDrydock = false;
@@ -237,7 +243,7 @@ export class CoopPlayerManager {
     const next = host.findShip(nextId); if (next === null) return false;
     const prev = rec.flagshipId !== null ? host.findShip(rec.flagshipId) : null;
     if (prev !== null) { prev.aiMem.isEscort = true; prev.setAiControlled(true); rec.escortShipIds.push(prev.id); }
-    next.aiMem.isEscort = false; next.setAiControlled(false); rec.flagshipId = next.id; rec.flagshipAlive = true;
+    next.aiMem.isEscort = false; next.setAiControlled(false); rec.flagshipId = next.id; rec.flagshipAlive = true; rec.blueprint = next.blueprint;
     return true;
   }
 
@@ -246,7 +252,6 @@ export class CoopPlayerManager {
     const rec = ownerId !== undefined ? this.players.get(ownerId) : undefined;
     return rec === undefined ? 0 : Math.max(0, prog.getCargoCapR() - rec.unbankedR);
   }
-
   addSalvageForShip(shipId: number, rawR: number, applyYield: boolean, prog: CampaignProgression): number {
     const ownerId = this.shipToOwner.get(shipId);
     const rec = ownerId !== undefined ? this.players.get(ownerId) : undefined;
@@ -254,16 +259,12 @@ export class CoopPlayerManager {
     const gained = Math.min(Math.max(0, prog.getCargoCapR() - rec.unbankedR), Math.round(rawR * (applyYield ? prog.getSalvageYieldMult() : 1)));
     rec.unbankedR += gained; return gained;
   }
-
   bankPlayerSalvage(rec: CoopPlayerRecord, dt: number, simTimeS: number, instant: boolean, extraBonus: number, prog: CampaignProgression): number {
     return bankPlayerSalvageStep(rec, dt, simTimeS, instant, extraBonus, prog);
   }
-
   bankAllAtPort(playerId: string, host: CoopPlayerHost, simTimeS: number): void {
-    const rec = this.players.get(playerId);
-    if (rec !== undefined) bankPlayerAllAtPort(rec, host, simTimeS);
+    const rec = this.players.get(playerId); if (rec !== undefined) bankPlayerAllAtPort(rec, host, simTimeS);
   }
-
   onShipDestroyed(shipId: number, x_M: number, y_M: number, host: CoopPlayerHost, simTimeS: number): void {
     const ownerId = this.shipToOwner.get(shipId); this.shipToOwner.delete(shipId);
     if (ownerId === undefined) return;
@@ -279,11 +280,9 @@ export class CoopPlayerManager {
       host.getProgression().pushToast(`${rec.callsign} SUNK: ${dropped} R at Wreck Buoy!`, 'warn', simTimeS);
     }
   }
-
   pruneEscorts(liveShips: readonly Ship[]): void {
     pruneAllPlayerEscorts(this.players.values(), liveShips, (id) => { this.shipToOwner.delete(id); });
   }
-
   getPublicViews(liveShips: readonly Ship[], prog: CampaignProgression): CoopPlayerPublicView[] {
     return buildCoopPlayerPublicViews(this.players.values(), liveShips, prog, this.getMaxPersonalEscorts(prog));
   }

@@ -1,5 +1,5 @@
 import { COOP_REALM_SAVE_VERSION, type CoopRealmSave, type CoopRepairAuraLink } from '../schemas/coop';
-import type { CoopServerMsg, NetProgressionSnapshot, NetShipSnapshot } from '../schemas/coopNet';
+import type { CoopServerMsg, NetPortDynamic, NetProgressionSnapshot, NetShipSnapshot } from '../schemas/coopNet';
 import type { ModPack } from '../schemas/mod';
 import type { ArenaTerrain, MutablePortRecord } from './arena';
 import { lookupBlueprintById } from './campaignBubble';
@@ -12,7 +12,10 @@ import type { SeededPrng } from './prng';
 import type { ReadonlyProjectileView } from './projectiles';
 import type { Ship } from './ship';
 import type { ReadonlyVisualEventRing, VisualEvent } from './visualEvents';
-import type { ReadonlyFleetBlipView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView } from './worldTypes';
+import type { ReadonlyActiveCaptureView, ReadonlyFleetBlipView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView } from './worldTypes';
+
+const INTEREST_RADIUS_SQ_M = 1000 * 1000;
+const DYNAMIC_PORT_RADIUS_SQ_M = 1200 * 1200;
 
 export interface CoopSnapshotBuildInput {
   readonly realmId: string;
@@ -33,26 +36,47 @@ export interface CoopSnapshotBuildInput {
   readonly clientDebrisRevCache: Map<number, number>;
   readonly lastPortRevision: number;
   readonly lastEventSeq: number;
+  readonly recipientPlayerId?: string;
+  readonly forceDynamicPorts?: boolean;
 }
 
 function buildNetProgression(director: CoopDirector, simTimeS: number): NetProgressionSnapshot {
-  const v = director.progression.getView(
-    0,
-    director.strategy.getTheaterAlert(),
-    director.logistics.getNetworkView(simTimeS),
-  );
+  const v = director.progression.getView(0, director.strategy.getTheaterAlert(), director.logistics.getNetworkView(simTimeS));
+  const cappedEscorts = Math.min(2, v.maxEscorts);
   return {
     playerFaction: v.playerFaction, bankedC: v.bankedC, pCap: v.pCap, rankTitle: v.rankTitle,
     magnetRadius_M: v.magnetRadius_M, salvageYieldMult: v.salvageYieldMult,
-    repairRateMult: v.repairRateMult, portLogisticsBonus: v.portLogisticsBonus, maxEscorts: v.maxEscorts,
+    repairRateMult: v.repairRateMult, portLogisticsBonus: v.portLogisticsBonus, maxEscorts: cappedEscorts,
     portsControlled: v.portsControlled, totalPorts: v.totalPorts, theaterAlert: v.theaterAlert,
     portNetwork: { ...v.portNetwork, priorityOrder: [...v.portNetwork.priorityOrder] },
     unlockedBlockIds: Array.from(v.unlockedBlockIds),
     reverseEngProgress: Array.from(v.reverseEngProgress.entries()),
-    upgrades: v.upgrades.map((u) => ({ ...u })),
+    upgrades: v.upgrades.map((u) =>
+      u.id === 'escorts' ? { ...u, level: Math.min(2, u.level), maxLevel: 2, nextCostC: u.level >= 2 ? null : u.nextCostC } : { ...u },
+    ),
     wreckBuoys: director.salvage.exportWreckBuoys(),
     toasts: v.toasts.map((t) => ({ ...t })),
   };
+}
+
+function resolveRecipientFocus(players: CoopPlayerManager, ships: readonly Ship[], playerId: string | undefined): { readonly x_M: number; readonly y_M: number } | null {
+  if (playerId === undefined) return null;
+  const rec = players.getRecord(playerId);
+  if (rec === undefined) return null;
+  const flag = rec.flagshipId !== null ? ships.find((s) => s.id === rec.flagshipId) : undefined;
+  if (flag !== undefined) { const p = flag.body.translation(); return { x_M: p.x, y_M: p.y }; }
+  return rec.flagshipAlive ? { x_M: rec.lastPos.x_M, y_M: rec.lastPos.y_M } : { x_M: rec.lastDeathPos.x_M, y_M: rec.lastDeathPos.y_M };
+}
+
+function computeClientActiveCapturePort(ports: readonly MutablePortRecord[], focus: { readonly x_M: number; readonly y_M: number } | null, fallback: ReadonlyActiveCaptureView | null): ReadonlyActiveCaptureView | null {
+  if (focus === null) return fallback;
+  for (const p of ports) {
+    const r = p.radius_M + 24;
+    if ((p.x_M - focus.x_M) ** 2 + (p.y_M - focus.y_M) ** 2 <= r * r && (p.captureState !== 'secure' || (p.faction !== 'player' && p.captureProgress > 0.01))) {
+      return { portId: p.id, name: p.name, portType: p.portType, tier: p.tier, progress: p.captureProgress, state: p.captureState };
+    }
+  }
+  return null;
 }
 
 export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
@@ -62,18 +86,20 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
 } {
   const { terrain, ships, debris, director, players } = input;
   const portRev = terrain.getPortRevision();
+  const focus = resolveRecipientFocus(players, ships, input.recipientPlayerId);
+  const humanFlagshipIds = players.getOnlineFlagshipIds();
+  const inRange = (x: number, y: number, rSq = INTEREST_RADIUS_SQ_M) => focus === null || (x - focus.x_M) ** 2 + (y - focus.y_M) ** 2 <= rSq;
+
   const netShips: NetShipSnapshot[] = [];
   const seenShips = new Set<number>();
-
   for (let i = 0; i < ships.length; i += 1) {
     const s = ships[i];
     if (s === undefined) continue;
     const v = s.getView();
+    if (!humanFlagshipIds.has(v.id) && !inRange(v.x_M, v.y_M)) continue;
     seenShips.add(v.id);
-    const cachedRev = input.clientHullRevCache.get(v.id);
-    const sendSlots = cachedRev !== v.hullRevision;
+    const sendSlots = input.clientHullRevCache.get(v.id) !== v.hullRevision;
     if (sendSlots) input.clientHullRevCache.set(v.id, v.hullRevision);
-
     netShips.push({
       id: v.id, faction: v.faction, ownerPlayerId: players.getShipOwnerPlayerId(v.id),
       blueprintId: v.blueprintId, name: v.name, x_M: v.x_M, y_M: v.y_M, rotationRad: v.rotationRad,
@@ -84,10 +110,7 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
       isTaskForceFlagship: v.isTaskForceFlagship, isGrandArmada: v.isGrandArmada, aiTargetId: v.aiTargetId,
       aliveCount: v.aliveCount, totalCount: v.totalCount, regrowCooldownS: v.regrowCooldownS,
       isReconstructing: v.isReconstructing, hullRevision: v.hullRevision,
-      slots: sendSlots ? v.slots.map((sl) => ({
-        index: sl.index, gx: sl.gx, gy: sl.gy, blockId: sl.def.id, rotation: sl.rotation,
-        fireGroup: sl.fireGroup, alive: sl.alive, hp: sl.hp,
-      })) : undefined,
+      slots: sendSlots ? v.slots.map((sl) => ({ index: sl.index, gx: sl.gx, gy: sl.gy, blockId: sl.def.id, rotation: sl.rotation, fireGroup: sl.fireGroup, alive: sl.alive, hp: sl.hp })) : undefined,
       turretAngles: v.slots.map((sl) => sl.turretAngleRad),
       weaponCooldowns: v.slots.map((sl) => sl.weaponCooldownS),
       thrustRatios: v.slots.map((sl) => sl.thrustRatio),
@@ -97,18 +120,20 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
   for (const id of input.clientHullRevCache.keys()) if (!seenShips.has(id)) input.clientHullRevCache.delete(id);
 
   const seenDebris = new Set<number>();
-  const netDebris = debris.map((d) => {
+  const netDebris = [];
+  for (const d of debris) {
     const dv = d.getView();
+    if (!inRange(dv.x_M, dv.y_M)) continue;
     seenDebris.add(dv.id);
     const sendBlocks = input.clientDebrisRevCache.get(dv.id) !== dv.revision;
     if (sendBlocks) input.clientDebrisRevCache.set(dv.id, dv.revision);
-    return {
+    netDebris.push({
       id: dv.id, x_M: dv.x_M, y_M: dv.y_M, rotationRad: dv.rotationRad,
       vx_MS: dv.vx_MS, vy_MS: dv.vy_MS, angvelRadS: dv.angvelRadS,
       ageS: dv.ageS, fadeAlpha: dv.fadeAlpha, aliveCount: dv.aliveCount, revision: dv.revision,
       blocks: sendBlocks ? dv.blocks.map((b) => ({ gx: b.gx, gy: b.gy, blockId: b.def.id, rotation: b.rotation, alive: b.alive, hp: b.hp })) : undefined,
-    };
-  });
+    });
+  }
   for (const id of input.clientDebrisRevCache.keys()) if (!seenDebris.has(id)) input.clientDebrisRevCache.delete(id);
 
   const events: VisualEvent[] = [];
@@ -116,7 +141,23 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
   const startSeq = Math.max(input.lastEventSeq + 1, ring.latestSeq - ring.capacity + 1);
   for (let seq = startSeq; seq <= ring.latestSeq; seq += 1) {
     const ev = ring.entries[seq % ring.capacity];
-    if (ev !== undefined && ev.seq === seq) events.push({ ...ev });
+    if (ev !== undefined && ev.seq === seq && inRange(ev.x_M, ev.y_M)) events.push({ ...ev });
+  }
+
+  const mutablePorts = terrain.getMutablePorts();
+  let netPorts: NetPortDynamic[] | undefined;
+  if (input.lastPortRevision !== portRev) {
+    netPorts = mutablePorts.map(toNetPortDynamic);
+  } else if (input.forceDynamicPorts) {
+    const focusPts = players.getOnlineFocusPoints(ships);
+    const active: NetPortDynamic[] = [];
+    for (const p of mutablePorts) {
+      const busy = p.captureState !== 'secure' || p.captureProgress > 0.01 && p.faction !== 'player' || p.turrets.length > 0 || p.buildProgress > 0 || p.upgradeInvestedC > 0 || p.convoyBonusStacks > 0;
+      if (busy && focusPts.some((fp) => (p.x_M - fp.x_M) ** 2 + (p.y_M - fp.y_M) ** 2 <= DYNAMIC_PORT_RADIUS_SQ_M)) {
+        active.push(toNetPortDynamic(p));
+      }
+    }
+    if (active.length > 0) netPorts = active;
   }
 
   return {
@@ -125,15 +166,15 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
     msg: {
       type: 'snapshot', tick: input.tick, simTimeS: input.simTimeS, portRevision: portRev,
       ships: netShips, debris: netDebris,
-      projectiles: input.projectiles.map((p) => ({ ...p })),
-      salvageOrbs: input.salvageOrbs.map((o) => ({ ...o })),
+      projectiles: input.projectiles.filter((p) => inRange(p.x_M, p.y_M)).map((p) => ({ ...p })),
+      salvageOrbs: input.salvageOrbs.filter((o) => o.kind === 'wreck' || inRange(o.x_M, o.y_M)).map((o) => ({ ...o })),
       fleetBlips: input.fleetBlips.map((b) => ({ ...b })),
       skirmishBlips: input.skirmishBlips.map((b) => ({ ...b })),
-      ports: input.lastPortRevision !== portRev ? terrain.getMutablePorts().map(toNetPortDynamic) : undefined,
+      ports: netPorts,
       visualEvents: events,
       players: players.getPublicViews(ships, director.progression),
       progression: buildNetProgression(director, input.simTimeS),
-      activeCapturePort: director.getActiveCapturePort(),
+      activeCapturePort: computeClientActiveCapturePort(mutablePorts, focus, director.getActiveCapturePort()),
       pings: director.getPings().map((p) => ({ ...p })),
       repairLinks: input.repairLinks.map((l) => ({ ...l })),
     },
@@ -164,7 +205,6 @@ export function buildCoopRealmSave(params: {
       cargoR: f.cargoR, cargoCapR: f.cargoCapR, convoyManifestR: f.convoyManifestR,
     };
   });
-
   return {
     saveVersion: COOP_REALM_SAVE_VERSION, realmId: params.realmId, savedAtIso: new Date().toISOString(),
     worldSeed: director.worldSeed, difficulty: params.difficulty, friendlyFire: params.friendlyFire,

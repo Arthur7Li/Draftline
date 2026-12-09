@@ -1,6 +1,7 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { CoopOverlayData } from '../net/clientWorldState';
 import { COOP_REPAIR_AURA_RADIUS_M, type CoopPingKind } from '../schemas/coop';
+import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import type { ReadonlyCameraView } from './viewport';
 
@@ -18,6 +19,8 @@ export class CoopOverlayRenderer {
   private readonly screenLayer = new Container();
   private readonly screenGraphics = new Graphics();
   private readonly labelPool: Text[] = [];
+  private readonly shipById = new Map<number, ReadonlyShipView>();
+  private readonly drawnEmitters = new Set<number>();
   private readonly worldLayer: Container;
   private readonly screenOverlayLayer: Container;
   private visible = false;
@@ -89,11 +92,17 @@ export class CoopOverlayRenderer {
     const ppm = cam.pixelsPerMeter;
     const toSx = (wx: number) => w * 0.5 + (wx - cam.centerX_M) * ppm;
     const toSy = (wy: number) => h * 0.5 + (wy - cam.centerY_M) * ppm;
-    const shipById = new Map(state.ships.map((s) => [s.id, s]));
+    const shipById = this.shipById;
+    shipById.clear();
+    for (let i = 0; i < state.ships.length; i += 1) {
+      const sh = state.ships[i];
+      if (sh !== undefined) shipById.set(sh.id, sh);
+    }
     const pulse = 0.55 + 0.35 * Math.sin(state.simTimeS * 5);
 
     // 1. Repair-Aura rings & tethers (dedupe emitter rings by sourceShipId)
-    const drawnEmitters = new Set<number>();
+    const drawnEmitters = this.drawnEmitters;
+    drawnEmitters.clear();
     for (const link of coop.repairLinks) {
       if (!drawnEmitters.has(link.sourceShipId)) {
         drawnEmitters.add(link.sourceShipId);

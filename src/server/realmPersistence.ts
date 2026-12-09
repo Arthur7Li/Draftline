@@ -23,6 +23,16 @@ export function loadRealmSave(savePath: string): CoopRealmSave | null {
   return tryReadSaveFile(savePath) ?? tryReadSaveFile(`${savePath}.bak`);
 }
 
+export function activateSavedModPacks(packs: readonly ModPack[]): ModPack[] {
+  if (packs.length === 0) {
+    resetActiveMods();
+    return [];
+  }
+  const report = applyActiveModPacks(packs);
+  const activeSet = new Set(report.activeModIds);
+  return packs.filter((p) => activeSet.has(p.id));
+}
+
 /** Atomically writes Realm save JSON via `.tmp` + `.bak` rotation to prevent corruption on crash. */
 export function saveRealmAtomic(savePath: string, save: CoopRealmSave): void {
   ensureDataDir(path.dirname(savePath));
@@ -58,7 +68,5 @@ export function loadServerModPacks(modsDir: string): ModPack[] {
       // Skip unreadable mod files safely
     }
   }
-  const report = applyActiveModPacks(parsed);
-  const activeSet = new Set(report.activeModIds);
-  return parsed.filter((p) => activeSet.has(p.id));
+  return activateSavedModPacks(parsed);
 }

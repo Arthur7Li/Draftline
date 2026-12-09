@@ -18,6 +18,8 @@ interface MainMenuProps {
   readonly onLoadCampaign: (save: CampaignSave) => void;
   readonly onStartArena: (difficulty: DifficultyMode, scenarioId: ArenaScenarioId) => void;
   readonly onJoinCoop: (serverUrl: string, identity: CoopPlayerIdentity) => Promise<void>;
+  readonly disconnectNotice?: string | null;
+  readonly onDismissDisconnectNotice?: () => void;
   readonly onModsChanged?: () => void;
   readonly onOpenSettings: () => void;
 }
@@ -32,6 +34,8 @@ export function MainMenu({
   onLoadCampaign,
   onStartArena,
   onJoinCoop,
+  disconnectNotice = null,
+  onDismissDisconnectNotice,
   onModsChanged,
   onOpenSettings,
 }: MainMenuProps) {
@@ -71,6 +75,13 @@ export function MainMenu({
             </div>
           </div>
         </header>
+
+        {disconnectNotice !== null && (
+          <div className="mt-4 flex items-center justify-between gap-2 rounded border border-amber-500/60 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
+            <span>Co-op Realm disconnected: {disconnectNotice}</span>
+            <CicButton variant="ghost" size="xs" onClick={onDismissDisconnectNotice}>Dismiss</CicButton>
+          </div>
+        )}
 
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <CicPanel as="section" tone="accent" className="flex flex-col justify-between p-5">

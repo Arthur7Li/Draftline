@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ClientWorldState, INTERP_DELAY_MS } from '../../src/net/clientWorldState';
-import type { CoopServerMsg, NetProgressionSnapshot, NetShipSnapshot } from '../../src/schemas/coopNet';
+import { CoopServerMsgSchema, type CoopServerMsg, type NetProgressionSnapshot, type NetShipSnapshot } from '../../src/schemas/coopNet';
 
 type SnapshotMsg = Extract<CoopServerMsg, { type: 'snapshot' }>;
 type WelcomeMsg = Extract<CoopServerMsg, { type: 'welcome' }>;
@@ -202,5 +202,76 @@ describe('ClientWorldState', () => {
     expect(client.getState().terrainRevision).toBeGreaterThan(initRev);
     expect(client.getState().obstacles.length).toBe(2);
     expect(client.getOverlayData().discoveredChunks.length).toBe(2);
+  });
+
+  it('handles negative coastal turret projectiles, chunk-keyed obstacles, dynamic port updates, and banking beams', () => {
+    const client = new ClientWorldState();
+    const welcome = makeWelcome();
+    welcome.chunks.push({
+      cx: -1,
+      cy: 0,
+      biomeFaction: 'soviet',
+      obstacles: [{ id: 1, x_M: -2100, y_M: -100, radius_M: 40 }], // same ID as chunk (0,0) obstacle!
+      ports: [
+        {
+          id: 'p_home', name: 'Alpha Citadel', x_M: 0, y_M: 0, radius_M: 92, faction: 'player',
+          portType: 'home', arsenalFaction: 'coalition', tier: 1, isHomePort: true,
+          captureProgress: 1, captureState: 'secure', turrets: [], buildProgress: 0, buildingName: null,
+          upgradeInvestedC: 0, upgradeCostC: 300, convoyBonusStacks: 0,
+        },
+      ],
+      shoals: [],
+    });
+    client.applyWelcome(welcome);
+    expect(client.hasReceivedSnapshot()).toBe(false);
+    // Symmetric / duplicate negative/chunk IDs stay isolated per chunk (Bug 3)
+    expect(client.getState().obstacles.length).toBe(2);
+
+    const portProjSnap = makeSnap(2, makeShip({ x_M: 10, y_M: 0 }));
+    if (portProjSnap.type === 'snapshot') {
+      portProjSnap.projectiles.push({
+        id: 77, ownerShipId: -1000, faction: 'enemy', x_M: 5, y_M: 5, vx_MS: 40, vy_MS: 0,
+        ageS: 0.1, lifetimeS: 2, splashRadius_M: 0, color: 0xf87171, style: 'tracer', surfaced: true, sprinting: false,
+      });
+      portProjSnap.players[0]!.dockedPortId = 'p_home';
+      portProjSnap.players[0]!.dockedPortName = 'Alpha Citadel';
+      portProjSnap.ports = [
+        {
+          id: 'p_home', name: 'Alpha Citadel', x_M: 0, y_M: 0, radius_M: 92, faction: 'player',
+          portType: 'home', arsenalFaction: 'coalition', tier: 1, isHomePort: true,
+          captureProgress: 0.72, captureState: 'contested', turrets: [], buildProgress: 0, buildingName: null,
+          upgradeInvestedC: 50, upgradeCostC: 300, convoyBonusStacks: 0,
+        },
+      ];
+    }
+    const validated = CoopServerMsgSchema.parse(portProjSnap);
+    if (validated.type === 'snapshot') client.applySnapshot(validated, 1000);
+    expect(client.hasReceivedSnapshot()).toBe(true);
+
+    const portRevBefore = client.getState().portRevision;
+    // Dynamic-only update (same faction/tier/portType/portRevision) updates state WITHOUT bumping structural portRevision
+    const dynSnap = makeSnap(5, makeShip({ x_M: 10, y_M: 0, slots: undefined }));
+    if (dynSnap.type === 'snapshot') {
+      dynSnap.projectiles.push({
+        id: 77, ownerShipId: -1000, faction: 'enemy', x_M: 9, y_M: 5, vx_MS: 40, vy_MS: 0,
+        ageS: 0.15, lifetimeS: 2, splashRadius_M: 0, color: 0xf87171, style: 'tracer', surfaced: true, sprinting: false,
+      });
+      dynSnap.players[0]!.dockedPortId = 'p_home';
+      dynSnap.players[0]!.dockedPortName = 'Alpha Citadel';
+      dynSnap.ports = [
+        {
+          id: 'p_home', name: 'Alpha Citadel', x_M: 0, y_M: 0, radius_M: 92, faction: 'player',
+          portType: 'home', arsenalFaction: 'coalition', tier: 1, isHomePort: true,
+          captureProgress: 0.5, captureState: 'contested', turrets: [], buildProgress: 0, buildingName: null,
+          upgradeInvestedC: 50, upgradeCostC: 300, convoyBonusStacks: 0,
+        },
+      ];
+    }
+    client.applySnapshot(dynSnap, 1050);
+    const evaluated = client.evaluate(1200);
+    expect(evaluated.portRevision).toBe(portRevBefore);
+    expect(evaluated.ports[0]?.captureProgress).toBeCloseTo(0.5, 2);
+    expect(evaluated.projectiles[0]?.ownerShipId).toBe(-1000);
+    expect(evaluated.progression?.bankingBeam).not.toBeNull();
   });
 });

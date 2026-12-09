@@ -39,6 +39,7 @@ export class PortEcosystem {
     focusX_M: number,
     focusY_M: number,
     prng: SeededPrng,
+    focusPoints?: readonly { readonly x_M: number; readonly y_M: number }[],
   ): void {
     this.stepShipyards(dt, ports, fleets, prng);
     for (let i = 0; i < fleets.length; i += 1) {
@@ -59,7 +60,7 @@ export class PortEcosystem {
     this.skirmishTimerS -= dt;
     if (this.skirmishTimerS <= 0) {
       this.skirmishTimerS = 2.0;
-      this.stepOffscreenSkirmishes(ports, fleets, focusX_M, focusY_M, prng);
+      this.stepOffscreenSkirmishes(ports, fleets, focusX_M, focusY_M, prng, focusPoints);
     }
   }
 
@@ -164,16 +165,23 @@ export class PortEcosystem {
     focusX_M: number,
     focusY_M: number,
     prng: SeededPrng,
+    focusPoints?: readonly { readonly x_M: number; readonly y_M: number }[],
   ): void {
+    const isNearAnyFocus = (x: number, y: number): boolean => {
+      if (focusPoints !== undefined && focusPoints.length > 0) {
+        return focusPoints.some((fp) => Math.hypot(x - fp.x_M, y - fp.y_M) < OFFSCREEN_BUBBLE_SAFE_M);
+      }
+      return Math.hypot(x - focusX_M, y - focusY_M) < OFFSCREEN_BUBBLE_SAFE_M;
+    };
     for (let i = 0; i < fleets.length; i += 1) {
       const a = fleets[i];
       if (a === undefined || a.state !== 'dormant' || a.faction !== 'player') continue;
-      if (Math.hypot(a.x_M - focusX_M, a.y_M - focusY_M) < OFFSCREEN_BUBBLE_SAFE_M) continue;
+      if (isNearAnyFocus(a.x_M, a.y_M)) continue;
 
       for (let j = 0; j < fleets.length; j += 1) {
         const b = fleets[j];
         if (b === undefined || b.state !== 'dormant' || b.faction !== 'enemy') continue;
-        if (Math.hypot(b.x_M - focusX_M, b.y_M - focusY_M) < OFFSCREEN_BUBBLE_SAFE_M) continue;
+        if (isNearAnyFocus(b.x_M, b.y_M)) continue;
         if (Math.hypot(a.x_M - b.x_M, a.y_M - b.y_M) > SKIRMISH_ENGAGE_RADIUS_M) continue;
 
         const powA = computeFleetPower(a, ports);
@@ -196,7 +204,7 @@ export class PortEcosystem {
       const port = ports[pIdx];
       if (port === undefined || port.faction === 'neutral' || (port.portType !== 'defense' && port.portType !== 'home')) continue;
       if (!port.turrets.some((t) => t.alive)) continue;
-      if (Math.hypot(port.x_M - focusX_M, port.y_M - focusY_M) < OFFSCREEN_BUBBLE_SAFE_M) continue;
+      if (isNearAnyFocus(port.x_M, port.y_M)) continue;
       for (let i = 0; i < fleets.length; i += 1) {
         const f = fleets[i];
         if (f === undefined || f.state !== 'dormant' || f.faction === port.faction) continue;

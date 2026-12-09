@@ -115,15 +115,12 @@ export class CoopDirector {
   }
 
   unlockBlock(callsign: string, blockId: string, simTimeS: number): boolean {
-    const ok = this.progression.unlockBlock(blockId, simTimeS);
-    if (ok) this.progression.pushToast(`${callsign} unlocked ${blockId}`, 'good', simTimeS);
-    return ok;
+    return this.progression.unlockBlock(blockId, simTimeS, callsign);
   }
 
   buyUpgrade(callsign: string, upgradeId: AdmiraltyUpgradeId, simTimeS: number): boolean {
-    const ok = this.progression.buyUpgrade(upgradeId, simTimeS);
-    if (ok) this.progression.pushToast(`${callsign} upgraded ${upgradeId}`, 'gold', simTimeS);
-    return ok;
+    if (upgradeId === 'escorts' && this.progression.getMaxEscorts() >= 2) return false;
+    return this.progression.buyUpgrade(upgradeId, simTimeS, callsign);
   }
 
   onShipSlotDestroyed(
@@ -209,8 +206,8 @@ export class CoopDirector {
       (shipId, val) => this.logistics.tryPickupOrbForHarvester(this.fleets, shipId, val),
     );
     this.logistics.step(dt, simTimeS, mutablePorts, this.fleets, this.salvage, this.progression, prng, (id) => (protectedIds.has(id) ? false : host.removeShip(id)), () => host.bumpPortRevision());
-    this.ecosystem.step(dt, mutablePorts, this.fleets, f0.x_M, f0.y_M, prng);
-    this.strategy.step(dt, this.fleets, host.getPorts(), focusPoints[0] ? { x: focusPoints[0].x_M, y: focusPoints[0].y_M } : null, this.progression.getPCap(), prng, this.progression, simTimeS);
+    this.ecosystem.step(dt, mutablePorts, this.fleets, f0.x_M, f0.y_M, prng, focusPoints);
+    this.strategy.step(dt, this.fleets, host.getPorts(), focusPoints[0] ? { x: focusPoints[0].x_M, y: focusPoints[0].y_M } : null, this.progression.getPCap(), prng, this.progression, simTimeS, focusPoints);
 
     const scaling = computeCoopThreatScaling(players.getOnlineCount());
     if (scaling.extraCounterAttackEscorts > 0) {

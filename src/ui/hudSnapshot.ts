@@ -35,6 +35,8 @@ export interface CoopHudSummary {
   readonly realmId: string;
   readonly localPlayerId: string;
   readonly status: CoopConnectionStatus;
+  readonly rttMs: number | null;
+  readonly hasReceivedSnapshot: boolean;
   readonly lastError: string | null;
   readonly players: readonly CoopPlayerPublicView[];
   readonly pings: readonly CoopTacticalPing[];
@@ -110,6 +112,8 @@ export function captureHudSnapshot(
         realmId: coopOverlay.realmId,
         localPlayerId: coopOverlay.localPlayerId,
         status: world.coop.getConnectionStatus(),
+        rttMs: world.coop.getRttMs(),
+        hasReceivedSnapshot: world.coop.hasReceivedSnapshot(),
         lastError: world.coop.getLastError(),
         players: coopOverlay.players,
         pings: coopOverlay.pings,

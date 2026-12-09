@@ -221,12 +221,12 @@ export class CampaignProgression {
     return (!had && this.unlockedBlockIds.has(blockId)) || next > prev;
   }
 
-  unlockBlock(blockId: string, simTimeS: number): boolean {
+  unlockBlock(blockId: string, simTimeS: number, actorLabel?: string): boolean {
     if (!this.canPurchaseBlockUnlock(blockId)) return false;
     const def = getBlockDef(blockId); const cost = this.getEffectiveUnlockCost(blockId);
     if (!this.spendCredits(cost)) return false;
     this.unlockedBlockIds.add(blockId); this.reverseEngProgress.set(blockId, 100);
-    this.pushToast(`R&D UNLOCKED: ${def.name}`, 'good', simTimeS); return true;
+    this.pushToast(actorLabel !== undefined ? `${actorLabel} unlocked ${def.name}` : `R&D UNLOCKED: ${def.name}`, 'good', simTimeS); return true;
   }
 
   getNextUpgradeCost(id: AdmiraltyUpgradeId): number | null {
@@ -235,7 +235,7 @@ export class CampaignProgression {
     return table[lv - 1] ?? null;
   }
 
-  buyUpgrade(id: AdmiraltyUpgradeId, simTimeS: number): boolean {
+  buyUpgrade(id: AdmiraltyUpgradeId, simTimeS: number, actorLabel?: string): boolean {
     const cost = this.getNextUpgradeCost(id);
     if (cost === null || !this.spendCredits(cost)) return false;
     this.levels[id] += 1;
@@ -243,7 +243,7 @@ export class CampaignProgression {
       : id === 'repair' ? `Slipway Lv ${this.levels.repair}`
       : id === 'salvage' ? `Salvage Array Lv ${this.levels.salvage}`
       : `Escort Cap: ${this.levels.escorts} Ships`;
-    this.pushToast(`UPGRADED: ${label}`, 'gold', simTimeS);
+    this.pushToast(actorLabel !== undefined ? `${actorLabel} upgraded ${label}` : `UPGRADED: ${label}`, 'gold', simTimeS);
     return true;
   }
 

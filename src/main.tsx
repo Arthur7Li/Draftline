@@ -39,6 +39,8 @@ function AppRoot({ session }: { readonly session: AppSession }) {
           onLoadCampaign={session.loadCampaignSave}
           onStartArena={session.startArena}
           onJoinCoop={session.joinCoopRealm}
+          disconnectNotice={snap.lastDisconnectNotice}
+          onDismissDisconnectNotice={session.dismissDisconnectNotice}
           onModsChanged={session.onModsChanged}
           onOpenSettings={() => session.setSettingsOpen(true)}
         />

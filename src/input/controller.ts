@@ -135,6 +135,13 @@ export class InputController {
       this.world.enqueueCommand({ type: 'set_flagship_ai', enabled: !currentlyAi });
       return;
     }
+    if (event.code === 'KeyP' && !event.repeat && this.world.coop !== undefined) {
+      event.preventDefault();
+      const cursor = this.viewport.getCursorWorldPosition();
+      const cam = this.viewport.getCameraView();
+      this.world.coop.sendContextPing(cursor?.worldX_M ?? cam.centerX_M, cursor?.worldY_M ?? cam.centerY_M);
+      return;
+    }
     if (event.code === 'Space') event.preventDefault();
     this.heldKeys.add(event.code);
     this.syncHelm();

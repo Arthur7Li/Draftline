@@ -106,6 +106,8 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     world.director.chunks.hydrateDiscoveredChunks(save.discoveredChunks, save.modifiedPorts, world.director.buildChunkHost(world), true);
     world.director.salvage.importShoalReserves(save.shoalReserves); world.director.salvage.importWreckBuoys(save.wreckBuoys);
     hydrateSavedFleets(save, world.director.getFleets()); world.players.importProfiles(save.players);
+    const loadedPorts = world.terrain.getMutablePorts();
+    world.director.progression.setPortCounts(loadedPorts.filter((p) => p.faction === 'player').length, loadedPorts.length);
     world.terrain.bumpPortRevision(); return world;
   }
 
@@ -204,7 +206,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     const rec = this.players.getRecord(playerId);
     if (rec === undefined || !rec.online) return false;
     switch (cmd.type) {
-      case 'replace_flagship': return this.players.replaceFlagship(playerId, cmd.blueprint, this);
+      case 'replace_flagship': return this.players.replaceFlagship(playerId, cmd.blueprint, this, this.simTimeS);
       case 'update_flagship_bindings': return this.players.updateBindings(playerId, cmd.blueprint, this);
       case 'respawn_flagship': return this.players.respawnFlagship(playerId, this, cmd.portId, cmd.blueprint, this.simTimeS);
       case 'squad_rally': return this.players.squadRally(playerId, cmd.targetPlayerId, this, this.simTimeS);
@@ -235,7 +237,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     }
     const activeProj = this.projectileManager.getActiveProjectiles();
     this.players.stepDrydockAnchorHold(this.ships);
-    stepFleetAi(this.ships, this.nearbyObstacles, null, CAMPAIGN_SENSOR_RANGE_M, activeProj, this.getPorts(), null, FIXED_DT);
+    stepFleetAi(this.ships, this.nearbyObstacles, null, CAMPAIGN_SENSOR_RANGE_M, activeProj, this.getPorts(), null, FIXED_DT, (id) => this.players.getOwnerFlagshipForShip(id, this.ships));
     for (let i = 0; i < this.ships.length; i += 1) {
       const s = this.ships[i]; if (s === undefined) continue;
       s.body.resetForces(true); s.body.resetTorques(true);
@@ -260,7 +262,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
       friendlyFire: this.friendlyFire, modPacks, director: this.director, terrain: this.terrain, shoals: this.getShoalViews(),
     });
   }
-  buildSnapshotMessage(hullCache: Map<number, number>, debrisCache: Map<number, number>, lastPortRev: number, lastEventSeq: number) {
+  buildSnapshotMessage(hullCache: Map<number, number>, debrisCache: Map<number, number>, lastPortRev: number, lastEventSeq: number, recipientPlayerId?: string, forceDynamicPorts = false) {
     this.director.fillBlipViews(this.fleetBlips); this.director.ecosystem.fillSkirmishBlips(this.skirmishBlips);
     this.director.salvage.fillViews(this.salvageOrbs, this.shoalViews); this.projectileManager.fillViews(this.projViews, this.burstViews);
     return buildCoopSnapshotMsg({
@@ -269,6 +271,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
       fleetBlips: this.fleetBlips, skirmishBlips: this.skirmishBlips, visualEvents: this.visualEvents,
       players: this.players, director: this.director, repairLinks: this.repairLinks,
       clientHullRevCache: hullCache, clientDebrisRevCache: debrisCache, lastPortRevision: lastPortRev, lastEventSeq,
+      recipientPlayerId, forceDynamicPorts,
     });
   }
   exportRealmSave(activeModPacks: readonly ModPack[]): CoopRealmSave {

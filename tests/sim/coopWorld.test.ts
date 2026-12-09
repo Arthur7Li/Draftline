@@ -175,8 +175,9 @@ describe('Co-op Phase 3 Headless Multi-Player Simulation & Gameplay Tweaks', () 
       expect(world.executeCommand(idA.playerToken, { type: 'squad_rally', targetPlayerId: idB.playerToken })).toBe(true);
       expect(Math.hypot(shipA.body.translation().x - 2400, shipA.body.translation().y)).toBeLessThan(200);
 
-      // Pick-any-Allied-Port respawn when sunk
+      // Pick-any-Allied-Port respawn when sunk (and blocked while still alive — Bug 7)
       const tradePort = world.getPorts().find((p) => p.id === 'port_0_0_trade')!;
+      expect(world.executeCommand(idA.playerToken, { type: 'respawn_flagship', portId: tradePort.id })).toBe(false);
       const coreSlot = shipA.slots[0]!;
       world.destroyShipSlot(shipA.id, coreSlot.index);
       expect(world.getPlayers().getRecord(idA.playerToken)!.flagshipId).toBeNull();
@@ -184,7 +185,21 @@ describe('Co-op Phase 3 Headless Multi-Player Simulation & Gameplay Tweaks', () 
       const respawnedA = world.findShip(world.getPlayers().getRecord(idA.playerToken)!.flagshipId!)!;
       expect(Math.hypot(respawnedA.body.translation().x - tradePort.x_M, respawnedA.body.translation().y - tradePort.y_M)).toBeLessThan(5);
 
-      // Full CoopRealmSave round-trip
+      // Co-op escorts upgrade caps at Lv 2 (Bug 6)
+      world.getProgression().awardCredits(5000, null, 0);
+      expect(world.executeCommand(idA.playerToken, { type: 'buy_admiralty_upgrade', upgradeId: 'escorts' })).toBe(true);
+      expect(world.executeCommand(idA.playerToken, { type: 'buy_admiralty_upgrade', upgradeId: 'escorts' })).toBe(false);
+
+      // Spatial interest management filters distant non-flagships while keeping global human flagships
+      shipB.body.setTranslation({ x: 3500, y: 0 }, true);
+      const farEnemy = world.spawnShip(cutter, 3600, 0, 0, 'enemy', true);
+      const filtered = world.buildSnapshotMessage(new Map(), new Map(), -1, 0, idA.playerToken, true);
+      if (filtered.msg.type === 'snapshot') {
+        expect(filtered.msg.ships.some((s) => s.id === shipB.id)).toBe(true);
+        expect(filtered.msg.ships.some((s) => s.id === farEnemy.id)).toBe(false);
+      }
+
+      // Full CoopRealmSave round-trip preserves exact port counts immediately (Bug 9)
       world.getProgression().awardCredits(450, null, 0);
       world.getPlayers().addSalvageForShip(respawnedA.id, 33, false, world.getProgression());
       const rawSave = world.exportRealmSave([]);
@@ -193,6 +208,8 @@ describe('Co-op Phase 3 Headless Multi-Player Simulation & Gameplay Tweaks', () 
       const restored = CoopWorld.fromRealmSave(parsedSave);
       try {
         expect(restored.getProgression().getBankedC()).toBe(world.getProgression().getBankedC());
+        expect(restored.getProgression().getTotalPorts()).toBe(world.getProgression().getTotalPorts());
+        expect(restored.getProgression().getPortsControlled()).toBe(world.getProgression().getPortsControlled());
         expect(restored.getDirector().chunks.getDiscoveredChunkCount()).toBe(world.getDirector().chunks.getDiscoveredChunkCount());
         const rA = restored.connectPlayer(idA);
         expect(rA.unbankedR).toBe(33);

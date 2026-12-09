@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ARENA_SCENARIOS, type ArenaScenarioId } from '../data/arenaScenarios';
-import { getAvailableFactions, getFactionPack } from '../data/blocks';
+import { type ArenaScenarioId } from '../data/arenaScenarios';
+import { getFactionPack } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { GameWorldHandle } from '../net/worldHandle';
 import type { SceneRenderer } from '../render/sceneRenderer';
@@ -13,9 +13,11 @@ import type { EnvironmentPreset, GraphicsSettings } from '../schemas/graphicsSet
 import { CampaignMinimap } from './CampaignMinimap';
 import { CampaignSavesModal } from './CampaignSavesModal';
 import { CampaignObjectiveBar, CampaignVictoryModal } from './CampaignVictoryModal';
+import { CoopAdminModal } from './CoopAdminModal';
 import { CoopRespawnModal } from './CoopRespawnModal';
 import { CoopSquadBar } from './CoopSquadBar';
 import { DevConsolePanel } from './DevConsolePanel';
+import { HudArenaBox } from './HudArenaBox';
 import { captureHudSnapshot, formatRepairLabel, type HudSnapshot } from './hudSnapshot';
 import { HudToastStack } from './HudToastStack';
 import { HudWeaponGroups } from './HudWeaponGroups';
@@ -56,6 +58,7 @@ export function Hud({
   const [hudTab, setHudTab] = useState<HudTabId>('combat');
   const [arenaEnemyFaction, setArenaEnemyFaction] = useState<ArsenalFactionId | 'mixed'>('mixed');
   const [showSaves, setShowSaves] = useState(false);
+  const [showCoopAdmin, setShowCoopAdmin] = useState(false);
 
   const refresh = useCallback(() => { setSnap(captureHudSnapshot(world, viewport, sceneRenderer)); }, [world, viewport, sceneRenderer]);
   useEffect(() => { const id = window.setInterval(refresh, 100); return () => window.clearInterval(id); }, [refresh]);
@@ -182,7 +185,7 @@ export function Hud({
                 <div className="cic-title font-bold text-red-300">FLAGSHIP LOST</div>
                 <div className="flex gap-1.5">
                   {snap.hasSpareAlly && <CicButton variant="primary" size="xs" onClick={handleTakeCommand} className="flex-1">Take Cmd (Tab)</CicButton>}
-                  <CicButton variant="ok" size="xs" onClick={handleRespawnFlagship} className="flex-1">{isCampaign ? 'Respawn Port' : 'Respawn Ship'}</CicButton>
+                  <CicButton variant="ok" size="xs" onClick={handleRespawnFlagship} className="flex-1">{isTheater ? 'Respawn Port' : 'Respawn Ship'}</CicButton>
                 </div>
               </div>
             )}
@@ -212,20 +215,11 @@ export function Hud({
                 <CicButton variant="secondary" size="xs" disabled={!snap.hasSpareAlly} onClick={handleTakeCommand}>Switch Ally (Tab)</CicButton>
               </div>
             ) : (
-              <div className="space-y-2 rounded border border-slate-800 bg-slate-950/60 p-2.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Arena Scenario</div>
-                <select value={snap.arenaScenarioId} onChange={(e) => handleLoadScenario(e.target.value as ArenaScenarioId)} className="w-full cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none">
-                  {ARENA_SCENARIOS.map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
-                </select>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <CicButton variant="warn" size="xs" onClick={handleSpawnWave}>+4v4 Wave</CicButton>
-                  <CicButton variant="secondary" size="xs" onClick={handleRepair}>Repair Hull</CicButton>
-                </div>
-                <select value={arenaEnemyFaction} onChange={(e) => setArenaEnemyFaction(e.target.value as ArsenalFactionId | 'mixed')} className="w-full cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-amber-200 focus:border-amber-400 focus:outline-none">
-                  <option value="mixed">Wave Opponent: Mixed 3-Faction</option>
-                  {getAvailableFactions().map((p) => <option key={p.meta.id} value={p.meta.id}>Wave Opponent: {p.meta.code}</option>)}
-                </select>
-              </div>
+              <HudArenaBox
+                scenarioId={snap.arenaScenarioId} enemyFaction={arenaEnemyFaction}
+                onChangeScenario={handleLoadScenario} onChangeEnemyFaction={setArenaEnemyFaction}
+                onSpawnWave={handleSpawnWave} onRepair={handleRepair}
+              />
             )}
 
             <div className="space-y-1 rounded border border-slate-800 bg-slate-950/60 p-2.5">
@@ -263,12 +257,18 @@ export function Hud({
       {isCoop && snap.coop !== null && (
         <CoopSquadBar
           players={snap.coop.players} localPlayerId={snap.coop.localPlayerId} realmId={snap.coop.realmId}
-          status={snap.coop.status} localFlagship={snap.state.flagship} ships={snap.state.ships}
+          status={snap.coop.status} rttMs={snap.coop.rttMs} lastError={snap.coop.lastError}
+          localFlagship={snap.state.flagship} ships={snap.state.ships}
           onSquadRally={(id) => { world.coop?.sendSquadRally(id); viewport.setFollowEnabled(true); refresh(); }}
+          onDismissError={() => { world.coop?.clearError(); refresh(); }}
+          onOpenAdmin={() => setShowCoopAdmin(true)}
         />
       )}
-      {isCoop && snap.ship === null && (
+      {isCoop && snap.ship === null && (snap.coop?.hasReceivedSnapshot ?? false) && (
         <CoopRespawnModal ports={snap.state.ports} onRespawnAtPort={(portId) => { world.coop?.sendRespawnAtPort(portId); viewport.setFollowEnabled(true); refresh(); }} onOpenDrydock={onOpenDrydock} />
+      )}
+      {isCoop && showCoopAdmin && snap.coop !== null && (
+        <CoopAdminModal realmId={snap.coop.realmId} onRestore={(pass, save) => world.coop?.sendAdminRestore(pass, save)} onReset={(pass, seed) => world.coop?.sendAdminReset(pass, seed)} onClose={() => setShowCoopAdmin(false)} />
       )}
       {isTheater && prog !== null && (
         <CampaignMinimap
@@ -283,10 +283,8 @@ export function Hud({
       )}
       {showVictory && prog !== null && (
         <CampaignVictoryModal
-          victory={prog.victory} factionName={getFactionPack(prog.playerFaction).meta.name}
-          portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} bankedC={prog.bankedC} simTimeS={snap.simTimeS}
-          onContinueSandbox={() => { world.enqueueCommand({ type: 'dismiss_victory' }); world.drainCommands(); refresh(); }}
-          onOpenSaves={() => setShowSaves(true)} onExitToMenu={onExitToMenu}
+          victory={prog.victory} factionName={getFactionPack(prog.playerFaction).meta.name} portsControlled={prog.portsControlled} totalPorts={prog.totalPorts} bankedC={prog.bankedC} simTimeS={snap.simTimeS}
+          onContinueSandbox={() => { world.enqueueCommand({ type: 'dismiss_victory' }); world.drainCommands(); refresh(); }} onOpenSaves={() => setShowSaves(true)} onExitToMenu={onExitToMenu}
         />
       )}
       {isCampaign && showSaves && (

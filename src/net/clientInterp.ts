@@ -6,13 +6,15 @@ import { CELL_SIZE_M } from '../sim/constants';
 import type { ReadonlyDebrisBlockView, ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyProjectileView } from '../sim/projectiles';
 import type { ReadonlyShipSlotView, ReadonlyShipView } from '../sim/shipTypes';
-import type { ReadonlyCampaignProgressionView, ReadonlySalvageOrbView } from '../sim/worldTypes';
+import type { ReadonlyCampaignProgressionView, ReadonlyPortView, ReadonlySalvageOrbView } from '../sim/worldTypes';
 
 export type SnapshotMsg = Extract<CoopServerMsg, { type: 'snapshot' }>;
 export type NetDebrisSnap = SnapshotMsg['debris'][number];
 export type NetDebrisBlock = NonNullable<NetDebrisSnap['blocks']>[number];
 
 export const TELEPORT_SNAP_M = 120;
+const prevProjBuf = new Map<number, SnapshotMsg['projectiles'][number]>();
+const prevOrbBuf = new Map<number, SnapshotMsg['salvageOrbs'][number]>();
 
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -99,10 +101,10 @@ export function interpolateProjectiles(
   bList: SnapshotMsg['projectiles'],
   t: number,
 ): ReadonlyProjectileView[] {
-  const prev = new Map<number, SnapshotMsg['projectiles'][number]>();
-  for (const p of aList) prev.set(p.id, p);
+  prevProjBuf.clear();
+  for (const p of aList) prevProjBuf.set(p.id, p);
   return bList.map((pb) => {
-    const pa = prev.get(pb.id);
+    const pa = prevProjBuf.get(pb.id);
     const snap = pa === undefined || Math.hypot(pb.x_M - pa.x_M, pb.y_M - pa.y_M) > TELEPORT_SNAP_M;
     return { ...pb, x_M: snap ? pb.x_M : lerp(pa.x_M, pb.x_M, t), y_M: snap ? pb.y_M : lerp(pa.y_M, pb.y_M, t) };
   });
@@ -113,16 +115,21 @@ export function interpolateSalvageOrbs(
   bList: SnapshotMsg['salvageOrbs'],
   t: number,
 ): ReadonlySalvageOrbView[] {
-  const prev = new Map<number, SnapshotMsg['salvageOrbs'][number]>();
-  for (const o of aList) prev.set(o.id, o);
+  prevOrbBuf.clear();
+  for (const o of aList) prevOrbBuf.set(o.id, o);
   return bList.map((ob) => {
-    const oa = prev.get(ob.id);
+    const oa = prevOrbBuf.get(ob.id);
     const snap = oa === undefined || Math.hypot(ob.x_M - oa.x_M, ob.y_M - oa.y_M) > TELEPORT_SNAP_M;
     return { ...ob, x_M: snap ? ob.x_M : lerp(oa.x_M, ob.x_M, t), y_M: snap ? ob.y_M : lerp(oa.y_M, ob.y_M, t) };
   });
 }
 
-export function buildCoopProgressionView(msg: SnapshotMsg, localRec: CoopPlayerPublicView | null): ReadonlyCampaignProgressionView {
+export function buildCoopProgressionView(
+  msg: SnapshotMsg,
+  localRec: CoopPlayerPublicView | null,
+  flagship: ReadonlyShipView | null,
+  ports: readonly ReadonlyPortView[],
+): ReadonlyCampaignProgressionView {
   const p = msg.progression;
   const lx = localRec?.x_M ?? 0;
   const ly = localRec?.y_M ?? 0;
@@ -132,20 +139,26 @@ export function buildCoopProgressionView(msg: SnapshotMsg, localRec: CoopPlayerP
     const d = Math.hypot(b.x_M - lx, b.y_M - ly);
     if (d < bestD) { bestD = d; nearestBuoy = b; }
   }
+  const activeEscorts = localRec?.activeEscorts ?? 0;
+  const maxEscorts = localRec?.maxEscorts ?? p.maxEscorts;
+  const dockedPort = localRec?.dockedPortId !== null && localRec?.dockedPortId !== undefined && (localRec?.unbankedR ?? 0) > 0 && flagship !== null
+    ? ports.find((pt) => pt.id === localRec.dockedPortId)
+    : undefined;
   return {
     playerFaction: p.playerFaction, bankedC: p.bankedC,
     unbankedR: localRec?.unbankedR ?? 0, cargoCapR: localRec?.cargoCapR ?? 180,
     pCap: p.pCap, rankTitle: p.rankTitle, magnetRadius_M: p.magnetRadius_M,
     salvageYieldMult: p.salvageYieldMult, repairRateMult: p.repairRateMult,
-    portLogisticsBonus: p.portLogisticsBonus, maxEscorts: p.maxEscorts,
-    activeEscorts: localRec?.activeEscorts ?? 0,
+    portLogisticsBonus: p.portLogisticsBonus, maxEscorts, activeEscorts,
     portsControlled: p.portsControlled, totalPorts: p.totalPorts, theaterAlert: p.theaterAlert,
     portNetwork: p.portNetwork,
     unlockedBlockIds: new Set(p.unlockedBlockIds),
     reverseEngProgress: new Map(p.reverseEngProgress),
-    upgrades: p.upgrades,
+    upgrades: p.upgrades.map((u) => u.id === 'escorts' ? { ...u, summary: `${activeEscorts}/${maxEscorts} Active Wingmen` } : u),
     wreckBuoy: nearestBuoy,
-    bankingBeam: null,
+    bankingBeam: dockedPort !== undefined && flagship !== null
+      ? { fromX_M: flagship.x_M, fromY_M: flagship.y_M, toX_M: dockedPort.x_M, toY_M: dockedPort.y_M }
+      : null,
     victory: {
       phase: 'expanding', dismissed: true, portControlRatio: 0, triggerThreshold: 1,
       portsNeededForFinale: 0, armadas: [], enemyShipsSunk: 0, elitesSunk: 0,

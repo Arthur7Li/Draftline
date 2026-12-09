@@ -1,7 +1,7 @@
 import { DEFAULT_ARENA_SCENARIO_ID, type ArenaScenarioId } from '../data/arenaScenarios';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignSave } from '../schemas/campaignSave';
-import type { CoopPingKind } from '../schemas/coop';
+import type { CoopPingKind, CoopRealmSave } from '../schemas/coop';
 import { computeBlueprintPoints } from '../sim/blueprintStats';
 import type { SimCommand } from '../sim/commands';
 import type { World } from '../sim/world';
@@ -149,9 +149,28 @@ export class CoopWorldAdapter implements GameWorldHandle {
   stepClient(nowMs: number): ReadonlyWorldState { return this.client.stepFrame(nowMs); }
   setDrydock(inDrydock: boolean): void { this.client.setDrydock(inDrydock); }
   sendPing(kind: CoopPingKind, x_M: number, y_M: number): void { this.client.sendPing(kind, x_M, y_M); }
+  sendContextPing(worldX_M: number, worldY_M: number): void {
+    const st = this.getState();
+    const nearEnemyShip = st.ships.some((s) => s.faction === 'enemy' && Math.hypot(s.x_M - worldX_M, s.y_M - worldY_M) <= 65);
+    let kind: CoopPingKind = nearEnemyShip ? 'attack' : 'rally';
+    if (!nearEnemyShip) {
+      for (const p of st.ports) {
+        if (Math.hypot(p.x_M - worldX_M, p.y_M - worldY_M) <= p.radius_M + 40) {
+          kind = p.faction === 'player' ? 'defend' : 'attack';
+          break;
+        }
+      }
+    }
+    this.client.sendPing(kind, worldX_M, worldY_M);
+  }
   sendSquadRally(targetPlayerId: string): void { this.client.sendCommand({ type: 'squad_rally', targetPlayerId }); }
   sendRespawnAtPort(portId?: string): void { this.client.sendCommand({ type: 'respawn_flagship', portId }); }
   requestBackup(passcode?: string): void { this.client.requestBackup(passcode); }
+  sendAdminRestore(passcode: string, save: CoopRealmSave): void { this.client.sendAdminRestore(passcode, save); }
+  sendAdminReset(passcode: string, seed?: number): void { this.client.sendAdminReset(passcode, seed); }
+  clearError(): void { this.client.clearError(); }
+  hasReceivedSnapshot(): boolean { return this.client.worldState.hasReceivedSnapshot(); }
+  getRttMs(): number | null { return this.client.getRttMs(); }
   getOverlayData(): CoopOverlayData { return this.client.getOverlayData(); }
   getConnectionStatus(): CoopConnectionStatus { return this.client.getStatus(); }
   getLastError(): string | null { return this.client.getLastError(); }

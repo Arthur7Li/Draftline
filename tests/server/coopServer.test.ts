@@ -98,12 +98,15 @@ describe('Co-op Phase 4 Authoritative Auto-Hibernating Realm Server', () => {
       boundPort = bound.port;
       expect(server1.isHibernating()).toBe(true);
 
-      // /healthz works without waking the 60 Hz simulation loop
+      // /healthz works without waking the 60 Hz simulation loop; malformed URL returns 400 safely
       const health = await httpGetJson(`http://127.0.0.1:${boundPort}/healthz`);
       expect(health.status).toBe(200);
       expect(health.body.hibernating).toBe(true);
       expect(health.body.onlinePlayers).toBe(0);
       expect(server1.isHibernating()).toBe(true);
+
+      const badUrlRes = await httpGetJson(`http://127.0.0.1:${boundPort}/%E0%A4%A`);
+      expect(badUrlRes.status).toBe(400);
 
       const wsUrl = `ws://127.0.0.1:${boundPort}/ws`;
 
@@ -147,8 +150,12 @@ describe('Co-op Phase 4 Authoritative Auto-Hibernating Realm Server', () => {
         expect(repSnap.players.find((p) => p.playerId === 'player_au_002')?.inDrydock).toBe(true);
       }
 
-      // Request backup JSON and validate with CoopRealmSaveSchema
-      c1.send({ type: 'request_backup', passcode: 'secret_pass' });
+      // Request backup JSON without re-sending passcode (authenticated session) + RTT ping echo
+      c1.send({ type: 'ping_rtt', sentAtMs: 12345 });
+      const pongMsg = await c1.waitFor((m) => m.type === 'pong_rtt');
+      expect(pongMsg.type).toBe('pong_rtt');
+
+      c1.send({ type: 'request_backup' });
       const backupMsg = await c1.waitFor((m) => m.type === 'backup_data');
       expect(backupMsg.type).toBe('backup_data');
       if (backupMsg.type === 'backup_data') {

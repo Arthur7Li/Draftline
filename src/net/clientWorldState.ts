@@ -22,6 +22,7 @@ import {
   lerp,
   lerpAngleRad,
   type NetDebrisBlock,
+  type NetDebrisSnap,
   type SnapshotMsg,
 } from './clientInterp';
 
@@ -74,10 +75,11 @@ export class ClientWorldState {
   private friendlyFire = false;
   private terrainRevision = 1;
   private portRevision = 1;
+  private serverPortRevision = 1;
   private lastVisualEventSeq = 0;
 
   private readonly discoveredChunks = new Map<string, CoopDiscoveredChunkInfo>();
-  private readonly obstacleById = new Map<number, ReadonlyObstacleView>();
+  private readonly obstaclesByChunk = new Map<string, readonly ReadonlyObstacleView[]>();
   private readonly shoalById = new Map<string, ReadonlyShoalView>();
   private readonly portById = new Map<string, ReadonlyPortView>();
   private obstaclesCache: ReadonlyObstacleView[] = [];
@@ -87,6 +89,8 @@ export class ClientWorldState {
 
   private readonly shipSlotCache = new Map<number, { revision: number; slots: readonly NetShipSlotStatic[] }>();
   private readonly debrisBlockCache = new Map<number, { revision: number; blocks: readonly NetDebrisBlock[] }>();
+  private readonly prevShipsBuf = new Map<number, NetShipSnapshot>();
+  private readonly prevDebrisBuf = new Map<number, NetDebrisSnap>();
   private readonly snapshots: TimestampedSnapshot[] = [];
   private readonly visualEvents = new VisualEventRing();
 
@@ -106,8 +110,8 @@ export class ClientWorldState {
       tick: 0, simTimeS: 0, seed: this.worldSeed, mode: 'coop', difficulty: this.difficulty, friendlyFire: this.friendlyFire,
       terrainRevision: this.terrainRevision, portRevision: this.portRevision, paused: false, bodyCount: 0, colliderCount: 0,
       arenaBounds: null, flagship: null, dockedPortName: null, activeCapturePort: null, progression: null,
-      ships: [], debris: [], obstacles: [], ports: [], shoals: [], salvageOrbs: [], fleetBlips: [], skirmishBlips: [],
-      projectiles: [], impactBursts: [], visualEvents: this.visualEvents,
+      ships: [], debris: [], obstacles: this.obstaclesCache, ports: this.portsCache, shoals: this.shoalsCache,
+      salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], impactBursts: [], visualEvents: this.visualEvents,
     };
   }
 
@@ -117,9 +121,9 @@ export class ClientWorldState {
     this.worldSeed = msg.worldSeed;
     this.difficulty = msg.difficulty;
     this.friendlyFire = msg.friendlyFire;
-    this.discoveredChunks.clear(); this.obstacleById.clear(); this.shoalById.clear();
+    this.discoveredChunks.clear(); this.obstaclesByChunk.clear(); this.shoalById.clear();
     this.portById.clear(); this.shipSlotCache.clear(); this.debrisBlockCache.clear();
-    this.snapshots.length = 0; this.lastVisualEventSeq = 0;
+    this.snapshots.length = 0; this.lastVisualEventSeq = 0; this.serverPortRevision = 1;
 
     for (const c of msg.chunks) this.ingestChunk(c);
     for (const p of msg.ports) this.portById.set(p.id, toPortView(p));
@@ -145,14 +149,17 @@ export class ClientWorldState {
   }
 
   private ingestChunk(chunk: NetChunkPayload): void {
-    this.discoveredChunks.set(`${chunk.cx},${chunk.cy}`, { cx: chunk.cx, cy: chunk.cy, biomeFaction: chunk.biomeFaction });
-    for (const obs of chunk.obstacles) this.obstacleById.set(obs.id, { ...obs });
+    const key = `${chunk.cx},${chunk.cy}`;
+    this.discoveredChunks.set(key, { cx: chunk.cx, cy: chunk.cy, biomeFaction: chunk.biomeFaction });
+    this.obstaclesByChunk.set(key, chunk.obstacles.map((obs) => ({ ...obs })));
     for (const sh of chunk.shoals) this.shoalById.set(sh.id, { ...sh });
     for (const pt of chunk.ports) this.portById.set(pt.id, toPortView(pt));
   }
 
   private rebuildStaticCaches(): void {
-    this.obstaclesCache = Array.from(this.obstacleById.values());
+    const allObs: ReadonlyObstacleView[] = [];
+    for (const list of this.obstaclesByChunk.values()) for (const o of list) allObs.push(o);
+    this.obstaclesCache = allObs;
     this.shoalsCache = Array.from(this.shoalById.values());
     this.portsCache = Array.from(this.portById.values());
     this.chunkInfoCache = Array.from(this.discoveredChunks.values());
@@ -162,10 +169,16 @@ export class ClientWorldState {
     for (const sh of msg.ships) if (sh.slots !== undefined) this.shipSlotCache.set(sh.id, { revision: sh.hullRevision, slots: sh.slots });
     for (const db of msg.debris) if (db.blocks !== undefined) this.debrisBlockCache.set(db.id, { revision: db.revision, blocks: db.blocks });
     if (msg.ports !== undefined) {
-      for (const p of msg.ports) this.portById.set(p.id, toPortView(p));
+      let structuralChange = msg.portRevision !== this.serverPortRevision;
+      for (const p of msg.ports) {
+        const prev = this.portById.get(p.id);
+        if (prev === undefined || prev.faction !== p.faction || prev.tier !== p.tier || prev.portType !== p.portType) structuralChange = true;
+        this.portById.set(p.id, toPortView(p));
+      }
       this.portsCache = Array.from(this.portById.values());
+      if (structuralChange) this.portRevision += 1;
     }
-    this.portRevision = msg.portRevision;
+    this.serverPortRevision = msg.portRevision;
     for (const ev of msg.visualEvents) {
       if (ev.seq <= this.lastVisualEventSeq) continue;
       this.lastVisualEventSeq = ev.seq;
@@ -203,20 +216,21 @@ export class ClientWorldState {
     const msgA = frameA.msg;
     const msgB = frameB.msg;
 
-    const prevShips = new Map<number, NetShipSnapshot>();
-    for (const s of msgA.ships) prevShips.set(s.id, s);
+    this.prevShipsBuf.clear();
+    for (const s of msgA.ships) this.prevShipsBuf.set(s.id, s);
     const localRec = msgB.players.find((p) => p.playerId === this.localPlayerId) ?? null;
     const localFlagshipId = localRec?.flagshipId ?? null;
     let flagshipView: ReadonlyShipView | null = null;
     const ships: ReadonlyShipView[] = msgB.ships.map((sb) => {
-      const v = interpolateShip(prevShips.get(sb.id), sb, t, this.shipSlotCache);
+      const v = interpolateShip(this.prevShipsBuf.get(sb.id), sb, t, this.shipSlotCache);
       if (localFlagshipId !== null && v.id === localFlagshipId) flagshipView = v;
       return v;
     });
     if (flagshipView !== null) this.lastKnownFlagshipBp = blueprintFromShipView(flagshipView);
 
-    const prevDebris = new Map(msgA.debris.map((d) => [d.id, d]));
-    const debris: ReadonlyDebrisView[] = msgB.debris.map((db) => interpolateDebris(prevDebris.get(db.id), db, t, this.debrisBlockCache));
+    this.prevDebrisBuf.clear();
+    for (const d of msgA.debris) this.prevDebrisBuf.set(d.id, d);
+    const debris: ReadonlyDebrisView[] = msgB.debris.map((db) => interpolateDebris(this.prevDebrisBuf.get(db.id), db, t, this.debrisBlockCache));
     const projectiles = interpolateProjectiles(msgA.projectiles, msgB.projectiles, t);
     const salvageOrbs = interpolateSalvageOrbs(msgA.salvageOrbs, msgB.salvageOrbs, t);
 
@@ -236,7 +250,7 @@ export class ClientWorldState {
       flagship: flagshipView,
       dockedPortName: localRec?.dockedPortName ?? null,
       activeCapturePort: msgB.activeCapturePort,
-      progression: buildCoopProgressionView(msgB, localRec),
+      progression: buildCoopProgressionView(msgB, localRec, flagshipView, this.portsCache),
       ships,
       debris,
       obstacles: this.obstaclesCache,
@@ -252,6 +266,7 @@ export class ClientWorldState {
     return this.currentState;
   }
 
+  hasReceivedSnapshot(): boolean { return this.snapshots.length > 0; }
   getState(): ReadonlyWorldState { return this.currentState; }
   getFlagshipBlueprint(): ShipBlueprint | null { return this.lastKnownFlagshipBp; }
   getDockedPortId(): string | null { return this.players.find((p) => p.playerId === this.localPlayerId)?.dockedPortId ?? null; }
