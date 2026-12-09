@@ -1,11 +1,14 @@
 import type { BlockRotation, BlockShape } from '../schemas/block';
 export {
   ALL_BLOCKS,
+  COOP_FACTION_PACKS,
   CORE_BLOCKS,
   FACTION_METAS,
   FACTION_PACKS,
   getAvailableFactions,
   getBlockDef,
+  getCoopArsenalFactions,
+  getCoopRivalFactions,
   getFactionBlueprints,
   getFactionPack,
   getFactionPaletteBlocks,

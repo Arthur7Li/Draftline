@@ -20,6 +20,7 @@ export const FactionMetaSchema = z.object({
   subtitle: z.string().min(1),
   doctrineSummary: z.string().min(1),
   available: z.boolean(),
+  coopOnly: z.boolean().default(false),
   accentColor: z.number().int().nonnegative().max(0xffffff),
   secondaryColor: z.number().int().nonnegative().max(0xffffff).default(0x94a3b8),
   playstyleTags: z.array(z.string()).default([]),

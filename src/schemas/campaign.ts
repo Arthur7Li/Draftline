@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ArsenalFactionIdSchema, type ArsenalFactionId } from './faction';
 import { NamespacedIdSchema } from './identifiers';
 
-export const GameModeSchema = z.enum(['arena', 'campaign']);
+export const GameModeSchema = z.enum(['arena', 'campaign', 'coop']);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
 export const DifficultyModeSchema = z.enum(['casual', 'hardcore']);

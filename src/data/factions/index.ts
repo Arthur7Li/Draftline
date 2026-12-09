@@ -1,6 +1,7 @@
 import type { BlockDef, PaletteGroup } from '../../schemas/block';
 import type { ShipBlueprint } from '../../schemas/blueprint';
 import type { ArsenalFactionId, FactionMeta } from '../../schemas/faction';
+import { COALITION_PACK } from './coalitionPack';
 import { EAST_ASIA_PACK } from './eastAsiaPack';
 import { NATO_PACK } from './natoPack';
 import { SOVIET_PACK } from './sovietPack';
@@ -22,12 +23,28 @@ export const BASE_FACTION_PACKS: readonly FactionPack[] = [
   EAST_ASIA_PACK,
 ];
 
+/** Co-op-only starter faction packs kept separate from Singleplayer FACTION_PACKS / FACTION_METAS. */
+export const COOP_FACTION_PACKS: readonly FactionPack[] = [
+  COALITION_PACK,
+];
+
+const ALL_INIT_BLOCKS: BlockDef[] = [
+  ...BASE_FACTION_PACKS.flatMap((p) => p.blocks),
+  ...COOP_FACTION_PACKS.flatMap((p) => p.blocks),
+];
+
 const mutableFactionPacks: FactionPack[] = [...BASE_FACTION_PACKS];
 const mutableFactionMetas: FactionMeta[] = BASE_FACTION_PACKS.map((p) => p.meta);
-const mutableAllBlocks: BlockDef[] = BASE_FACTION_PACKS.flatMap((p) => p.blocks);
-const mutableCoreBlocks: Record<string, BlockDef> = Object.fromEntries(mutableAllBlocks.map((d) => [d.id, d]));
-const mutablePackMap = new Map<ArsenalFactionId, FactionPack>(BASE_FACTION_PACKS.map((p) => [p.meta.id, p]));
-const mutableHarvesterIds = new Set<string>(BASE_FACTION_PACKS.map((p) => p.harvesterBlueprintId));
+const mutableAllBlocks: BlockDef[] = [...ALL_INIT_BLOCKS];
+const mutableCoreBlocks: Record<string, BlockDef> = Object.fromEntries(ALL_INIT_BLOCKS.map((d) => [d.id, d]));
+const mutablePackMap = new Map<ArsenalFactionId, FactionPack>([
+  ...BASE_FACTION_PACKS.map((p) => [p.meta.id, p] as const),
+  ...COOP_FACTION_PACKS.map((p) => [p.meta.id, p] as const),
+]);
+const mutableHarvesterIds = new Set<string>([
+  ...BASE_FACTION_PACKS.map((p) => p.harvesterBlueprintId),
+  ...COOP_FACTION_PACKS.map((p) => p.harvesterBlueprintId),
+]);
 let registryRevision = 1;
 
 export const FACTION_PACKS: readonly FactionPack[] = mutableFactionPacks;
@@ -46,16 +63,44 @@ export function applyRuntimeFactionOverlay(
 ): number {
   mutableFactionPacks.splice(0, mutableFactionPacks.length, ...packs);
   mutableFactionMetas.splice(0, mutableFactionMetas.length, ...packs.map((p) => p.meta));
-  mutableAllBlocks.splice(0, mutableAllBlocks.length, ...blocks);
 
-  for (const key of Object.keys(mutableCoreBlocks)) delete mutableCoreBlocks[key];
+  const seenBlockIds = new Set<string>();
+  const combinedBlocks: BlockDef[] = [];
   for (let i = 0; i < blocks.length; i += 1) {
     const def = blocks[i];
+    if (def !== undefined && !seenBlockIds.has(def.id)) {
+      seenBlockIds.add(def.id);
+      combinedBlocks.push(def);
+    }
+  }
+  for (let i = 0; i < COOP_FACTION_PACKS.length; i += 1) {
+    const cp = COOP_FACTION_PACKS[i];
+    if (cp === undefined) continue;
+    for (let j = 0; j < cp.blocks.length; j += 1) {
+      const def = cp.blocks[j];
+      if (def !== undefined && !seenBlockIds.has(def.id)) {
+        seenBlockIds.add(def.id);
+        combinedBlocks.push(def);
+      }
+    }
+  }
+  mutableAllBlocks.splice(0, mutableAllBlocks.length, ...combinedBlocks);
+
+  for (const key of Object.keys(mutableCoreBlocks)) delete mutableCoreBlocks[key];
+  for (let i = 0; i < combinedBlocks.length; i += 1) {
+    const def = combinedBlocks[i];
     if (def !== undefined) mutableCoreBlocks[def.id] = def;
   }
 
   mutablePackMap.clear();
   mutableHarvesterIds.clear();
+  for (let i = 0; i < COOP_FACTION_PACKS.length; i += 1) {
+    const cp = COOP_FACTION_PACKS[i];
+    if (cp !== undefined) {
+      mutablePackMap.set(cp.meta.id, cp);
+      mutableHarvesterIds.add(cp.harvesterBlueprintId);
+    }
+  }
   for (let i = 0; i < packs.length; i += 1) {
     const p = packs[i];
     if (p !== undefined) {
@@ -81,6 +126,14 @@ export function hasBlockDef(blockId: string): boolean {
 
 export function getAvailableFactions(): readonly FactionPack[] {
   return mutableFactionPacks.filter((p) => p.meta.available);
+}
+
+export function getCoopArsenalFactions(): readonly FactionPack[] {
+  return [...COOP_FACTION_PACKS, ...getAvailableFactions()];
+}
+
+export function getCoopRivalFactions(): readonly FactionPack[] {
+  return getAvailableFactions();
 }
 
 export function isHarvesterBlueprintId(blueprintId: string): boolean {

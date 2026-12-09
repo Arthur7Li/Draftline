@@ -1,6 +1,6 @@
 import type { BlockRotation } from '../schemas/block';
 import { ShipBlueprintSchema, type BlueprintBlock, type ShipBlueprint } from '../schemas/blueprint';
-import { FACTION_PACKS } from './factions/index';
+import { COOP_FACTION_PACKS, FACTION_PACKS } from './factions/index';
 import type { FactionPack } from './factions/types';
 import { AEGIS_DESTROYER_BLUEPRINT, SALVAGE_TENDER_BLUEPRINT, VISBY_STEALTH_BLUEPRINT, ZUMWALT_RAIL_BLUEPRINT } from './factions/natoBlueprints';
 
@@ -281,6 +281,7 @@ function buildBlueprintCatalog(
   for (const bp of BASE_CORE_BLUEPRINTS) map.set(bp.id, bp);
   map.set(TARGET_BARGE_BLUEPRINT.id, TARGET_BARGE_BLUEPRINT);
   map.set(BARE_CORE_BLUEPRINT.id, BARE_CORE_BLUEPRINT);
+  for (const pack of COOP_FACTION_PACKS) for (const bp of pack.blueprints) map.set(bp.id, bp);
   for (const pack of packs) for (const bp of pack.blueprints) map.set(bp.id, bp);
   for (const bp of extraBlueprints) map.set(bp.id, bp);
   return Array.from(map.values());
