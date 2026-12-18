@@ -3,6 +3,7 @@ import type { CoopOverlayData } from '../net/clientWorldState';
 import { DEFAULT_GRAPHICS_SETTINGS, type GraphicsSettings } from '../schemas/graphicsSettings';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { CameraTrauma } from './cameraTrauma';
+import { computeCameraBounds, createCameraBounds } from './cameraBounds';
 import { CombatRenderer } from './combatRenderer';
 import { CoopOverlayRenderer } from './coopOverlayRenderer';
 import { createEnvironmentFrameState, evaluateEnvironment, type EnvironmentFrameState } from './environment';
@@ -11,7 +12,7 @@ import { FxSystem } from './fx/fxSystem';
 import { OilSlickRenderer } from './fx/oilSlickRenderer';
 import { TrailRenderer } from './fx/trailRenderer';
 import { QUALITY_PROFILES } from './qualityProfiles';
-import { SceneEventDrainer } from './sceneEvents';
+import { SceneEventDrainer, type SceneEventConsumerDeps } from './sceneEvents';
 import { ShipRenderer } from './shipRenderer';
 import { TerrainRenderer } from './terrainRenderer';
 import type { Viewport } from './viewport';
@@ -28,8 +29,8 @@ export class SceneRenderer {
   private readonly viewport: Viewport;
   private readonly terrainShadowLayer = new Container();
   private readonly shipShadowLayer = new Container();
-  private readonly terrainBlurFilter = new BlurFilter({ strength: 5, quality: 2 });
-  private readonly shipBlurFilter = new BlurFilter({ strength: 4, quality: 2 });
+  private readonly terrainBlurFilter = new BlurFilter({ strength: 5, quality: 1, resolution: 0.5 });
+  private readonly shipBlurFilter = new BlurFilter({ strength: 4, quality: 1, resolution: 0.5 });
   readonly waterMesh: WaterMesh;
   readonly terrainRenderer: TerrainRenderer;
   readonly wakeRenderer: WakeRenderer;
@@ -44,6 +45,8 @@ export class SceneRenderer {
   private readonly shakeOut = { dxM: 0, dyM: 0, zoomMult: 1 };
   private readonly envState = createEnvironmentFrameState();
   private readonly eventDrainer = new SceneEventDrainer();
+  private readonly camBounds = createCameraBounds();
+  private readonly eventDeps: SceneEventConsumerDeps;
   private readonly weatherOverlay: WeatherOverlay;
   private readonly fpsText: Text;
 
@@ -86,6 +89,15 @@ export class SceneRenderer {
     this.fpsText.position.set(348, 16);
     this.fpsText.visible = false;
     viewport.screenOverlayLayer.addChild(this.fpsText);
+    this.eventDeps = {
+      fxSystem: this.fxSystem,
+      trailRenderer: this.trailRenderer,
+      oilSlickRenderer: this.oilSlickRenderer,
+      damageEmitter: this.damageEmitter,
+      shipRenderer: this.shipRenderer,
+      cameraTrauma: this.cameraTrauma,
+      viewport: this.viewport,
+    };
 
     this.applySettings(initialSettings);
     this.setDebugEnabled(false);
@@ -145,6 +157,7 @@ export class SceneRenderer {
     this.cameraTrauma.setEnabled(profile.shakeScale > 0 && !settings.reduceMotion);
     this.terrainRenderer.setColorblindTeams(settings.colorblindTeams);
     this.shipRenderer.setColorblindTeams(settings.colorblindTeams);
+    this.combatRenderer.setColorblindTeams(settings.colorblindTeams);
   }
 
   getSettings(): GraphicsSettings {
@@ -158,6 +171,8 @@ export class SceneRenderer {
   resetCaches(): void {
     this.eventDrainer.reset();
     this.lastSimTimeS = -1;
+    this.envState.lightningTriggerId = 0;
+    this.envState.lightningFlash = 0;
     this.waterMesh.resetCaches();
     this.terrainRenderer.resetCaches();
     this.wakeRenderer.resetCaches();
@@ -169,6 +184,10 @@ export class SceneRenderer {
     this.coopOverlayRenderer.resetCaches();
     this.cameraTrauma.reset();
     this.viewport.setShakeOffset(0, 0, 1);
+  }
+
+  syncEventCursor(latestSeq: number): void {
+    this.eventDrainer.syncCursorToLatest(latestSeq);
   }
 
   render(state: ReadonlyWorldState, alpha: number, coopOverlay?: CoopOverlayData | null): void {
@@ -185,17 +204,10 @@ export class SceneRenderer {
     }
     this.lastSimTimeS = state.simTimeS;
 
-    this.eventDrainer.drain(state, {
-      fxSystem: this.fxSystem,
-      trailRenderer: this.trailRenderer,
-      oilSlickRenderer: this.oilSlickRenderer,
-      damageEmitter: this.damageEmitter,
-      shipRenderer: this.shipRenderer,
-      cameraTrauma: this.cameraTrauma,
-      viewport: this.viewport,
-    });
-    const cam = this.viewport.getCameraView();
-    this.cameraTrauma.step(dtSim, cam.pixelsPerMeter, state.paused, this.shakeOut);
+    const preCam = this.viewport.getCameraView();
+    computeCameraBounds(preCam, 64, this.camBounds);
+    this.eventDrainer.drain(state, this.eventDeps, this.camBounds);
+    this.cameraTrauma.step(dtSim, preCam.pixelsPerMeter, state.paused, this.shakeOut);
     this.viewport.setShakeOffset(this.shakeOut.dxM, this.shakeOut.dyM, this.shakeOut.zoomMult);
 
     evaluateEnvironment(
@@ -206,10 +218,13 @@ export class SceneRenderer {
       this.envState,
     );
     const renderCam = this.viewport.getRenderCameraView();
-    this.shipShadowLayer.alpha = Math.min(1.4, this.envState.shadowAlpha / 0.34);
+    computeCameraBounds(renderCam, 80, this.camBounds);
+    const shadowAlpha = Math.min(1, this.envState.shadowAlpha / 0.34);
+    this.shipShadowLayer.alpha = shadowAlpha;
+    this.terrainShadowLayer.alpha = shadowAlpha;
     this.waterMesh.update(state, renderCam, this.settings.quality, this.envState);
-    this.terrainRenderer.render(state);
-    this.wakeRenderer.render(state, effectiveAlpha);
+    this.terrainRenderer.render(state, this.camBounds);
+    this.wakeRenderer.render(state, effectiveAlpha, this.camBounds);
     this.oilSlickRenderer.render(state.simTimeS);
     this.trailRenderer.render(state);
     this.shipRenderer.render(state, effectiveAlpha);

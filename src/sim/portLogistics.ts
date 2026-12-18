@@ -132,7 +132,10 @@ export class PortLogistics {
       distributeTreasuryUpgrades('enemy', ports, this.treasury, this.distributionMode, this.priorityOrder, progression, simTimeS, bumpPortRevision);
       for (let i = fleets.length - 1; i >= 0; i -= 1) {
         const fl = fleets[i];
-        if (fl !== undefined && fl.state === 'cleared' && fl.activeShipIds.length === 0 && (fl.missionType !== 'patrol' || fl.id.startsWith('yard_'))) fleets.splice(i, 1);
+        if (
+          fl !== undefined && fl.state === 'cleared' && fl.activeShipIds.length === 0
+          && (fl.missionType !== 'patrol' || fl.id.startsWith('yard_') || fl.id.startsWith('counter_attack_') || fl.id.startsWith('grand_armada_'))
+        ) fleets.splice(i, 1);
       }
     }
   }
@@ -266,7 +269,7 @@ function pickConvoyDest(
     const score = rank[p.portType] * 10 - (p.tier < 3 ? 1 : 0);
     if (score < bestScore) { bestScore = score; best = p; }
   }
-  return best ?? ports.find((p) => p.faction === faction && p.id !== excludeId);
+  return best ?? ports.find((p) => p.faction === faction && p.id !== originId && p.id !== excludeId);
 }
 
 function findBestShoal<T extends { readonly id: string; readonly x_M: number; readonly y_M: number; readonly reserveR: number }>(

@@ -21,6 +21,9 @@ import {
   interpolateShip,
   lerp,
   lerpAngleRad,
+  pruneSnapshotCaches,
+  stepAndBuildBursts,
+  type MutableSyntheticBurst,
   type NetDebrisBlock,
   type NetDebrisSnap,
   type SnapshotMsg,
@@ -93,6 +96,9 @@ export class ClientWorldState {
   private readonly prevDebrisBuf = new Map<number, NetDebrisSnap>();
   private readonly snapshots: TimestampedSnapshot[] = [];
   private readonly visualEvents = new VisualEventRing();
+  private readonly syntheticBursts: MutableSyntheticBurst[] = [];
+  private nextSyntheticBurstId = 1;
+  private lastEvalMs = 0;
 
   private players: readonly CoopPlayerPublicView[] = [];
   private pings: readonly CoopTacticalPing[] = [];
@@ -124,6 +130,9 @@ export class ClientWorldState {
     this.discoveredChunks.clear(); this.obstaclesByChunk.clear(); this.shoalById.clear();
     this.portById.clear(); this.shipSlotCache.clear(); this.debrisBlockCache.clear();
     this.snapshots.length = 0; this.lastVisualEventSeq = 0; this.serverPortRevision = 1;
+    this.players = []; this.pings = []; this.repairLinks = [];
+    this.lastSnapshotMs = 0; this.lastKnownFlagshipBp = null;
+    this.syntheticBursts.length = 0; this.lastEvalMs = 0;
 
     for (const c of msg.chunks) this.ingestChunk(c);
     for (const p of msg.ports) this.portById.set(p.id, toPortView(p));
@@ -183,6 +192,12 @@ export class ClientWorldState {
       if (ev.seq <= this.lastVisualEventSeq) continue;
       this.lastVisualEventSeq = ev.seq;
       this.visualEvents.push(ev.kind, ev.x_M, ev.y_M, ev.angleRad, ev.scale, ev.color, ev.shipId, ev.armored);
+      if (ev.kind === 'hull_hit' || ev.kind === 'explosion' || ev.kind === 'intercept') {
+        const radius = ev.kind === 'explosion' ? Math.max(1.2, ev.scale * 2.2) : Math.max(0.85, ev.scale * 1.1);
+        const durationS = ev.kind === 'explosion' ? 0.34 : 0.18;
+        this.syntheticBursts.push({ id: this.nextSyntheticBurstId++, x_M: ev.x_M, y_M: ev.y_M, radius_M: radius, ageS: 0, durationS, color: ev.color });
+        if (this.syntheticBursts.length > 32) this.syntheticBursts.shift();
+      }
     }
     this.players = msg.players;
     this.pings = msg.pings;
@@ -190,6 +205,7 @@ export class ClientWorldState {
     this.lastSnapshotMs = recvMs;
     this.snapshots.push({ recvMs, msg });
     if (this.snapshots.length > MAX_SNAPSHOT_BUFFER) this.snapshots.shift();
+    pruneSnapshotCaches(this.snapshots, this.shipSlotCache, this.debrisBlockCache);
   }
 
   private pickFrames(nowMs: number): { readonly frameA: TimestampedSnapshot; readonly frameB: TimestampedSnapshot; readonly t: number } | null {
@@ -234,6 +250,10 @@ export class ClientWorldState {
     const projectiles = interpolateProjectiles(msgA.projectiles, msgB.projectiles, t);
     const salvageOrbs = interpolateSalvageOrbs(msgA.salvageOrbs, msgB.salvageOrbs, t);
 
+    const burstDt = this.lastEvalMs > 0 && nowMs >= this.lastEvalMs ? Math.min(0.1, (nowMs - this.lastEvalMs) * 0.001) : 0;
+    this.lastEvalMs = nowMs;
+    const impactBursts = stepAndBuildBursts(this.syntheticBursts, burstDt);
+
     this.currentState = {
       tick: Math.round(lerp(msgA.tick, msgB.tick, t)),
       simTimeS: lerp(msgA.simTimeS, msgB.simTimeS, t),
@@ -260,7 +280,7 @@ export class ClientWorldState {
       fleetBlips: msgB.fleetBlips,
       skirmishBlips: msgB.skirmishBlips,
       projectiles,
-      impactBursts: [],
+      impactBursts,
       visualEvents: this.visualEvents,
     };
     return this.currentState;

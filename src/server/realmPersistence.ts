@@ -23,6 +23,21 @@ export function loadRealmSave(savePath: string): CoopRealmSave | null {
   return tryReadSaveFile(savePath) ?? tryReadSaveFile(`${savePath}.bak`);
 }
 
+/** Renames unreadable save artifacts so fresh realm generation never silently destroys forensic data. */
+export function quarantineCorruptSave(savePath: string): void {
+  const stamp = Date.now();
+  for (const candidate of [savePath, `${savePath}.bak`]) {
+    if (!fs.existsSync(candidate)) continue;
+    const dest = `${candidate}.corrupt-${stamp}.json`;
+    try {
+      fs.renameSync(candidate, dest);
+      console.warn(`[CoopServer] Quarantined corrupt Realm save to ${dest}`);
+    } catch (err) {
+      console.error(`[CoopServer] Failed to quarantine corrupt save ${candidate}:`, err);
+    }
+  }
+}
+
 export function activateSavedModPacks(packs: readonly ModPack[]): ModPack[] {
   if (packs.length === 0) {
     resetActiveMods();
@@ -33,15 +48,17 @@ export function activateSavedModPacks(packs: readonly ModPack[]): ModPack[] {
   return packs.filter((p) => activeSet.has(p.id));
 }
 
-/** Atomically writes Realm save JSON via `.tmp` + `.bak` rotation to prevent corruption on crash. */
+/** Atomically writes Realm save JSON via `.tmp` + `.bak.tmp` rotation to prevent corruption on crash. */
 export function saveRealmAtomic(savePath: string, save: CoopRealmSave): void {
   ensureDataDir(path.dirname(savePath));
   const tmpPath = `${savePath}.tmp`;
+  const bakTmpPath = `${savePath}.bak.tmp`;
   const bakPath = `${savePath}.bak`;
   const json = JSON.stringify(save);
   fs.writeFileSync(tmpPath, json, 'utf8');
   if (fs.existsSync(savePath)) {
-    fs.copyFileSync(savePath, bakPath);
+    fs.copyFileSync(savePath, bakTmpPath);
+    fs.renameSync(bakTmpPath, bakPath);
   }
   fs.renameSync(tmpPath, savePath);
 }

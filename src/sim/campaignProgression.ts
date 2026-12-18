@@ -1,4 +1,4 @@
-import { ALL_BLOCKS, getBlockDef } from '../data/blocks';
+import { ALL_BLOCKS, getBlockDef, hasBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { DEFAULT_PORT_PRIORITY_ORDER, type AdmiraltyUpgradeId, type DifficultyMode } from '../schemas/campaign';
 import type { ArsenalFactionId } from '../schemas/faction';
@@ -201,13 +201,14 @@ export class CampaignProgression {
 
   getEffectiveUnlockCost(blockId: string): number {
     if (this.unlockedBlockIds.has(blockId)) return 0;
+    if (!hasBlockDef(blockId)) return Infinity;
     const def = getBlockDef(blockId);
     const intel = this.reverseEngProgress.get(blockId) ?? 0;
     return Math.max(0, Math.ceil(def.unlockCost * (1 - intel / 100)));
   }
 
   canPurchaseBlockUnlock(blockId: string): boolean {
-    if (this.unlockedBlockIds.has(blockId)) return false;
+    if (this.unlockedBlockIds.has(blockId) || !hasBlockDef(blockId)) return false;
     const def = getBlockDef(blockId);
     return def.faction === this.playerFaction || (this.reverseEngProgress.get(blockId) ?? 0) >= 25;
   }
@@ -259,6 +260,10 @@ export class CampaignProgression {
   }
 
   validateRefit(bp: ShipBlueprint, difficulty: DifficultyMode, docked: boolean, enemyWithin140M: boolean): RefitValidation {
+    for (let i = 0; i < bp.blocks.length; i += 1) {
+      const b = bp.blocks[i];
+      if (b !== undefined && !hasBlockDef(b.blockId)) return { ok: false, reason: `Unknown block: ${b.blockId}` };
+    }
     const locked = findLockedBlockIds(bp, this.unlockedBlockIds);
     if (locked.length > 0 && locked[0] !== undefined) return { ok: false, reason: `Locked: ${getBlockDef(locked[0]).name}` };
     const pts = computeBlueprintPoints(bp);

@@ -59,6 +59,7 @@ export class CampaignVictoryTracker {
         f.flagshipAlive = false;
         f.flagshipShipId = null;
         f.missionType = 'patrol';
+        f.templateBlueprintIds = undefined;
         f.targetPortId = undefined;
         f.targetX_M = undefined;
         f.targetY_M = undefined;

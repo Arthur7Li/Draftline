@@ -3,6 +3,7 @@ import type { GraphicsQuality } from '../schemas/graphicsSettings';
 import { CELL_SIZE_M, FIXED_DT } from '../sim/constants';
 import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { isCircleVisible, type CameraBounds } from './cameraBounds';
 import { getShipArsenalFaction, resolveFactionTheme } from './factionTheme';
 import { QUALITY_PROFILES } from './qualityProfiles';
 import {
@@ -56,6 +57,7 @@ export class WakeRenderer {
   private readonly metricsA: KelvinWakeMetrics = { lateral_M: 0, alpha: 0, washHalfWidth_M: 0 };
   private readonly metricsB: KelvinWakeMetrics = { lateral_M: 0, alpha: 0, washHalfWidth_M: 0 };
   private quality: GraphicsQuality = 'high';
+  private lastRenderedSimTimeS = -1;
 
   constructor(worldLayer: Container) {
     this.rootLayer.addChild(this.graphics);
@@ -72,13 +74,16 @@ export class WakeRenderer {
 
   resetCaches(): void {
     this.shipWakes.clear();
+    this.lastRenderedSimTimeS = -1;
     this.graphics.clear();
   }
 
-  render(state: ReadonlyWorldState, alpha = 1): void {
+  render(state: ReadonlyWorldState, alpha = 1, camBounds?: CameraBounds): void {
+    if (!this.rootLayer.visible) { this.graphics.clear(); return; }
+    if (state.paused && this.lastRenderedSimTimeS === state.simTimeS) return;
+    this.lastRenderedSimTimeS = state.simTimeS;
     const g = this.graphics;
     g.clear();
-    if (!this.rootLayer.visible) return;
 
     const maxSamples = QUALITY_PROFILES[this.quality].wakeSamples;
     const maxAgeS = this.quality === 'low' ? 5.5 : this.quality === 'medium' ? 7.0 : 8.5;
@@ -146,6 +151,10 @@ export class WakeRenderer {
         this.shipWakes.delete(id);
         continue;
       }
+      if (camBounds !== undefined && entry.buffer.getSampleCount(maxSamples) > 0) {
+        const off = entry.buffer.getSlotOffset(0);
+        if (!isCircleVisible(camBounds, entry.buffer.data[off] ?? 0, entry.buffer.data[off + 1] ?? 0, 140)) continue;
+      }
       this.drawWakeEntry(g, entry, state.simTimeS, maxSamples, maxAgeS);
     }
   }
@@ -160,6 +169,7 @@ export class WakeRenderer {
     const count = entry.buffer.getSampleCount(maxSamples);
     if (count < 2) return;
     const data = entry.buffer.data;
+    const times = entry.buffer.times;
     const tint = entry.wakeTint;
 
     for (let bucket = 0; bucket < BUCKET_COUNT; bucket += 1) {
@@ -170,17 +180,19 @@ export class WakeRenderer {
 
       g.beginPath();
       for (let k = 0; k < count - 1; k += 1) {
-        const offA = entry.buffer.getSlotOffset(k);
-        const offB = entry.buffer.getSlotOffset(k + 1);
-        const tA = data[offA + 5] ?? 0;
-        const tB = data[offB + 5] ?? 0;
+        const idxA = entry.buffer.getSlotIndex(k);
+        const idxB = entry.buffer.getSlotIndex(k + 1);
+        const offA = idxA * 7;
+        const offB = idxB * 7;
+        const tA = times[idxA] ?? 0;
+        const tB = times[idxB] ?? 0;
         const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
         const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
         if (!isWakeSegmentContinuous(xA, yA, tA, xB, yB, tB)) continue;
-        const ageA = simTimeS - tA;
+        const ageA = Math.max(0, simTimeS - tA);
         if (ageA < minAge || ageA >= maxAge) continue;
-        const ageB = simTimeS - tB;
-        if (ageB < 0 || ageB >= maxAgeS) continue;
+        const ageB = Math.max(0, simTimeS - tB);
+        if (ageB >= maxAgeS) continue;
 
         const dxA = data[offA + 2] ?? 1; const dyA = data[offA + 3] ?? 0;
         const spdA = data[offA + 4] ?? 0; const beamA = data[offA + 6] ?? 1;
@@ -211,17 +223,19 @@ export class WakeRenderer {
       let hasArms = false;
       g.beginPath();
       for (let k = 0; k < count - 1; k += 1) {
-        const offA = entry.buffer.getSlotOffset(k);
-        const offB = entry.buffer.getSlotOffset(k + 1);
-        const tA = data[offA + 5] ?? 0;
-        const tB = data[offB + 5] ?? 0;
+        const idxA = entry.buffer.getSlotIndex(k);
+        const idxB = entry.buffer.getSlotIndex(k + 1);
+        const offA = idxA * 7;
+        const offB = idxB * 7;
+        const tA = times[idxA] ?? 0;
+        const tB = times[idxB] ?? 0;
         const xA = data[offA] ?? 0; const yA = data[offA + 1] ?? 0;
         const xB = data[offB] ?? 0; const yB = data[offB + 1] ?? 0;
         if (!isWakeSegmentContinuous(xA, yA, tA, xB, yB, tB)) continue;
-        const ageA = simTimeS - tA;
+        const ageA = Math.max(0, simTimeS - tA);
         if (ageA < minAge || ageA >= maxAge) continue;
-        const ageB = simTimeS - tB;
-        if (ageB < 0 || ageB >= maxAgeS) continue;
+        const ageB = Math.max(0, simTimeS - tB);
+        if (ageB >= maxAgeS) continue;
 
         const dxA = data[offA + 2] ?? 1; const dyA = data[offA + 3] ?? 0;
         const spdA = data[offA + 4] ?? 0; const beamA = data[offA + 6] ?? 1;
@@ -251,6 +265,6 @@ export class WakeRenderer {
 
   destroy(): void {
     this.shipWakes.clear();
-    this.rootLayer.destroy({ children: true });
+    this.rootLayer.destroy({ children: true, context: true });
   }
 }

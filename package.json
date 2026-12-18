@@ -10,6 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "typecheck:sim": "tsc -p tsconfig.sim.json --noEmit",
+    "balance": "tsx scripts/balance-sim.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

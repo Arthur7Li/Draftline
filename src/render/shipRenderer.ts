@@ -260,6 +260,6 @@ export class ShipRenderer {
 
   destroy(): void {
     this.resetCaches();
-    this.rootLayer.destroy({ children: true });
+    this.rootLayer.destroy({ children: true, context: true });
   }
 }

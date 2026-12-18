@@ -1,4 +1,4 @@
-import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import type { CoopOverlayData } from '../net/clientWorldState';
 import { COOP_REPAIR_AURA_RADIUS_M, type CoopPingKind } from '../schemas/coop';
 import type { ReadonlyShipView } from '../sim/shipTypes';
@@ -13,6 +13,14 @@ const PING_COLORS: Readonly<Record<CoopPingKind, number>> = {
 
 const COMPASS_MARGIN_PX = 34;
 
+const LABEL_STYLE_OPTS = {
+  fontFamily: 'JetBrains Mono Variable, monospace',
+  fontSize: 11,
+  fontWeight: '600',
+  fill: 0xe2e8f0,
+  stroke: { color: 0x020617, width: 3 },
+} as const;
+
 /** Renders Co-op callsign plates, 50m Repair-Aura rings/tethers, Tactical Pings, and off-screen compass arrows. */
 export class CoopOverlayRenderer {
   private readonly worldGraphics = new Graphics();
@@ -24,14 +32,6 @@ export class CoopOverlayRenderer {
   private readonly worldLayer: Container;
   private readonly screenOverlayLayer: Container;
   private visible = false;
-
-  private readonly labelStyle = new TextStyle({
-    fontFamily: 'JetBrains Mono Variable, monospace',
-    fontSize: 11,
-    fontWeight: '600',
-    fill: 0xe2e8f0,
-    stroke: { color: 0x020617, width: 3 },
-  });
 
   constructor(worldLayer: Container, screenOverlayLayer: Container) {
     this.worldLayer = worldLayer;
@@ -62,7 +62,7 @@ export class CoopOverlayRenderer {
   private allocLabel(idx: number, text: string, color: number, x: number, y: number, anchorY: number): number {
     let label = this.labelPool[idx];
     if (label === undefined) {
-      label = new Text({ text: '', style: this.labelStyle });
+      label = new Text({ text: '', style: { ...LABEL_STYLE_OPTS } });
       label.anchor.set(0.5, anchorY);
       this.labelPool.push(label);
       this.screenLayer.addChild(label);
@@ -202,7 +202,7 @@ export class CoopOverlayRenderer {
     this.worldLayer.removeChild(this.worldGraphics);
     this.worldGraphics.destroy();
     this.screenOverlayLayer.removeChild(this.screenLayer);
-    this.screenLayer.destroy({ children: true });
+    this.screenLayer.destroy({ children: true, context: true });
     this.labelPool.length = 0;
   }
 }

@@ -12,6 +12,7 @@ export interface TrailPointOut {
  */
 export class ProjectileTrailBuffer {
   readonly data = new Float32Array(TRAIL_CAPACITY * TRAIL_STRIDE);
+  readonly times = new Float64Array(TRAIL_CAPACITY);
   private head = 0;
   private count = 0;
   private lastTimeS = -Infinity;
@@ -29,6 +30,7 @@ export class ProjectileTrailBuffer {
     this.data[base + 1] = y_M;
     this.data[base + 2] = simTimeS;
     this.data[base + 3] = flag;
+    this.times[this.head] = simTimeS;
 
     this.head = (this.head + 1) % TRAIL_CAPACITY;
     if (this.count < TRAIL_CAPACITY) this.count += 1;
@@ -40,15 +42,17 @@ export class ProjectileTrailBuffer {
     return this.count;
   }
 
+  getSlotIndex(ageOrder: number): number {
+    return (this.head - 1 - ageOrder + TRAIL_CAPACITY * 2) % TRAIL_CAPACITY;
+  }
+
   getSlotOffset(ageOrder: number): number {
-    const idx = (this.head - 1 - ageOrder + TRAIL_CAPACITY * 2) % TRAIL_CAPACITY;
-    return idx * TRAIL_STRIDE;
+    return this.getSlotIndex(ageOrder) * TRAIL_STRIDE;
   }
 
   hasLiveSamples(simTimeS: number, maxAgeS: number): boolean {
     if (this.count === 0) return false;
-    const newestOff = this.getSlotOffset(0);
-    const newestT = this.data[newestOff + 2] ?? -Infinity;
+    const newestT = this.times[this.getSlotIndex(0)] ?? -Infinity;
     return simTimeS >= newestT && simTimeS - newestT < maxAgeS;
   }
 

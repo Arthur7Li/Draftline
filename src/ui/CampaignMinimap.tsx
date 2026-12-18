@@ -72,7 +72,8 @@ function summarizeSelectedPort(port: ReadonlyPortView): string {
   }
   if (port.portType === 'shipyard') {
     const build = port.buildingName !== null ? `${port.buildingName} ${Math.round(port.buildProgress * 100)}%` : 'Slipway Ready';
-    return `${build} • 3× Repair • ${upgrade}`;
+    const mult = getPortTypeSpec('shipyard').repairMultByTier[port.tier];
+    return `${build} • ${mult}× Repair • ${upgrade}`;
   }
   const aliveGuns = port.turrets.filter((t) => t.alive).length;
   return `${aliveGuns}/${port.turrets.length} Bastion Guns • ${upgrade}`;

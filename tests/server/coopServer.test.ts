@@ -61,6 +61,18 @@ function connectTestClient(url: string): Promise<TestClient> {
   });
 }
 
+function httpHead(url: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; bodyLen: number }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method: 'HEAD' }, (res) => {
+      let bodyLen = 0;
+      res.on('data', (chunk) => { bodyLen += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk)); });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, bodyLen }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 function httpGetJson(url: string): Promise<{ status: number; body: Record<string, unknown> }> {
   return new Promise((resolve, reject) => {
     http.get(url, (res) => {
@@ -194,6 +206,51 @@ describe('Co-op Phase 4 Authoritative Auto-Hibernating Realm Server', () => {
       await c1b.close();
     } finally {
       await server2.stop();
+    }
+  });
+
+  it('enforces Batch 1 security hardening: unknown blockId resilience, adminPasscode isolation, HEAD /healthz, backup cooldown & hello token swap', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'draftline-sec-'));
+    tempDirs.push(tmpDir);
+    const server = new CoopRealmServer({
+      host: '127.0.0.1', port: 0, dataDir: tmpDir, distDir: path.join(tmpDir, 'dist'),
+      realmId: 'test_sec_realm', worldSeed: 13579, realmPasscode: 'realm_only',
+    });
+    try {
+      const { port } = await server.start();
+      const head = await httpHead(`http://127.0.0.1:${port}/healthz`);
+      expect(head.status).toBe(200);
+      expect(head.bodyLen).toBe(0);
+      expect(head.headers['x-content-type-options']).toBe('nosniff');
+      expect(head.headers['x-frame-options']).toBe('DENY');
+
+      const c = await connectTestClient(`ws://127.0.0.1:${port}/ws`);
+      c.send({ type: 'hello', identity: { playerToken: 'sec_tok_1', callsign: 'Sec-1', colorHex: SQUADRON_COLORS[0]!.hex, passcode: 'realm_only' } });
+      await c.waitFor((m) => m.type === 'welcome');
+
+      // Unknown blockId must not crash server
+      c.send({ type: 'command', cmd: { type: 'unlock_block', blockId: 'bogus:missing_block' } });
+      // admin_reset_realm without configured adminPasscode must reject realmPasscode
+      c.send({ type: 'admin_reset_realm', passcode: 'realm_only' });
+      const unauthErr = await c.waitFor((m) => m.type === 'error' && m.code === 'UNAUTHORIZED');
+      expect(unauthErr.type).toBe('error');
+
+      // Immediate second request_backup hits rate limit
+      c.send({ type: 'request_backup' });
+      await c.waitFor((m) => m.type === 'backup_data');
+      c.send({ type: 'request_backup' });
+      const rateErr = await c.waitFor((m) => m.type === 'error' && m.code === 'RATE_LIMITED');
+      expect(rateErr.type).toBe('error');
+
+      // Re-authenticating with a second playerToken disconnects the first token cleanly so closing hibernates server
+      c.send({ type: 'hello', identity: { playerToken: 'sec_tok_2', callsign: 'Sec-2', colorHex: SQUADRON_COLORS[1]!.hex, passcode: 'realm_only' } });
+      await c.waitFor((m) => m.type === 'welcome' && m.playerId === 'sec_tok_2');
+      await c.close();
+      await new Promise((r) => setTimeout(r, 80));
+      expect(server.getOnlineCount()).toBe(0);
+      expect(server.isHibernating()).toBe(true);
+    } finally {
+      await server.stop();
     }
   });
 });

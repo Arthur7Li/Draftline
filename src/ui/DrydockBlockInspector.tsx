@@ -68,7 +68,7 @@ export function DrydockBlockInspector({
         <CicTabs
           items={factionTabs}
           value={editor.activeFaction}
-          onChange={(fid) => editor.setActiveFaction(fid)}
+          onChange={(fid) => editor.setActiveFaction(fid, true, progression?.unlockedBlockIds)}
           variant="segmented"
           size="xs"
           fullWidth

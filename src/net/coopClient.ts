@@ -22,11 +22,14 @@ export class CoopClient {
   private rttMs: number | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly disconnectListeners = new Set<(reason: string) => void>();
+  private readonly welcomeListeners = new Set<() => void>();
 
   private lastWsUrl: string | null = null;
   private lastIdentity: CoopPlayerIdentity | null = null;
   private manualDisconnect = false;
   private reconnectTimer: number | null = null;
+  private connectTimer: number | null = null;
+  private connectEpoch = 0;
 
   private inputSeq = 0;
   private throttle = 0;
@@ -47,10 +50,14 @@ export class CoopClient {
 
   subscribeStatus(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   onDisconnect(fn: (reason: string) => void): () => void { this.disconnectListeners.add(fn); return () => this.disconnectListeners.delete(fn); }
+  onWelcome(fn: () => void): () => void { this.welcomeListeners.add(fn); return () => this.welcomeListeners.delete(fn); }
   private emit(): void { for (const fn of this.listeners) fn(); }
 
   private clearReconnectTimer(): void {
     if (this.reconnectTimer !== null) { window.clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+  }
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) { window.clearTimeout(this.connectTimer); this.connectTimer = null; }
   }
 
   connect(wsUrl: string, identity: CoopPlayerIdentity): Promise<void> {
@@ -66,6 +73,7 @@ export class CoopClient {
   }
 
   private openSocketAttempt(wsUrl: string, identity: CoopPlayerIdentity, isInitial: boolean): Promise<void> {
+    const epoch = ++this.connectEpoch;
     return new Promise((resolve, reject) => {
       let settled = false;
       let socket: WebSocket;
@@ -79,32 +87,36 @@ export class CoopClient {
       }
       this.ws = socket;
 
+      this.clearConnectTimer();
       const timer = window.setTimeout(() => {
-        if (settled) return;
+        if (settled || epoch !== this.connectEpoch || this.ws !== socket) return;
         settled = true;
+        this.connectTimer = null;
         this.ws = null;
         try { socket.close(); } catch { /* ignore */ }
         if (isInitial) { this.status = 'error'; this.lastError = 'Connection timed out'; this.emit(); }
         reject(new Error('Connection timed out'));
       }, CONNECT_TIMEOUT_MS);
+      this.connectTimer = timer;
 
       const failBeforeWelcome = (reason: string) => {
         if (settled) return;
         settled = true;
+        if (this.connectTimer === timer) this.connectTimer = null;
         window.clearTimeout(timer);
-        this.ws = null;
+        if (epoch === this.connectEpoch && this.ws === socket) this.ws = null;
         try { socket.close(); } catch { /* ignore */ }
-        if (isInitial) { this.status = 'error'; this.lastError = reason; this.emit(); }
+        if (isInitial && epoch === this.connectEpoch) { this.status = 'error'; this.lastError = reason; this.emit(); }
         reject(new Error(reason));
       };
 
       socket.addEventListener('open', () => {
-        if (this.ws !== socket) return;
+        if (epoch !== this.connectEpoch || this.ws !== socket) return;
         this.send({ type: 'hello', identity });
       });
 
       socket.addEventListener('message', (ev) => {
-        if (this.ws !== socket || typeof ev.data !== 'string') return;
+        if (epoch !== this.connectEpoch || this.ws !== socket || typeof ev.data !== 'string') return;
         let json: unknown;
         try { json = JSON.parse(ev.data); } catch { return; }
         const parsed = CoopServerMsgSchema.safeParse(json);
@@ -122,7 +134,8 @@ export class CoopClient {
           this.worldState.applyWelcome(msg);
           this.status = 'connected'; this.lastError = null;
           this.lastRttProbeMs = 0;
-          if (!settled) { settled = true; window.clearTimeout(timer); resolve(); }
+          if (!settled) { settled = true; if (this.connectTimer === timer) this.connectTimer = null; window.clearTimeout(timer); resolve(); }
+          for (const fn of this.welcomeListeners) fn();
           this.emit();
           return;
         }
@@ -146,7 +159,10 @@ export class CoopClient {
       });
 
       socket.addEventListener('close', (ev) => {
-        if (this.ws !== socket) return;
+        if (epoch !== this.connectEpoch || this.ws !== socket) {
+          if (!settled) { window.clearTimeout(timer); failBeforeWelcome(ev.reason || 'Superseded'); }
+          return;
+        }
         this.ws = null;
         const reason = ev.reason || 'Disconnected from Realm';
         if (!settled) { failBeforeWelcome(reason); return; }
@@ -154,22 +170,22 @@ export class CoopClient {
           this.finishDisconnect(reason);
           return;
         }
-        this.attemptReconnect(0, reason);
+        this.attemptReconnect(0, reason, epoch);
       });
 
       socket.addEventListener('error', () => {
-        if (this.ws !== socket || settled) return;
+        if (epoch !== this.connectEpoch || this.ws !== socket || settled) return;
         failBeforeWelcome('Unable to reach Realm server');
       });
     });
   }
 
-  private attemptReconnect(attemptIdx: number, reason: string): void {
+  private attemptReconnect(attemptIdx: number, reason: string, epoch: number): void {
     const delayMs = RECONNECT_DELAYS_MS[attemptIdx];
     const url = this.lastWsUrl;
     const id = this.lastIdentity;
-    if (delayMs === undefined || url === null || id === null || this.manualDisconnect || this.disposed) {
-      this.finishDisconnect(reason);
+    if (epoch !== this.connectEpoch || delayMs === undefined || url === null || id === null || this.manualDisconnect || this.disposed) {
+      if (epoch === this.connectEpoch) this.finishDisconnect(reason);
       return;
     }
     this.status = 'connecting';
@@ -177,9 +193,9 @@ export class CoopClient {
     this.clearReconnectTimer();
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.manualDisconnect || this.disposed) return;
+      if (epoch !== this.connectEpoch || this.manualDisconnect || this.disposed) return;
       void this.openSocketAttempt(url, id, false).catch(() => {
-        if (!this.manualDisconnect && !this.disposed) this.attemptReconnect(attemptIdx + 1, reason);
+        if (!this.manualDisconnect && !this.disposed) this.attemptReconnect(attemptIdx + 1, reason, this.connectEpoch);
       });
     }, delayMs);
   }
@@ -235,7 +251,9 @@ export class CoopClient {
   getOverlayData(): CoopOverlayData { return this.worldState.getOverlayData(); }
 
   disconnect(restoreLocalMods = true): void {
+    this.connectEpoch += 1;
     this.manualDisconnect = true;
+    this.clearConnectTimer();
     this.clearReconnectTimer();
     const socket = this.ws; this.ws = null;
     if (socket !== null) { try { socket.close(1000, 'Client disconnect'); } catch { /* ignore */ } }
@@ -250,5 +268,6 @@ export class CoopClient {
     this.disconnect(true);
     this.listeners.clear();
     this.disconnectListeners.clear();
+    this.welcomeListeners.clear();
   }
 }

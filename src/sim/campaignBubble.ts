@@ -14,9 +14,12 @@ export interface FleetRecord {
   readonly arsenalFaction?: ArsenalFactionId;
   readonly isElite: boolean;
   readonly isGrandArmada?: boolean;
+  readonly isSuperFlagship?: boolean;
+  flagshipStripped?: boolean;
+  scaledForCoop?: boolean;
   readonly tier: 1 | 2 | 3;
   readonly waypoints: readonly CampaignWaypoint[];
-  readonly templateBlueprintIds?: readonly string[];
+  templateBlueprintIds?: readonly string[];
   blueprints: ShipBlueprint[];
   activeShipIds: number[];
   x_M: number;
@@ -121,7 +124,11 @@ export function stepFleetRecords(
       }
     } else if (f.state === 'cleared') {
       f.respawnTimerS += dt;
-      if (f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && f.missionType === 'patrol' && Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > DESPAWN_RADIUS_M) {
+      if (
+        f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && f.missionType === 'patrol'
+        && !f.id.startsWith('yard_') && !f.id.startsWith('counter_attack_') && !f.id.startsWith('grand_armada_')
+        && Math.hypot(f.x_M - focusX_M, f.y_M - focusY_M) > DESPAWN_RADIUS_M
+      ) {
         if (f.templateBlueprintIds !== undefined && f.templateBlueprintIds.length > 0) {
           f.blueprints = f.templateBlueprintIds.map(lookupBlueprintById);
         }
@@ -199,7 +206,10 @@ export function reconcileActiveBubble(
           const aliveShip = liveShips.find((ls) => ls.id === id);
           if (aliveShip !== undefined) survivingBps.push(aliveShip.blueprint);
         }
-        if (survivingBps.length > 0) f.blueprints = survivingBps;
+        if (survivingBps.length > 0) {
+          f.blueprints = survivingBps;
+          if (!f.flagshipAlive) f.flagshipStripped = true;
+        }
       }
       for (const id of f.activeShipIds) {
         if (id !== flagshipId) host.removeShip(id);
@@ -233,7 +243,7 @@ export function reconcileActiveBubble(
       for (let bIdx = 0; bIdx < f.blueprints.length; bIdx += 1) {
         const bp = f.blueprints[bIdx];
         if (bp === undefined) continue;
-        if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && !f.flagshipAlive) continue;
+        if (bIdx === 0 && (f.missionType === 'counter_attack' || f.missionType === 'grand_armada') && !f.flagshipAlive && !f.flagshipStripped) continue;
         const offset = (bIdx - (f.blueprints.length - 1) * 0.5) * 26;
         const spot = findNearestClearSpot(
           f.x_M - Math.sin(f.headingRad) * offset, f.y_M + Math.cos(f.headingRad) * offset,

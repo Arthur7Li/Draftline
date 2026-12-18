@@ -1,4 +1,4 @@
-import { DIR_DX, DIR_DY, getBlockDef, getWedgeVertices } from '../data/blocks';
+import { DIR_DX, DIR_DY, getBlockDef, getWedgeVertices, hasBlockDef } from '../data/blocks';
 import { ShipBlueprintSchema, type BlueprintBlock, type ShipBlueprint } from '../schemas/blueprint';
 import { computeSmartBlockRotation, mirrorRotationAcrossSpine } from './blueprintStamp';
 import { CELL_SIZE_M, HYDRO_LIN_FWD, HYDRO_QUAD_FWD, THRUSTER_REVERSE_RATIO } from './constants';
@@ -228,7 +228,7 @@ export function computeBlueprintPoints(bp: ShipBlueprint): number {
   let pts = 0;
   for (let i = 0; i < bp.blocks.length; i += 1) {
     const b = bp.blocks[i];
-    if (b !== undefined) pts += getBlockDef(b.blockId).pointCost;
+    if (b !== undefined && hasBlockDef(b.blockId)) pts += getBlockDef(b.blockId).pointCost;
   }
   return pts;
 }

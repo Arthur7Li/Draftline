@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CoopRealmSaveSchema, type CoopRealmSave } from '../schemas/coop';
 import { CicBadge } from './theme/CicBadge';
 import { CicButton } from './theme/CicButton';
@@ -18,6 +18,12 @@ export function CoopAdminModal({ realmId, onRestore, onReset, onClose }: CoopAdm
   const [fileLabel, setFileLabel] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -45,14 +51,14 @@ export function CoopAdminModal({ realmId, onRestore, onReset, onClose }: CoopAdm
   };
 
   const handleRestore = () => {
-    if (passcode.trim().length === 0) { setStatusMsg('Enter ADMIN_PASSCODE (or REALM_PASSCODE if unset).'); return; }
+    if (passcode.trim().length === 0) { setStatusMsg('Enter server ADMIN_PASSCODE.'); return; }
     if (loadedSave === null) { setStatusMsg('Choose a valid Realm .json backup first.'); return; }
     onRestore(passcode.trim(), loadedSave);
     setStatusMsg('Restore command transmitted to server.');
   };
 
   const handleReset = () => {
-    if (passcode.trim().length === 0) { setStatusMsg('Enter ADMIN_PASSCODE (or REALM_PASSCODE if unset).'); return; }
+    if (passcode.trim().length === 0) { setStatusMsg('Enter server ADMIN_PASSCODE.'); return; }
     if (!confirmReset) { setConfirmReset(true); return; }
     const trimmed = seedInput.trim();
     const seedNum = trimmed.length > 0 && Number.isInteger(Number(trimmed)) ? Number(trimmed) : undefined;

@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { getRegistryRevision } from '../data/blocks';
 import type { ReadonlyPortView, ReadonlyWorldState } from '../sim/worldTypes';
+import { isCircleVisible, type CameraBounds } from './cameraBounds';
 import { drawIslandsAndSeawalls } from './islandArt';
 import { drawStaticPorts, getPortFactionColor } from './portArt';
 
@@ -9,11 +10,13 @@ function drawDynamicPortOverlays(
   ports: readonly ReadonlyPortView[],
   simTimeS: number,
   colorblind: boolean,
+  camBounds?: CameraBounds,
 ): void {
   g.clear();
   for (let i = 0; i < ports.length; i += 1) {
     const port = ports[i];
     if (port === undefined) continue;
+    if (camBounds !== undefined && !isCircleVisible(camBounds, port.x_M, port.y_M, port.radius_M + 24)) continue;
     const color = getPortFactionColor(port.faction, colorblind);
     const rCore = port.portType === 'home' ? 15.5 : port.portType === 'defense' ? 7.6 : 6.2;
 
@@ -24,7 +27,7 @@ function drawDynamicPortOverlays(
     if (port.portType === 'shipyard' && port.buildProgress > 0.02) {
       g.beginPath();
       g.arc(port.x_M, port.y_M, rCore + 4.8, -Math.PI * 0.5, -Math.PI * 0.5 + port.buildProgress * Math.PI * 2);
-      g.stroke({ width: 0.7, color: port.faction === 'player' ? 0x67e8f9 : 0xf87171, alpha: 0.9 });
+      g.stroke({ width: 0.7, color, alpha: 0.9 });
     }
     if (port.upgradeCostC !== null && port.upgradeInvestedC > 0) {
       const frac = Math.min(1, port.upgradeInvestedC / port.upgradeCostC);
@@ -60,7 +63,7 @@ function drawDynamicPortOverlays(
     if (port.faction !== 'player' && port.captureProgress > 0.01) {
       g.beginPath();
       g.arc(port.x_M, port.y_M, port.radius_M + 2.8, -Math.PI * 0.5, -Math.PI * 0.5 + port.captureProgress * Math.PI * 2);
-      g.stroke({ width: 1.4, color: port.captureState === 'contested' ? 0xf59e0b : 0x38bdf8, alpha: 0.92 });
+      g.stroke({ width: 1.4, color: port.captureState === 'contested' ? 0xf59e0b : getPortFactionColor('player', colorblind), alpha: 0.92 });
     }
     if (port.captureState === 'contested') {
       const pulseAlpha = 0.45 + 0.45 * Math.sin(simTimeS * 8);
@@ -88,6 +91,7 @@ export class TerrainRenderer {
   private drawnPortRegistryRev = -1;
   private drawnPortColorblind = false;
   private drawnDynamicRevision = -1;
+  private drawnDynamicTimeS = -1;
   private dynamicHadAnim = false;
   private colorblindTeams = false;
 
@@ -112,6 +116,7 @@ export class TerrainRenderer {
     this.drawnPortRevision = -1;
     this.drawnPortRegistryRev = -1;
     this.drawnDynamicRevision = -1;
+    this.drawnDynamicTimeS = -1;
     this.dynamicHadAnim = false;
     this.islandGraphics.clear();
     this.portStaticGraphics.clear();
@@ -120,7 +125,7 @@ export class TerrainRenderer {
     this.portShadowGraphics.clear();
   }
 
-  render(state: ReadonlyWorldState): void {
+  render(state: ReadonlyWorldState, camBounds?: CameraBounds): void {
     if (this.drawnTerrainRevision !== state.terrainRevision) {
       this.drawnTerrainRevision = state.terrainRevision;
       drawIslandsAndSeawalls(this.islandGraphics, this.islandShadowGraphics, state.obstacles, state.arenaBounds);
@@ -155,10 +160,12 @@ export class TerrainRenderer {
         break;
       }
     }
-    if (this.drawnDynamicRevision !== state.portRevision || needsAnim || this.dynamicHadAnim) {
+    const needsFrameRedraw = (needsAnim && (!state.paused || this.drawnDynamicTimeS !== state.simTimeS)) || this.dynamicHadAnim;
+    if (this.drawnDynamicRevision !== state.portRevision || needsFrameRedraw) {
       this.drawnDynamicRevision = state.portRevision;
+      this.drawnDynamicTimeS = state.simTimeS;
       this.dynamicHadAnim = needsAnim;
-      drawDynamicPortOverlays(this.portDynamicGraphics, state.ports, state.simTimeS, this.colorblindTeams);
+      drawDynamicPortOverlays(this.portDynamicGraphics, state.ports, state.simTimeS, this.colorblindTeams, camBounds);
     }
   }
 
@@ -167,6 +174,6 @@ export class TerrainRenderer {
     this.terrainShadowLayer.removeChild(this.islandShadowGraphics, this.portShadowGraphics);
     this.islandShadowGraphics.destroy();
     this.portShadowGraphics.destroy();
-    this.rootLayer.destroy({ children: true });
+    this.rootLayer.destroy({ children: true, context: true });
   }
 }

@@ -225,6 +225,7 @@ export function evaluateEnvironment(
     }
   } else {
     out.lightningFlash = 0;
+    out.lightningTriggerId = 0;
   }
 
   return out;

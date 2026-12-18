@@ -9,7 +9,7 @@ import {
 } from './regrowth';
 import { findAliveSlotAtWorldPoint as findSlotAtPoint } from './shipHitTest';
 import {
-  createShipAiMemory, type AiRole, type AiState, type ColliderRegistryCallbacks,
+  areSlotsStructurallyConnected, createShipAiMemory, type AiRole, type AiState, type ColliderRegistryCallbacks,
   type FactionId, type MutableShipView, packGridCoord, type ReadonlyShipView,
   type ShipAiMemory, type ShipSlot,
 } from './shipTypes';
@@ -196,17 +196,26 @@ export class Ship {
 
   repairAll(): void { if (!this.disposed) repairAllShipSlots(this, this.regrowth); }
 
-  /** Updates live weapon fire-group bindings and ship metadata without resetting hull damage or physics. */
+  /** Updates live weapon fire-group bindings and ship name without replacing hull/block structure. */
   applyBlueprintWeaponBindings(blueprint: ShipBlueprint): void {
     if (this.disposed) return;
     const byCoord = new Map<number, BlueprintBlock>();
     for (let i = 0; i < blueprint.blocks.length; i += 1) { const b = blueprint.blocks[i]; if (b !== undefined) byCoord.set(packGridCoord(b.gx, b.gy), b); }
     for (let i = 0; i < this.slots.length; i += 1) {
-      const slot = this.slots[i]; if (slot === undefined) continue;
+      const slot = this.slots[i];
+      if (slot === undefined) continue;
       const match = byCoord.get(packGridCoord(slot.gx, slot.gy));
-      if (match !== undefined) slot.fireGroup = resolveBlockWeaponGroup(slot.def, match.fireGroup);
+      if (match !== undefined && match.blockId === slot.def.id) slot.fireGroup = resolveBlockWeaponGroup(slot.def, match.fireGroup);
     }
-    this.blueprint = blueprint; this.view.blueprintId = blueprint.id; this.view.name = blueprint.name; this.bumpHullRevision();
+    const nextBlocks = this.blueprint.blocks.map((orig) => {
+      const match = byCoord.get(packGridCoord(orig.gx, orig.gy));
+      if (match === undefined || match.blockId !== orig.blockId) return orig;
+      return { ...orig, ...(match.fireGroup !== undefined ? { fireGroup: match.fireGroup } : {}) };
+    });
+    const cleanName = blueprint.name.trim().slice(0, 64) || this.blueprint.name;
+    this.blueprint = { ...this.blueprint, name: cleanName, blocks: nextBlocks };
+    this.view.name = cleanName;
+    this.bumpHullRevision();
   }
 
   /** Preserves per-block integrity, cooldowns, and motion onto matching blocks after an undocked refit. */
@@ -230,11 +239,17 @@ export class Ship {
     const visited = new Set<number>([0]);
     const queue = [0];
     for (let head = 0; head < queue.length; head += 1) {
-      const sl = this.slots[queue[head]!];
+      const idx = queue[head];
+      if (idx === undefined) continue;
+      const sl = this.slots[idx];
       if (sl === undefined || !sl.alive) continue;
       for (let d = 0; d < 4; d += 1) {
-        const nIdx = sl.neighbors[d]!;
-        if (nIdx >= 0 && !visited.has(nIdx) && this.slots[nIdx]?.alive) { visited.add(nIdx); queue.push(nIdx); }
+        const nIdx = sl.neighbors[d];
+        if (nIdx === undefined || nIdx < 0 || visited.has(nIdx)) continue;
+        const neighbor = this.slots[nIdx];
+        if (neighbor !== undefined && neighbor.alive && areSlotsStructurallyConnected(sl, d, neighbor)) {
+          visited.add(nIdx); queue.push(nIdx);
+        }
       }
     }
     for (let i = this.slots.length - 1; i >= 1; i -= 1) if (this.slots[i]?.alive && !visited.has(i)) this.detachSlotCollider(i);
@@ -243,9 +258,11 @@ export class Ship {
   exportSlotDamage(): number[] { return this.slots.map((s) => (s.alive ? s.hp : 0)); }
   importSlotDamage(hps: readonly number[]): void {
     for (let i = this.slots.length - 1; i >= 1; i -= 1) {
-      const hp = hps[i]; if (hp === undefined) continue;
+      const hp = hps[i];
+      const slot = this.slots[i];
+      if (hp === undefined || slot === undefined) continue;
       if (hp <= 0) this.detachSlotCollider(i);
-      else this.slots[i]!.hp = Math.min(this.slots[i]!.def.maxHp, hp);
+      else slot.hp = Math.min(slot.def.maxHp, hp);
     }
     if ((hps[0] ?? 1) > 0 && this.slots[0] !== undefined) this.slots[0].hp = Math.min(this.slots[0].def.maxHp, hps[0] ?? this.slots[0].def.maxHp);
     this.pruneUnreachableSlots(); this.recomputeMassProperties(); this.bumpHullRevision();

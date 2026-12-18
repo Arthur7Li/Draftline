@@ -96,4 +96,13 @@ describe('wakeTrail: Pure Ring Buffer & Kelvin Wake Geometry', () => {
     expect(isWakeSegmentContinuous(2, 0, 10.5, 0, 0, 10.0)).toBe(false);
     expect(isWakeSegmentContinuous(2, 0, 9.9, 0, 0, 10.0)).toBe(false);
   });
+
+  it('preserves Float64 timestamps for values that round up in Float32 (0.1, 10.1, 300000.1)', () => {
+    const buf = new WakeTrailBuffer();
+    for (const t of [0.1, 10.1, 300000.1]) {
+      expect(buf.record(1, 2, 1, 0, 12, t, 2.0)).toBe(true);
+      expect(buf.times[buf.getSlotIndex(0)]).toBe(t);
+      expect(buf.hasLiveSamples(t, 8.0)).toBe(true);
+    }
+  });
 });

@@ -75,4 +75,13 @@ describe('computeWindDriftedPos', () => {
     expect(out.x_M).toBe(100);
     expect(out.y_M).toBe(50);
   });
+
+  it('preserves Float64 timestamps for values that round up in Float32', () => {
+    const buf = new ProjectileTrailBuffer();
+    for (const t of [0.1, 10.1, 300000.1]) {
+      expect(buf.record(5, 6, t, 1, 0.02)).toBe(true);
+      expect(buf.times[buf.getSlotIndex(0)]).toBe(t);
+      expect(buf.hasLiveSamples(t, 1.5)).toBe(true);
+    }
+  });
 });

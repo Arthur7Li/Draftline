@@ -189,7 +189,8 @@ export class PortEcosystem {
         const winProbA = powA / Math.max(1, powA + powB);
         const aWinsExchange = prng.next() < winProbA;
         const loser = aWinsExchange ? b : a;
-        if (loser.blueprints.length > (loser.isGrandArmada ? 1 : 0)) loser.blueprints.pop();
+        const floor = loser.isGrandArmada || loser.isSuperFlagship ? 1 : 0;
+        if (loser.blueprints.length > floor) loser.blueprints.pop();
         if (loser.blueprints.length === 0) {
           loser.state = 'cleared';
           loser.respawnTimerS = 0;
@@ -209,7 +210,8 @@ export class PortEcosystem {
         const f = fleets[i];
         if (f === undefined || f.state !== 'dormant' || f.faction === port.faction) continue;
         if (Math.hypot(f.x_M - port.x_M, f.y_M - port.y_M) > DEFENSE_PORT_ENGAGE_M) continue;
-        if (prng.next() < 0.45 && f.blueprints.length > (f.isGrandArmada ? 1 : 0)) f.blueprints.pop();
+        const floor = f.isGrandArmada || f.isSuperFlagship ? 1 : 0;
+        if (prng.next() < 0.45 && f.blueprints.length > floor) f.blueprints.pop();
         if (f.blueprints.length === 0) { f.state = 'cleared'; f.respawnTimerS = 0; }
         this.pushBlip(port.x_M, port.y_M, port.faction);
       }

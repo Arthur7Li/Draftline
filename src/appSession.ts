@@ -50,14 +50,9 @@ export class AppSession {
   private world: GameWorldHandle | null = null;
   private worldInstanceId = 0;
   private screen: AppScreen = 'menu';
-  private chartOpen = false;
-  private settingsOpen = false;
-  private devConsoleOpen = false;
-  private hudModalOpen = false;
-  private worldPauseLocked = false;
-  private wasPausedBeforeDrydock = false;
-  private wasPausedBeforeModal = false;
-  private hadFlagship = false;
+  private chartOpen = false; private settingsOpen = false; private devConsoleOpen = false;
+  private hudModalOpen = false; private worldPauseLocked = false;
+  private wasPausedBeforeDrydock = false; private wasPausedBeforeModal = false; private hadFlagship = false;
   private savedSkirmishCam = { x: 0, y: 0, ppm: 10, follow: true };
   private savedDrydockCam = { x: 0, y: 0, ppm: 24 };
   private accumulatorS = 0;
@@ -90,8 +85,7 @@ export class AppSession {
   getSnapshot(): SessionSnapshot {
     return {
       screen: this.screen, world: this.world, worldInstanceId: this.worldInstanceId, chartOpen: this.chartOpen,
-      settingsOpen: this.settingsOpen, devConsoleOpen: this.devConsoleOpen, graphicsSettings: this.graphicsSettings,
-      lastDisconnectNotice: this.lastDisconnectNotice,
+      settingsOpen: this.settingsOpen, devConsoleOpen: this.devConsoleOpen, graphicsSettings: this.graphicsSettings, lastDisconnectNotice: this.lastDisconnectNotice,
     };
   }
   dismissDisconnectNotice = (): void => { this.lastDisconnectNotice = null; this.emit(); };
@@ -153,12 +147,16 @@ export class AppSession {
   };
   joinCoopRealm = async (serverUrl: string, identity: CoopPlayerIdentity): Promise<void> => {
     const client = new CoopClient();
-    await client.connect(serverUrl, identity);
-    this.lastDisconnectNotice = null;
     const adapter = new CoopWorldAdapter(client);
+    let disconnectedBeforeLaunch: string | null = null;
     client.onDisconnect((reason) => {
       if (this.world === adapter) { this.lastDisconnectNotice = reason; this.backToMenu(); }
+      else disconnectedBeforeLaunch = reason;
     });
+    client.onWelcome(() => { if (this.world === adapter) { this.editor.sanitizeForRegistry(); this.emit(); } });
+    await client.connect(serverUrl, identity);
+    if (disconnectedBeforeLaunch !== null) { adapter.dispose(); throw new Error(disconnectedBeforeLaunch); }
+    this.lastDisconnectNotice = null;
     client.stepFrame(performance.now());
     this.editor.setActiveFaction('coalition'); this.editor.sanitizeForRegistry();
     this.launchWorld(adapter, 9);
@@ -222,7 +220,11 @@ export class AppSession {
     this.savedDrydockCam = { x: cam.centerX_M, y: cam.centerY_M, ppm: cam.pixelsPerMeter };
     this.editorController.setEnabled(false); this.editorRenderer.setVisible(false);
     this.viewport.setMode('skirmish'); this.sceneRenderer.setVisible(true);
-    if (this.world.coop !== undefined) this.world.coop.setDrydock(false);
+    if (this.world.coop !== undefined) {
+      this.world.coop.setDrydock(false);
+      const latestSeq = this.world.getState().visualEvents.latestSeq;
+      this.sceneRenderer.syncEventCursor(latestSeq); this.audioEngine.syncCursorToLatest(latestSeq);
+    }
 
     const changed = launchBp !== null && (!structureSame || !exactSame);
     if (changed) {
@@ -241,6 +243,12 @@ export class AppSession {
     this.world.enqueueCommand({ type: 'spawn_blueprint_ship', blueprint: bp, faction }); this.world.drainCommands();
   };
 
+  private pollCoopPingAudio(pings: readonly { readonly id: number; readonly playerId: string }[], localPlayerId: string): void {
+    for (const pg of pings) if (pg.id > this.lastSeenCoopPingId) {
+      this.lastSeenCoopPingId = pg.id; if (pg.playerId !== localPlayerId) this.audioEngine.playUiSound('confirm');
+    }
+  }
+
   stepFrame(nowMs: number, frameDeltaS: number): void {
     const clampedDt = Math.min(frameDeltaS, MAX_FRAME_DELTA_S);
     if (this.screen === 'playing' && this.world !== null) {
@@ -249,33 +257,28 @@ export class AppSession {
       if (current.flagship !== null) this.viewport.updateFollowTarget(current.flagship.x_M, current.flagship.y_M);
       this.inputController.syncFrameAim();
 
-      let state = current;
-      let lagS = 0;
+      let state = current; let lagS = 0; let renderAlpha = 1;
+      let coopOverlay: ReturnType<NonNullable<typeof this.world.coop>['getOverlayData']> | null = null;
       if (this.world.coop !== undefined) {
         state = this.world.coop.stepClient(nowMs);
-        const overlay = this.world.coop.getOverlayData();
-        for (const pg of overlay.pings) {
-          if (pg.id > this.lastSeenCoopPingId) { this.lastSeenCoopPingId = pg.id; if (pg.playerId !== overlay.localPlayerId) this.audioEngine.playUiSound('confirm'); }
-        }
-        this.sceneRenderer.render(state, 1, overlay);
+        coopOverlay = this.world.coop.getOverlayData();
+        this.pollCoopPingAudio(coopOverlay.pings, coopOverlay.localPlayerId);
       } else {
         this.accumulatorS += clampedDt;
         while (this.accumulatorS >= FIXED_DT) { this.world.advanceTick(); this.accumulatorS -= FIXED_DT; }
         state = this.world.getState();
-        const alpha = state.paused ? 1 : Math.max(0, Math.min(1, this.accumulatorS / FIXED_DT));
-        lagS = (1 - alpha) * FIXED_DT;
+        renderAlpha = state.paused ? 1 : Math.max(0, Math.min(1, this.accumulatorS / FIXED_DT));
+        lagS = (1 - renderAlpha) * FIXED_DT;
         if (state.mode === 'campaign' && state.progression !== null) {
           const dockedNow = state.dockedPortName !== null; const portsNow = state.progression.portsControlled; const victoryNow = state.progression.victory.phase;
-          if ((dockedNow && !this.lastAutosaveDocked) || portsNow > this.lastAutosavePorts || (victoryNow === 'victory' && this.lastAutosaveVictoryPhase !== 'victory')) {
-            this.quickAutosave();
-          }
+          if ((dockedNow && !this.lastAutosaveDocked) || portsNow > this.lastAutosavePorts || (victoryNow === 'victory' && this.lastAutosaveVictoryPhase !== 'victory')) this.quickAutosave();
           this.lastAutosaveDocked = dockedNow; this.lastAutosavePorts = portsNow; this.lastAutosaveVictoryPhase = victoryNow;
         }
-        this.sceneRenderer.render(state, alpha);
       }
       if (this.hadFlagship && state.flagship === null) this.viewport.setFollowEnabled(false);
       this.hadFlagship = state.flagship !== null;
       if (state.flagship !== null) this.viewport.updateFollowTarget(state.flagship.x_M - state.flagship.vx_MS * lagS, state.flagship.y_M - state.flagship.vy_MS * lagS);
+      this.sceneRenderer.render(state, renderAlpha, coopOverlay);
       this.audioEngine.step(state, this.screen, this.viewport.getCameraView(), this.sceneRenderer.getEnvironmentState(), this.chartOpen);
       this.viewport.render(state);
     } else if (this.screen === 'drydock' && this.world !== null) {
@@ -284,9 +287,7 @@ export class AppSession {
       this.editorController.updateFramePan(clampedDt);
       this.editorRenderer.render(this.editor, this.editorController.getOverlayState(), nowMs * 0.001);
       this.viewport.render(this.world.getState());
-    } else {
-      this.audioEngine.step(null, this.screen, this.viewport.getCameraView(), this.sceneRenderer.getEnvironmentState(), false);
-    }
+    } else this.audioEngine.step(null, this.screen, this.viewport.getCameraView(), this.sceneRenderer.getEnvironmentState(), false);
   }
 
   destroy(): void {

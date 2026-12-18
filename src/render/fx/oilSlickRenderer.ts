@@ -130,6 +130,6 @@ export class OilSlickRenderer {
   }
 
   destroy(): void {
-    this.layer.destroy({ children: true });
+    this.layer.destroy({ children: true, context: true });
   }
 }

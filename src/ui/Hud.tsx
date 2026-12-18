@@ -87,10 +87,11 @@ export function Hud({
   const isTheater = isCampaign || isCoop;
   const prog = snap.progression;
   const showVictory = isCampaign && prog !== null && prog.victory.phase === 'victory' && !prog.victory.dismissed;
+  const showCoopRespawn = isCoop && snap.ship === null && (snap.coop?.hasReceivedSnapshot ?? false);
   useEffect(() => {
-    onModalPaused(showSaves || showVictory);
+    onModalPaused(showSaves || showVictory || showCoopAdmin || showCoopRespawn);
     return () => onModalPaused(false);
-  }, [showSaves, showVictory, onModalPaused]);
+  }, [showSaves, showVictory, showCoopAdmin, showCoopRespawn, onModalPaused]);
 
   return (
     <div className="flex items-start gap-3 p-3">
@@ -264,7 +265,7 @@ export function Hud({
           onOpenAdmin={() => setShowCoopAdmin(true)}
         />
       )}
-      {isCoop && snap.ship === null && (snap.coop?.hasReceivedSnapshot ?? false) && (
+      {showCoopRespawn && (
         <CoopRespawnModal ports={snap.state.ports} onRespawnAtPort={(portId) => { world.coop?.sendRespawnAtPort(portId); viewport.setFollowEnabled(true); refresh(); }} onOpenDrydock={onOpenDrydock} />
       )}
       {isCoop && showCoopAdmin && snap.coop !== null && (

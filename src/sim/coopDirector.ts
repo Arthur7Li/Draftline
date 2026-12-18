@@ -105,6 +105,13 @@ export class CoopDirector {
   getPings(): readonly CoopTacticalPing[] { return this.pings; }
   getActiveCapturePort(): ReadonlyActiveCaptureView | null { return this.activeCapturePort; }
   pushDiscoveredChunks(chunks: readonly NetChunkPayload[]): void { if (chunks.length > 0) this.newlyDiscoveredChunks.push(...chunks); }
+  streamNow(host: CoopDirectorHost, players: CoopPlayerManager): void {
+    const disc = this.chunks.updateStreaming(players.getOnlineFocusPoints(host.getShips()), this.buildChunkHost(host));
+    if (disc.length === 0) return;
+    this.newlyDiscoveredChunks.push(...disc);
+    const ports = host.getMutablePorts();
+    this.progression.setPortCounts(ports.filter((p) => p.faction === 'player').length, ports.length);
+  }
   drainDiscoveredChunks(): NetChunkPayload[] { return this.newlyDiscoveredChunks.splice(0, this.newlyDiscoveredChunks.length); }
 
   addPing(playerId: string, callsign: string, colorHex: number, kind: CoopPingKind, x_M: number, y_M: number, simTimeS: number): CoopTacticalPing {
@@ -204,6 +211,7 @@ export class CoopDirector {
       (ship, val, isWreck) => players.addSalvageForShip(ship.id, val, !isWreck, this.progression),
       (s) => this.logistics.canHarvesterAccept(s, this.fleets),
       (shipId, val) => this.logistics.tryPickupOrbForHarvester(this.fleets, shipId, val),
+      this.progression.getSalvageYieldMult(),
     );
     this.logistics.step(dt, simTimeS, mutablePorts, this.fleets, this.salvage, this.progression, prng, (id) => (protectedIds.has(id) ? false : host.removeShip(id)), () => host.bumpPortRevision());
     this.ecosystem.step(dt, mutablePorts, this.fleets, f0.x_M, f0.y_M, prng, focusPoints);
@@ -212,8 +220,9 @@ export class CoopDirector {
     const scaling = computeCoopThreatScaling(players.getOnlineCount());
     if (scaling.extraCounterAttackEscorts > 0) {
       for (const fl of this.fleets) {
-        if (fl.missionType === 'counter_attack' && fl.state === 'dormant' && fl.blueprints.length <= 3) {
+        if (fl.missionType === 'counter_attack' && fl.state === 'dormant' && !fl.scaledForCoop && fl.blueprints.length <= 3) {
           fl.blueprints = scaleCoopFleetBlueprints(fl.blueprints, scaling.extraCounterAttackEscorts);
+          fl.scaledForCoop = true;
         }
       }
     }

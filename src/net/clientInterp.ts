@@ -1,12 +1,17 @@
-import { getBlockDef } from '../data/blocks';
+import { getBlockDef, hasBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CoopPlayerPublicView } from '../schemas/coop';
 import type { CoopServerMsg, NetShipSlotStatic, NetShipSnapshot } from '../schemas/coopNet';
 import { CELL_SIZE_M } from '../sim/constants';
 import type { ReadonlyDebrisBlockView, ReadonlyDebrisView } from '../sim/debris';
 import type { ReadonlyProjectileView } from '../sim/projectiles';
+import type { ReadonlyImpactBurstView } from '../sim/projectiles';
 import type { ReadonlyShipSlotView, ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyCampaignProgressionView, ReadonlyPortView, ReadonlySalvageOrbView } from '../sim/worldTypes';
+
+export interface MutableSyntheticBurst {
+  id: number; x_M: number; y_M: number; radius_M: number; ageS: number; durationS: number; color: number;
+}
 
 export type SnapshotMsg = Extract<CoopServerMsg, { type: 'snapshot' }>;
 export type NetDebrisSnap = SnapshotMsg['debris'][number];
@@ -40,11 +45,14 @@ export function interpolateShip(
   const sin = Math.sin(rotationRad);
   const cached = sb.slots ?? slotCache.get(sb.id)?.slots ?? [];
 
-  const slots: ReadonlyShipSlotView[] = cached.map((sl, idx) => {
+  const slots: ReadonlyShipSlotView[] = [];
+  for (let idx = 0; idx < cached.length; idx += 1) {
+    const sl = cached[idx];
+    if (sl === undefined || !hasBlockDef(sl.blockId)) continue;
     const def = getBlockDef(sl.blockId);
     const bAngle = sb.turretAngles[idx] ?? 0;
     const aAngle = sa?.turretAngles[idx];
-    return {
+    slots.push({
       index: sl.index, gx: sl.gx, gy: sl.gy,
       localX_M: sl.gx * CELL_SIZE_M, localY_M: sl.gy * CELL_SIZE_M,
       def, rotation: sl.rotation, fireGroup: sl.fireGroup, alive: sl.alive, hp: sl.hp,
@@ -53,8 +61,8 @@ export function interpolateShip(
       turretAngleRad: snap || aAngle === undefined ? bAngle : lerpAngleRad(aAngle, bAngle, t),
       weaponCooldownS: sb.weaponCooldowns[idx] ?? 0,
       justRegrewS: 0,
-    };
-  });
+    });
+  }
 
   return {
     id: sb.id, faction: sb.faction, blueprintId: sb.blueprintId, name: sb.name,
@@ -81,10 +89,14 @@ export function interpolateDebris(
 ): ReadonlyDebrisView {
   const snap = da === undefined || Math.hypot(db.x_M - da.x_M, db.y_M - da.y_M) > TELEPORT_SNAP_M;
   const cachedBlocks = db.blocks ?? debrisCache.get(db.id)?.blocks ?? [];
-  const blocks: ReadonlyDebrisBlockView[] = cachedBlocks.map((b) => ({
-    gx: b.gx, gy: b.gy, localX_M: b.gx * CELL_SIZE_M, localY_M: b.gy * CELL_SIZE_M,
-    def: getBlockDef(b.blockId), rotation: b.rotation, alive: b.alive, hp: b.hp,
-  }));
+  const blocks: ReadonlyDebrisBlockView[] = [];
+  for (const b of cachedBlocks) {
+    if (!hasBlockDef(b.blockId)) continue;
+    blocks.push({
+      gx: b.gx, gy: b.gy, localX_M: b.gx * CELL_SIZE_M, localY_M: b.gy * CELL_SIZE_M,
+      def: getBlockDef(b.blockId), rotation: b.rotation, alive: b.alive, hp: b.hp,
+    });
+  }
   return {
     id: db.id,
     x_M: snap ? db.x_M : lerp(da.x_M, db.x_M, t),
@@ -173,4 +185,29 @@ export function blueprintFromShipView(ship: ReadonlyShipView): ShipBlueprint {
     name: ship.name,
     blocks: ship.slots.map((s) => ({ gx: s.gx, gy: s.gy, blockId: s.def.id, rotation: s.rotation, fireGroup: s.fireGroup })),
   };
+}
+
+export function stepAndBuildBursts(bursts: MutableSyntheticBurst[], dtS: number): ReadonlyImpactBurstView[] {
+  for (let i = bursts.length - 1; i >= 0; i -= 1) {
+    const b = bursts[i];
+    if (b === undefined) continue;
+    b.ageS += dtS;
+    if (b.ageS >= b.durationS) bursts.splice(i, 1);
+  }
+  return bursts.map((b) => ({ id: b.id, x_M: b.x_M, y_M: b.y_M, radius_M: b.radius_M, ageS: b.ageS, durationS: b.durationS, color: b.color }));
+}
+
+export function pruneSnapshotCaches(
+  snapshots: ReadonlyArray<{ readonly msg: SnapshotMsg }>,
+  shipCache: Map<number, unknown>,
+  debrisCache: Map<number, unknown>,
+): void {
+  const liveShips = new Set<number>();
+  const liveDebris = new Set<number>();
+  for (const snap of snapshots) {
+    for (const s of snap.msg.ships) liveShips.add(s.id);
+    for (const d of snap.msg.debris) liveDebris.add(d.id);
+  }
+  for (const id of shipCache.keys()) if (!liveShips.has(id)) shipCache.delete(id);
+  for (const id of debrisCache.keys()) if (!liveDebris.has(id)) debrisCache.delete(id);
 }

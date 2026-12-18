@@ -75,7 +75,11 @@ export function stepCoopFleetRecords(
       }
     } else if (f.state === 'cleared') {
       f.respawnTimerS += dt;
-      if (f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && f.missionType === 'patrol' && minDistFocus(f.x_M, f.y_M, focusPoints) > DESPAWN_RADIUS_M) {
+      if (
+        f.respawnTimerS >= CLEAR_RESPAWN_DELAY_S && f.missionType === 'patrol'
+        && !f.id.startsWith('yard_') && !f.id.startsWith('counter_attack_') && !f.id.startsWith('grand_armada_')
+        && minDistFocus(f.x_M, f.y_M, focusPoints) > DESPAWN_RADIUS_M
+      ) {
         if (f.templateBlueprintIds !== undefined && f.templateBlueprintIds.length > 0) f.blueprints = f.templateBlueprintIds.map(lookupBlueprintById);
         if (f.blueprints.length > 0) { f.state = 'dormant'; f.respawnTimerS = 0; }
       }
@@ -114,7 +118,7 @@ export function reconcileCoopBubbles(
       if (f.missionType !== 'harvester' && f.missionType !== 'convoy') {
         const survivingBps: ShipBlueprint[] = [];
         for (const id of f.activeShipIds) { const ls = liveShips.find((s) => s.id === id); if (ls !== undefined) survivingBps.push(ls.blueprint); }
-        if (survivingBps.length > 0) f.blueprints = survivingBps;
+        if (survivingBps.length > 0) { f.blueprints = survivingBps; if (!f.flagshipAlive) f.flagshipStripped = true; }
       }
       for (const id of f.activeShipIds) if (!protectedShipIds.has(id)) host.removeShip(id);
       f.activeShipIds = []; f.flagshipShipId = null; f.state = 'dormant';
@@ -140,7 +144,7 @@ export function reconcileCoopBubbles(
       const wp = f.waypoints[f.wpIndex]; const tx = f.targetX_M ?? wp?.x_M; const ty = f.targetY_M ?? wp?.y_M;
       for (let bIdx = 0; bIdx < scaled.length; bIdx += 1) {
         const bp = scaled[bIdx]; if (bp === undefined) continue;
-        if (bIdx === 0 && f.missionType === 'counter_attack' && !f.flagshipAlive) continue;
+        if (bIdx === 0 && f.missionType === 'counter_attack' && !f.flagshipAlive && !f.flagshipStripped) continue;
         const offset = (bIdx - (scaled.length - 1) * 0.5) * 26;
         const spot = findClearSpot(f.x_M - Math.sin(f.headingRad) * offset, f.y_M + Math.cos(f.headingRad) * offset, bIdx, obstacles);
         const ship = host.spawnShip(bp, spot.x, spot.y, f.headingRad, f.faction, true, bIdx % 2 === 0 ? 1 : -1);

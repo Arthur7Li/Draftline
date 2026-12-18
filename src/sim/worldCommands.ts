@@ -102,7 +102,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       const flagship = host.getFlagship();
       if (flagship !== null) {
         flagship.applyBlueprintWeaponBindings(bp);
-        host.onPlayerBlueprintChanged(bp);
+        host.onPlayerBlueprintChanged(flagship.blueprint);
       }
       break;
     }

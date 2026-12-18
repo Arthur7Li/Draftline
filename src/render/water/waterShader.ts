@@ -71,14 +71,15 @@ float waterFbm(vec2 p, float t) {
 }
 
 float waveHeight(vec2 worldPos, float t) {
-  vec2 p = worldPos * 0.052;
+  vec2 p = mod(worldPos * 0.052, 512.0);
   return waterFbm(p + vec2(0.06 * t, -0.04 * t), t);
 }
 
 vec2 fastRippleGrad(vec2 p, float t) {
-  float a = p.x * 0.18 + p.y * 0.11 + t * 1.15;
-  float b = -p.x * 0.13 + p.y * 0.21 - t * 0.95;
-  float c = p.x * 0.31 - p.y * 0.27 + t * 1.65;
+  vec2 rp = mod(p, 2048.0);
+  float a = rp.x * 0.18 + rp.y * 0.11 + t * 1.15;
+  float b = -rp.x * 0.13 + rp.y * 0.21 - t * 0.95;
+  float c = rp.x * 0.31 - rp.y * 0.27 + t * 1.65;
   float gx = cos(a) * 0.18 - cos(b) * 0.13 + cos(c) * 0.22;
   float gy = cos(a) * 0.11 + cos(b) * 0.21 - cos(c) * 0.19;
   return vec2(gx, gy);
@@ -89,7 +90,8 @@ void main(void) {
   float detailFade = smoothstep(1.2, 7.5, uPpm);
 
   // Broad deep-ocean swell + single-FBM wave surface + fast analytic normal
-  float swell = sin(worldPos.x * 0.022 + worldPos.y * 0.015 + uTime * 0.55) * 0.5 + 0.5;
+  vec2 sp = mod(worldPos, 2048.0);
+  float swell = sin(sp.x * 0.022 + sp.y * 0.015 + uTime * 0.55) * 0.5 + 0.5;
   float h = waveHeight(worldPos, uTime);
   vec2 grad = fastRippleGrad(worldPos, uTime) * (0.28 + 0.45 * h) * detailFade * uSwellScale;
   vec3 normal = normalize(vec3(-grad.x * 1.6, -grad.y * 1.6, 1.0));

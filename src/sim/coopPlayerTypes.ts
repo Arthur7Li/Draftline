@@ -7,7 +7,7 @@ import type { CampaignProgression } from './campaignProgression';
 import type { CoopSalvageManager } from './coopSalvage';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
-import type { ReadonlyPortView } from './worldTypes';
+import type { ReadonlyObstacleView, ReadonlyPortView } from './worldTypes';
 
 export interface CoopPlayerRecord {
   readonly playerId: string;
@@ -36,6 +36,7 @@ export interface CoopPlayerHost {
   readonly difficulty: DifficultyMode;
   getShips(): readonly Ship[];
   getPorts(): readonly ReadonlyPortView[];
+  getObstacles(): readonly ReadonlyObstacleView[];
   getProgression(): CampaignProgression;
   getSalvage(): CoopSalvageManager;
   findShip(shipId: number): Ship | null;
@@ -43,14 +44,25 @@ export interface CoopPlayerHost {
   removeShip(shipId: number): boolean;
 }
 
-export function applySavedShipDamage(ship: Ship, savedHp: readonly number[] | undefined): void {
-  if (savedHp === undefined || savedHp.length !== ship.slots.length) return;
-  for (let i = 0; i < ship.slots.length; i += 1) {
-    const sl = ship.slots[i];
-    const targetHp = savedHp[i];
-    if (sl === undefined || targetHp === undefined || !sl.alive) continue;
-    const dmg = sl.def.maxHp - Math.max(0, targetHp);
-    if (dmg > 0.01) ship.applySlotDamage(i, dmg);
+export function applySavedDamageIfMatch(ship: Ship, savedHp: readonly number[] | undefined): void {
+  if (savedHp !== undefined && savedHp.length === ship.slots.length) ship.importSlotDamage(savedHp);
+}
+
+export function spawnSavedPersonalEscorts(
+  rec: CoopPlayerRecord, host: CoopPlayerHost, fPos: { x: number; y: number },
+  rot: number, cap: number, shipToOwner: Map<number, string>,
+): void {
+  rec.escortShipIds.length = 0;
+  for (let i = 0; i < Math.min(cap, rec.savedEscortBlueprints.length); i += 1) {
+    const bp = rec.savedEscortBlueprints[i];
+    if (bp === undefined) continue;
+    const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
+    const rank = Math.floor(i / 2) + 1;
+    const es = host.spawnShip(bp, fPos.x + Math.cos(rot) * (-24 * rank) - Math.sin(rot) * (24 * side * rank), fPos.y + Math.sin(rot) * (-24 * rank) + Math.cos(rot) * (24 * side * rank), rot, 'player', true, side);
+    es.aiMem.isEscort = true;
+    applySavedDamageIfMatch(es, rec.savedEscortSlotHp[i]);
+    rec.escortShipIds.push(es.id);
+    shipToOwner.set(es.id, rec.playerId);
   }
 }
 
@@ -150,6 +162,19 @@ export function recallPlayerEscorts(rec: CoopPlayerRecord, host: CoopPlayerHost,
   }
 }
 
+function findClearRallyPoint(x0: number, y0: number, rot: number, obstacles: readonly ReadonlyObstacleView[]): { readonly x_M: number; readonly y_M: number } {
+  const offsets = [Math.PI, Math.PI * 0.75, -Math.PI * 0.75, Math.PI * 0.5, -Math.PI * 0.5, 0];
+  const radii = [160, 120, 200];
+  for (const r of radii) {
+    for (const off of offsets) {
+      const cx = x0 + Math.cos(rot + off) * r;
+      const cy = y0 + Math.sin(rot + off) * r;
+      if (!obstacles.some((o) => Math.hypot(cx - o.x_M, cy - o.y_M) < o.radius_M + 26)) return { x_M: cx, y_M: cy };
+    }
+  }
+  return { x_M: x0 - Math.cos(rot) * 160, y_M: y0 - Math.sin(rot) * 160 };
+}
+
 export function executeSquadRally(rec: CoopPlayerRecord, target: CoopPlayerRecord, host: CoopPlayerHost, simTimeS: number): boolean {
   if (!rec.online || !target.online || rec.playerId === target.playerId) return false;
   const ship = rec.flagshipId !== null ? host.findShip(rec.flagshipId) : null;
@@ -159,9 +184,9 @@ export function executeSquadRally(rec: CoopPlayerRecord, target: CoopPlayerRecor
   if (isEnemyWithinRadius(host.getShips(), sPos.x, sPos.y, 220) || isEnemyWithinRadius(host.getShips(), tPos.x, tPos.y, 220)) {
     host.getProgression().pushToast('Rally blocked: enemy within 220 m!', 'warn', simTimeS); return false;
   }
-  const rot = tShip.body.rotation(); const wx = tPos.x - Math.cos(rot) * 160; const wy = tPos.y - Math.sin(rot) * 160;
-  ship.body.setTranslation({ x: wx, y: wy }, true); ship.body.setLinvel({ x: 0, y: 0 }, true); ship.body.setAngvel(0, true);
-  recallPlayerEscorts(rec, host, wx, wy);
+  const pt = findClearRallyPoint(tPos.x, tPos.y, tShip.body.rotation(), host.getObstacles());
+  ship.body.setTranslation({ x: pt.x_M, y: pt.y_M }, true); ship.body.setLinvel({ x: 0, y: 0 }, true); ship.body.setAngvel(0, true);
+  recallPlayerEscorts(rec, host, pt.x_M, pt.y_M);
   host.getProgression().pushToast(`${rec.callsign} rallied to ${target.callsign}`, 'good', simTimeS);
   return true;
 }

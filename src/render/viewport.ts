@@ -217,8 +217,9 @@ export class Viewport {
     }
   };
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.mode !== 'skirmish') return;
     if (event.button === 1 || (event.buttons & 4) === 0 || event.pointerId === this.panPointerId) { this.panning = false; this.panPointerId = null; }
-    if (this.mode !== 'drydock') this.syncFireButtons(event.buttons);
+    this.syncFireButtons(event.buttons);
     if (!this.panning && !this.primaryFiring && !this.secondaryFiring && this.app.canvas.hasPointerCapture(event.pointerId)) {
       this.app.canvas.releasePointerCapture(event.pointerId);
     }

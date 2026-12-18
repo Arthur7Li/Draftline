@@ -9,8 +9,8 @@ const SHADOW_OY = 1.4;
 
 export function getPortFactionColor(faction: ReadonlyPortView['faction'], colorblind: boolean): number {
   if (faction === 'player') return colorblind ? 0x3b82f6 : 0x38bdf8;
-  if (faction === 'neutral') return 0xf59e0b;
-  return colorblind ? 0xf97316 : 0xef4444;
+  if (faction === 'neutral') return colorblind ? 0x94a3b8 : 0xf59e0b;
+  return colorblind ? 0xf59e0b : 0xef4444;
 }
 
 function drawPolygonPts(g: Graphics, cx: number, cy: number, radius: number, sides: number, rotOffset = 0): void {

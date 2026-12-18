@@ -72,6 +72,7 @@ export class CampaignStrategy {
       const f = fleets[i];
       if (f !== undefined && f.targetPortId === portId && f.missionType === 'counter_attack') {
         f.missionType = 'patrol';
+        f.templateBlueprintIds = undefined;
         f.targetPortId = undefined;
         f.targetX_M = undefined;
         f.targetY_M = undefined;
@@ -89,6 +90,7 @@ export class CampaignStrategy {
         f.flagshipAlive = false;
         f.flagshipShipId = null;
         f.missionType = 'patrol';
+        f.templateBlueprintIds = undefined;
         f.targetPortId = undefined;
         f.targetX_M = undefined;
         f.targetY_M = undefined;

@@ -114,7 +114,7 @@ export class WaterMesh {
     this.lightVec[0] = env.lightDir[0]; this.lightVec[1] = env.lightDir[1]; this.lightVec[2] = env.lightDir[2];
     this.specVec[0] = env.specColor[0]; this.specVec[1] = env.specColor[1]; this.specVec[2] = env.specColor[2];
     this.uniforms.uniforms.uPpm = cam.pixelsPerMeter;
-    this.uniforms.uniforms.uTime = state.simTimeS;
+    this.uniforms.uniforms.uTime = state.simTimeS % 3600;
     this.uniforms.uniforms.uOctaves = QUALITY_PROFILES[quality].waterOctaves;
     this.uniforms.uniforms.uSwellScale = env.swellScale;
 

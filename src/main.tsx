@@ -1,6 +1,6 @@
-import '@fontsource/rajdhani/500.css';
-import '@fontsource/rajdhani/600.css';
-import '@fontsource/rajdhani/700.css';
+import '@fontsource/rajdhani/latin-500.css';
+import '@fontsource/rajdhani/latin-600.css';
+import '@fontsource/rajdhani/latin-700.css';
 import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import { StrictMode, useEffect, useState } from 'react';
@@ -13,6 +13,7 @@ import { DrydockPanel } from './ui/DrydockPanel';
 import { Hud } from './ui/Hud';
 import { MainMenu } from './ui/MainMenu';
 import { syncActiveModsFromStorage } from './ui/modStorage';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import { SettingsModal } from './ui/SettingsModal';
 
 function AppRoot({ session }: { readonly session: AppSession }) {
@@ -23,6 +24,7 @@ function AppRoot({ session }: { readonly session: AppSession }) {
     <SettingsModal
       context={snap.screen === 'drydock' ? 'drydock' : snap.screen === 'playing' ? 'playing' : 'menu'}
       isCampaign={snap.world?.getState().mode === 'campaign' || snap.world?.getState().mode === 'coop'}
+      isCoop={snap.world?.getState().mode === 'coop'}
       settings={snap.graphicsSettings}
       onUpdateSettings={session.updateGraphicsSettings}
       onTestAudio={() => session.audioEngine.playTestSample()}
@@ -116,7 +118,9 @@ async function bootstrap(): Promise<void> {
   const hudRoot = createRoot(hudContainer);
   hudRoot.render(
     <StrictMode>
-      <AppRoot session={session} />
+      <ErrorBoundary>
+        <AppRoot session={session} />
+      </ErrorBoundary>
     </StrictMode>,
   );
 
@@ -144,4 +148,16 @@ async function bootstrap(): Promise<void> {
   });
 }
 
-void bootstrap();
+void bootstrap().catch((err) => {
+  console.error('[Draftline bootstrap failed]', err);
+  const hudContainer = document.getElementById('hud-root');
+  if (hudContainer !== null) {
+    const msg = err instanceof Error ? err.message : 'Initialization failed';
+    const box = document.createElement('div');
+    box.className = 'fixed inset-0 flex items-center justify-center bg-slate-950 p-6 text-slate-200';
+    box.innerHTML = '<div style="max-width:420px;border:1px solid #ef4444;background:#0f172a;padding:18px;font-family:monospace;font-size:13px;"><strong style="color:#fca5a5;">DRAFTLINE STARTUP ERROR</strong><p style="margin-top:8px;color:#cbd5e1;"></p></div>';
+    const p = box.querySelector('p');
+    if (p !== null) p.textContent = `Could not initialize WebGL2 / Rapier physics (${msg}). Ensure hardware acceleration / WebGL is enabled and reload.`;
+    hudContainer.replaceChildren(box);
+  }
+});

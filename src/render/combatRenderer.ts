@@ -21,6 +21,7 @@ export class CombatRenderer {
   private readonly graphics = new Graphics();
   private readonly shipById = new Map<number, ReadonlyShipView>();
   private debugEnabled = false;
+  private colorblindTeams = false;
 
   constructor(worldLayer: Container) {
     this.rootLayer = new Container();
@@ -30,6 +31,10 @@ export class CombatRenderer {
 
   setDebugEnabled(enabled: boolean): void {
     this.debugEnabled = enabled;
+  }
+
+  setColorblindTeams(enabled: boolean): void {
+    this.colorblindTeams = enabled;
   }
 
   setVisible(visible: boolean): void {
@@ -61,7 +66,7 @@ export class CombatRenderer {
       }
       if (s.isTaskForceFlagship || s.isGrandArmada) {
         g.circle(sx, sy, 13.5);
-        g.stroke({ width: 0.32, color: 0xef4444, alpha: pulse });
+        g.stroke({ width: 0.32, color: this.colorblindTeams ? 0xf59e0b : 0xef4444, alpha: pulse });
         g.circle(sx, sy, 11.2);
         g.stroke({ width: 0.2, color: 0xfacc15, alpha: 0.9 });
       }
@@ -220,7 +225,7 @@ export class CombatRenderer {
   }
 
   destroy(): void {
-    this.rootLayer.destroy({ children: true });
+    this.rootLayer.destroy({ children: true, context: true });
     this.shipById.clear();
   }
 }

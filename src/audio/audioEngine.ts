@@ -41,7 +41,19 @@ export class AudioEngine {
       window.addEventListener('keydown', this.onUserGesture, true);
       window.addEventListener('click', this.onDocumentClick, true);
     }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
   }
+
+  private readonly onVisibilityChange = (): void => {
+    if (this.ctx === null || this.destroyed) return;
+    if (document.hidden) {
+      if (this.ctx.state === 'running') void this.ctx.suspend().catch(() => undefined);
+    } else if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => undefined);
+    }
+  };
 
   private readonly onUserGesture = (): void => {
     this.ensureContext();
@@ -74,6 +86,10 @@ export class AudioEngine {
       const sfx = ctx.createGain();
       const ambient = ctx.createGain();
       const ui = ctx.createGain();
+      master.gain.value = this.settings.muted ? 0 : this.settings.masterVolume;
+      sfx.gain.value = this.settings.sfxVolume;
+      ambient.gain.value = this.settings.ambientVolume;
+      ui.gain.value = this.settings.uiVolume;
       sfx.connect(master);
       ambient.connect(master);
       ui.connect(master);
@@ -115,6 +131,10 @@ export class AudioEngine {
     this.lastVisualSeq = 0;
     this.lastLightningId = 0;
     this.cooldowns.reset();
+  }
+
+  syncCursorToLatest(latestSeq: number): void {
+    this.lastVisualSeq = latestSeq;
   }
 
   playUiSound(kind: UiSoundKind): void {
@@ -182,9 +202,21 @@ export class AudioEngine {
       this.sfxGain !== null &&
       this.noise !== null;
 
-    if (sfxAudible && env.lightningTriggerId > this.lastLightningId && this.noise !== null && this.ambientGain !== null) {
+    const ambientAudible =
+      this.ctx.state === 'running' &&
+      !this.settings.muted &&
+      this.settings.masterVolume > 0.01 &&
+      this.settings.ambientVolume > 0.01 &&
+      this.ambientGain !== null &&
+      this.noise !== null;
+
+    if (env.lightningTriggerId === 0) {
+      this.lastLightningId = 0;
+    } else if (env.lightningTriggerId > this.lastLightningId) {
       this.lastLightningId = env.lightningTriggerId;
-      playThunderVoice(this.ctx, this.ambientGain, this.noise);
+      if (ambientAudible && this.noise !== null && this.ambientGain !== null) {
+        playThunderVoice(this.ctx, this.ambientGain, this.noise);
+      }
     }
 
     if (ring.latestSeq === this.lastVisualSeq) return;
@@ -219,6 +251,9 @@ export class AudioEngine {
       window.removeEventListener('pointerdown', this.onUserGesture, true);
       window.removeEventListener('keydown', this.onUserGesture, true);
       window.removeEventListener('click', this.onDocumentClick, true);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }
     this.ambientLoop?.destroy();
     this.ambientLoop = null;

@@ -72,10 +72,11 @@ export function DrydockPanel({
   const groupBlocks = getFactionPaletteBlocks(editor.activeFaction, editor.activeGroup);
   const launchBp = editor.buildLaunchBlueprint();
   const liveFlagshipBp = world.getFlagshipBlueprint();
-  const structureSame = liveFlagshipBp !== null && blueprintStructureEqual(liveFlagshipBp.blocks, launchBp.blocks);
+  const liveShipAlive = wState.flagship !== null;
+  const structureSame = liveShipAlive && liveFlagshipBp !== null && blueprintStructureEqual(liveFlagshipBp.blocks, launchBp.blocks);
   const exactSame = structureSame && liveFlagshipBp.name === launchBp.name
     && blueprintSnapshotsEqual(liveFlagshipBp.blocks, launchBp.blocks);
-  const refitValidation = !structureSame ? world.validateFlagshipRefit(launchBp, liveFlagshipBp === null) : { ok: true, reason: null };
+  const refitValidation = !structureSame ? world.validateFlagshipRefit(launchBp, !liveShipAlive) : { ok: true, reason: null };
   const dockedPortId = world.getDockedPortId();
   const dockedPortType = wState.dockedPortName !== null
     ? (wState.ports.find((p) => p.faction === 'player' && (dockedPortId !== null ? p.id === dockedPortId : p.name === wState.dockedPortName))?.portType ?? null)
@@ -215,7 +216,7 @@ export function DrydockPanel({
             <CicTabs
               items={paletteTabItems}
               value={editor.activeGroup}
-              onChange={(grp) => editor.setActiveGroup(grp)}
+              onChange={(grp) => editor.setActiveGroup(grp, progression?.unlockedBlockIds)}
               variant="segmented"
               size="xs"
             />
@@ -281,7 +282,7 @@ export function DrydockPanel({
         <DrydockAdmiraltyDrawer
           progression={progression} dockedPortName={wState.dockedPortName} dockedPortType={dockedPortType}
           shipName={editor.shipName} shipPoints={analysis.totalPoints}
-          refitOk={world.validateFlagshipRefit(launchBp, liveFlagshipBp === null).ok}
+          refitOk={world.validateFlagshipRefit(launchBp, !liveShipAlive).ok}
           refitReason={refitValidation.reason}
           onBuyUpgrade={handleBuyUpgrade} onCommissionEscort={handleCommissionEscort}
           onClose={() => { setShowAdmiralty(false); controller.setEnabled(true); }}

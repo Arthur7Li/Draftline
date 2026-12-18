@@ -7,8 +7,8 @@ import {
 const GRAPHICS_STORAGE_KEY = 'draftline.graphicsSettings.v1';
 
 export function loadGraphicsSettings(): GraphicsSettings {
-  if (typeof localStorage === 'undefined') return DEFAULT_GRAPHICS_SETTINGS;
   try {
+    if (typeof localStorage === 'undefined') return DEFAULT_GRAPHICS_SETTINGS;
     const raw = localStorage.getItem(GRAPHICS_STORAGE_KEY);
     if (raw === null) return DEFAULT_GRAPHICS_SETTINGS;
     const parsed = GraphicsSettingsSchema.safeParse(JSON.parse(raw));
@@ -19,8 +19,8 @@ export function loadGraphicsSettings(): GraphicsSettings {
 }
 
 export function saveGraphicsSettings(settings: GraphicsSettings): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     const valid = GraphicsSettingsSchema.parse(settings);
     localStorage.setItem(GRAPHICS_STORAGE_KEY, JSON.stringify(valid));
   } catch {

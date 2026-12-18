@@ -211,7 +211,8 @@ export function stepPortDefenses(
       const spreadStep = count > 1 ? weapon.salvoSpreadRad / (count - 1) : 0;
       const projColor = isAntiShipOrdnance ? 0xf59e0b : portFaction === 'player' ? 0x67e8f9 : 0xf87171;
       for (let k = 0; k < count; k += 1) {
-        const spread = (count > 1 ? -weapon.salvoSpreadRad * 0.5 + k * spreadStep : 0) + prng.nextRange(-weapon.spreadRad, weapon.spreadRad);
+        const spread = (count > 1 ? -weapon.salvoSpreadRad * 0.5 + k * spreadStep : 0)
+          + (weapon.spreadRad > 0 ? prng.nextRange(-weapon.spreadRad, weapon.spreadRad) : 0);
         const fireAngle = (weapon.omniFire ? desiredAngle : turret.aimRad) + spread;
         spawnProjectile({
           ownerShipId: -(pIdx + 1000),

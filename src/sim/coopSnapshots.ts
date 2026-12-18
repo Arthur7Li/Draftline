@@ -230,7 +230,7 @@ export function hydrateSavedFleets(save: CoopRealmSave, out: CoopFleetRecord[]):
       templateBlueprintIds: sf.templateBlueprintIds, blueprints: sf.blueprintIds.map(lookupBlueprintById),
       activeShipIds: [], x_M: sf.x_M, y_M: sf.y_M, headingRad: sf.headingRad, wpIndex: sf.wpIndex,
       state: sf.state === 'active' ? 'dormant' : sf.state, respawnTimerS: sf.respawnTimerS, missionType: sf.missionType,
-      flagshipAlive: sf.flagshipAlive ?? true, flagshipShipId: null,
+      flagshipAlive: sf.flagshipAlive ?? true, flagshipStripped: sf.flagshipAlive === false, flagshipShipId: null,
       targetPortId: sf.targetPortId, targetX_M: sf.targetX_M, targetY_M: sf.targetY_M,
       homePortId: sf.homePortId, targetShoalId: sf.targetShoalId, harvesterPhase: sf.harvesterPhase,
       cargoR: sf.cargoR, cargoCapR: sf.cargoCapR, convoyManifestR: sf.convoyManifestR,

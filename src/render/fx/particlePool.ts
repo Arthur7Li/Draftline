@@ -58,6 +58,8 @@ export class ParticlePool {
   private particles: Particle[] = [];
   private capacity = 0;
   private cursor = 0;
+  private activeCount = 0;
+  private visible = true;
 
   private active = new Uint8Array(0);
   private x = new Float32Array(0);
@@ -99,6 +101,8 @@ export class ParticlePool {
   private allocatePool(cap: number): void {
     this.capacity = Math.max(64, cap);
     this.cursor = 0;
+    this.activeCount = 0;
+    this.container.visible = false;
     this.container.removeParticles();
     this.particles.length = 0;
 
@@ -147,11 +151,14 @@ export class ParticlePool {
   }
 
   setVisible(visible: boolean): void {
-    this.container.visible = visible;
+    this.visible = visible;
+    this.container.visible = visible && this.activeCount > 0;
   }
 
   clear(): void {
     this.active.fill(0);
+    this.activeCount = 0;
+    this.container.visible = false;
     for (let i = 0; i < this.particles.length; i += 1) {
       const p = this.particles[i];
       if (p !== undefined) {
@@ -179,7 +186,9 @@ export class ParticlePool {
     const p = this.particles[idx];
     if (p === undefined) return;
 
+    if (this.active[idx] === 0) this.activeCount += 1;
     this.active[idx] = 1;
+    this.container.visible = this.visible;
     this.x[idx] = params.x_M;
     this.y[idx] = params.y_M;
     this.vx[idx] = params.vx_MS;
@@ -207,7 +216,7 @@ export class ParticlePool {
   }
 
   step(dtSim: number): void {
-    if (dtSim <= 0) return;
+    if (dtSim <= 0 || this.activeCount === 0) return;
     const windDx = AMBIENT_WIND_X_MS * dtSim;
     const windDy = AMBIENT_WIND_Y_MS * dtSim;
 
@@ -220,6 +229,7 @@ export class ParticlePool {
 
       if (nextAge >= life) {
         this.active[i] = 0;
+        this.activeCount = Math.max(0, this.activeCount - 1);
         p.alpha = 0;
         p.scaleX = 0;
         p.scaleY = 0;
@@ -255,6 +265,7 @@ export class ParticlePool {
       p.scaleY = scale;
       p.alpha = a0 + (a1 - a0) * t;
     }
+    this.container.visible = this.visible && this.activeCount > 0;
   }
 
   destroy(): void {

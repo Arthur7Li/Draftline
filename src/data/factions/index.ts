@@ -97,7 +97,10 @@ export function applyRuntimeFactionOverlay(
   for (let i = 0; i < COOP_FACTION_PACKS.length; i += 1) {
     const cp = COOP_FACTION_PACKS[i];
     if (cp !== undefined) {
-      mutablePackMap.set(cp.meta.id, cp);
+      mutablePackMap.set(cp.meta.id, {
+        ...cp,
+        blocks: combinedBlocks.filter((d) => d.faction === cp.meta.id),
+      });
       mutableHarvesterIds.add(cp.harvesterBlueprintId);
     }
   }

@@ -1,6 +1,9 @@
 import { applyRuntimeBlueprints, BASE_CORE_BLUEPRINTS } from '../data/blueprints';
 import { DIR_DX, DIR_DY, getSolidFaces, OPPOSITE_DIR } from '../data/blocks';
-import { applyRuntimeFactionOverlay, BASE_FACTION_PACKS, type FactionPack, type HomePortLayoutSpec } from '../data/factions/index';
+import {
+  applyRuntimeFactionOverlay, BASE_FACTION_PACKS, COOP_FACTION_PACKS,
+  type FactionPack, type HomePortLayoutSpec,
+} from '../data/factions/index';
 import { BlockDefSchema, type BlockDef } from '../schemas/block';
 import { isCoreBlockId, ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
 import { ModPackSchema, type ModFactionInput, type ModPack } from '../schemas/mod';
@@ -65,15 +68,17 @@ function hasDisconnectedCells(bp: ShipBlueprint, blocksById: ReadonlyMap<string,
   const visited = new Set<number>([packGridCoord(0, 0)]);
   const queue = [packGridCoord(0, 0)];
   for (let head = 0; head < queue.length; head += 1) {
-    const curKey = queue[head]!;
-    const cur = map.get(curKey);
+    const curKey = queue[head];
+    const cur = curKey !== undefined ? map.get(curKey) : undefined;
     if (cur === undefined) continue;
     for (let d = 0; d < 4; d += 1) {
       if (!cur.solid[d]) continue;
-      const nKey = packGridCoord(cur.gx + DIR_DX[d]!, cur.gy + DIR_DY[d]!);
+      const dx = DIR_DX[d]; const dy = DIR_DY[d]; const opp = OPPOSITE_DIR[d];
+      if (dx === undefined || dy === undefined || opp === undefined) continue;
+      const nKey = packGridCoord(cur.gx + dx, cur.gy + dy);
       if (visited.has(nKey)) continue;
       const n = map.get(nKey);
-      if (n !== undefined && n.solid[OPPOSITE_DIR[d]!]) { visited.add(nKey); queue.push(nKey); }
+      if (n !== undefined && n.solid[opp]) { visited.add(nKey); queue.push(nKey); }
     }
   }
   return visited.size !== bp.blocks.length;
@@ -93,12 +98,14 @@ function buildHomePortLayoutFromMod(f: ModFactionInput, blocksById: ReadonlyMap<
     const innerPool = pdIds.length > 0 ? pdIds : ids;
     const outerPool = antiShipIds.length > 0 ? antiShipIds : ids;
     const out: Array<{ blockId: string; ring: 'inner' | 'outer'; angleRad: number }> = [];
-    const innerCount = outerCount >= 4 && innerPool.length > 1 ? 2 : 2;
+    const innerCount = outerCount >= 4 && innerPool.length > 1 ? 2 : 1;
     for (let k = 0; k < innerCount; k += 1) {
-      out.push({ blockId: innerPool[k % innerPool.length]!, ring: 'inner', angleRad: (k / innerCount) * Math.PI * 2 });
+      const innerId = innerPool[k % innerPool.length];
+      if (innerId !== undefined) out.push({ blockId: innerId, ring: 'inner', angleRad: (k / innerCount) * Math.PI * 2 });
     }
     for (let k = 0; k < outerCount; k += 1) {
-      out.push({ blockId: outerPool[k % outerPool.length]!, ring: 'outer', angleRad: (k / outerCount) * Math.PI * 2 + Math.PI * 0.25 });
+      const outerId = outerPool[k % outerPool.length];
+      if (outerId !== undefined) out.push({ blockId: outerId, ring: 'outer', angleRad: (k / outerCount) * Math.PI * 2 + Math.PI * 0.25 });
     }
     return out;
   };
@@ -127,7 +134,8 @@ function mergeFactionPack(
   }
   for (const id of input.starterShipIds) {
     checkBp(id);
-    const bp = bpsById.get(id)!;
+    const bp = bpsById.get(id);
+    if (bp === undefined) continue;
     let pts = 0;
     for (const c of bp.blocks) {
       const def = blocksById.get(c.blockId);
@@ -179,12 +187,14 @@ function mergeFactionPack(
 export function applyActiveModPacks(mods: readonly ModPack[]): ModLoadReport {
   const blocksById = new Map<string, BlockDef>();
   for (const p of BASE_FACTION_PACKS) for (const d of p.blocks) blocksById.set(d.id, d);
+  for (const cp of COOP_FACTION_PACKS) for (const d of cp.blocks) blocksById.set(d.id, d);
 
   const packsById = new Map<string, FactionPack>(BASE_FACTION_PACKS.map((p) => [p.meta.id, p]));
   const extraBps = new Map<string, ShipBlueprint>();
   const allKnownBps = new Map<string, ShipBlueprint>();
   for (const bp of BASE_CORE_BLUEPRINTS) allKnownBps.set(bp.id, bp);
   for (const p of BASE_FACTION_PACKS) for (const bp of p.blueprints) allKnownBps.set(bp.id, bp);
+  for (const cp of COOP_FACTION_PACKS) for (const bp of cp.blueprints) allKnownBps.set(bp.id, bp);
 
   const appliedIds: string[] = [];
   const diagnostics: ModDiagnostic[] = [];
@@ -229,6 +239,9 @@ export function applyActiveModPacks(mods: readonly ModPack[]): ModLoadReport {
         stagedKnownBps.set(parsedBp.id, parsedBp);
       }
       for (const f of mod.factions) {
+        if (COOP_FACTION_PACKS.some((cp) => cp.meta.id === f.meta.id)) {
+          throw new Error(`Cannot overwrite reserved Co-op faction "${f.meta.id}"`);
+        }
         const pack = mergeFactionPack(f, stagedKnownBps, stagedBlocks);
         stagedPacks.set(pack.meta.id, pack);
       }

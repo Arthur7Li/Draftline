@@ -48,10 +48,13 @@ export class InputController {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.viewport.setPrimaryFireHandler(this.onPrimaryFireChange);
     this.viewport.setSecondaryFireHandler(this.onSecondaryFireChange);
     this.viewport.setDebugBreakHandler(this.onDebugBreakClick);
   }
+
+  private readonly onVisibilityChange = (): void => { if (document.hidden) this.onBlur(); };
 
   setWorld(world: GameWorldHandle | null): void {
     this.onBlur();
@@ -91,10 +94,12 @@ export class InputController {
     if (!this.enabled || this.world === null) return;
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.key === 'Meta') { this.heldKeys.clear(); this.syncHelm(); return; }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.chartOpen) {
       if ((event.code === 'KeyM' || event.code === 'Escape') && !event.repeat) {
         event.preventDefault();
+        event.stopImmediatePropagation();
         this.onToggleChart?.();
       }
       return;
@@ -211,6 +216,7 @@ export class InputController {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.viewport.setPrimaryFireHandler(null);
     this.viewport.setSecondaryFireHandler(null);
     this.viewport.setDebugBreakHandler(null);

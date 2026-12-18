@@ -1,4 +1,5 @@
 import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { isPointVisible, type CameraBounds } from './cameraBounds';
 import type { CameraTrauma } from './cameraTrauma';
 import type { DamageEmitter } from './fx/damageEmitter';
 import type { FxSystem } from './fx/fxSystem';
@@ -47,7 +48,11 @@ export class SceneEventDrainer {
     this.lastFlagshipId = -1;
   }
 
-  drain(state: ReadonlyWorldState, deps: SceneEventConsumerDeps): void {
+  syncCursorToLatest(latestSeq: number): void {
+    this.lastVisualSeq = latestSeq;
+  }
+
+  drain(state: ReadonlyWorldState, deps: SceneEventConsumerDeps, camBounds?: CameraBounds): void {
     if (state.flagship !== null) this.lastFlagshipId = state.flagship.id;
     const ring = state.visualEvents;
     if (ring.latestSeq < this.lastVisualSeq) {
@@ -67,7 +72,7 @@ export class SceneEventDrainer {
     for (let seq = startSeq; seq <= ring.latestSeq; seq += 1) {
       const ev = ring.entries[seq % ring.capacity];
       if (ev === undefined || ev.seq !== seq) continue;
-      deps.fxSystem.emitEvent(ev);
+      if (camBounds === undefined || isPointVisible(camBounds, ev.x_M, ev.y_M)) deps.fxSystem.emitEvent(ev);
       if (ev.kind === 'muzzle') {
         triggerShipRecoil(deps.shipRenderer, state, ev.shipId, ev.x_M, ev.y_M);
         if (ev.shipId === ownShipId && ev.scale >= 1.35) {

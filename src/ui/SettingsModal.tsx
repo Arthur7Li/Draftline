@@ -15,7 +15,7 @@ export type SettingsTabId = 'audio' | 'graphics' | 'accessibility' | 'controls';
 
 interface SettingsModalProps {
   readonly context: 'menu' | 'playing' | 'drydock';
-  readonly isCampaign?: boolean;
+  readonly isCampaign?: boolean; readonly isCoop?: boolean;
   readonly settings: GraphicsSettings;
   readonly onUpdateSettings: (next: GraphicsSettings) => void;
   readonly onTestAudio?: () => void;
@@ -68,7 +68,7 @@ const SYSTEM_CONTROLS: readonly [string, string][] = [
 /** Unified 4-tab Settings modal accessible from Main Menu, HUD (Esc), and Drydock. */
 export function SettingsModal({
   context,
-  isCampaign = false,
+  isCampaign = false, isCoop: propsIsCoop = false,
   settings,
   onUpdateSettings,
   onTestAudio,
@@ -112,7 +112,7 @@ export function SettingsModal({
             <h2 className="cic-title text-xl font-bold text-slate-100">SYSTEM SETTINGS</h2>
             <p className="text-xs text-slate-400">
               {context === 'playing'
-                ? 'Simulation paused • Audio, environment, display & keybindings'
+                ? (propsIsCoop ? 'Live Co-op Realm • Audio, environment, display & keybindings' : 'Simulation paused • Audio, environment, display & keybindings')
                 : 'Audio synthesis, shader atmosphere, accessibility & keybindings'}
             </p>
           </div>
@@ -168,7 +168,7 @@ export function SettingsModal({
               </div>
               <div className="flex items-center justify-between rounded border border-slate-800/90 bg-slate-950/50 px-3 py-2 text-xs text-slate-400">
                 <span>Zero-asset Web Audio synthesis driven directly by live simulation telemetry.</span>
-                <CicButton variant="primary" size="xs" data-ui-sound="confirm" onClick={() => onTestAudio?.()}>
+                <CicButton variant="primary" size="xs" onClick={() => onTestAudio?.()}>
                   Test Audio
                 </CicButton>
               </div>

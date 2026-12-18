@@ -274,4 +274,53 @@ describe('ClientWorldState', () => {
     expect(evaluated.projectiles[0]?.ownerShipId).toBe(-1000);
     expect(evaluated.progression?.bankingBeam).not.toBeNull();
   });
+
+  it('prunes dead slot caches, synthesizes impactBursts, tolerates unknown blockIds, and resets on welcome', () => {
+    const state = new ClientWorldState();
+    const ship1 = makeShip({
+      id: 77,
+      hullRevision: 1,
+      slots: [
+        { index: 0, gx: 0, gy: 0, blockId: 'coalition:command', rotation: 0, fireGroup: 1, alive: true, hp: 250 },
+        { index: 1, gx: 1, gy: 0, blockId: 'unloaded_mod:mystery', rotation: 0, fireGroup: 'auto', alive: true, hp: 50 },
+      ],
+      turretAngles: [0, 0],
+      thrustRatios: [0, 0],
+      gimbalRads: [0, 0],
+      weaponCooldowns: [0, 0],
+    });
+    const baseWelcome: WelcomeMsg = {
+      type: 'welcome', playerId: 'p1', realmId: 'realm_x', worldSeed: 123,
+      difficulty: 'casual', friendlyFire: false, modPacks: [],
+      ports: [], chunks: [],
+    };
+    state.applyWelcome(baseWelcome);
+    state.applySnapshot({
+      type: 'snapshot', tick: 1, simTimeS: 1, portRevision: 1,
+      ships: [ship1], debris: [], projectiles: [], salvageOrbs: [],
+      fleetBlips: [], skirmishBlips: [], players: [], pings: [], repairLinks: [],
+      progression: makeProg(), activeCapturePort: null,
+      visualEvents: [{ seq: 1, kind: 'explosion', x_M: 12, y_M: 4, angleRad: 0, scale: 1.5, color: 0xf59e0b, shipId: 77, armored: false }],
+    }, 100);
+    const evState = state.evaluate(100 + INTERP_DELAY_MS);
+    expect(evState.ships[0]?.slots.length).toBe(1);
+    expect(evState.impactBursts.length).toBe(1);
+
+    // Pushing MAX_SNAPSHOT_BUFFER (8) snapshots without ship 77 prunes ship 77's slot cache
+    for (let k = 2; k <= 10; k += 1) {
+      state.applySnapshot({
+        type: 'snapshot', tick: k, simTimeS: k * 0.1, portRevision: 1,
+        ships: [], debris: [], projectiles: [], salvageOrbs: [],
+        fleetBlips: [], skirmishBlips: [], players: [], pings: [], repairLinks: [],
+        progression: makeProg(), activeCapturePort: null, visualEvents: [],
+      }, 100 + k * 50);
+    }
+    const cacheMap = (state as unknown as { shipSlotCache: Map<number, unknown> }).shipSlotCache;
+    expect(cacheMap.has(77)).toBe(false);
+
+    state.applyWelcome(baseWelcome);
+    const resetEval = state.evaluate(2000);
+    expect(resetEval.impactBursts.length).toBe(0);
+    expect(state.getFlagshipBlueprint()).toBeNull();
+  });
 });

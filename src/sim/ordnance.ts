@@ -14,6 +14,7 @@ export interface InternalProjectile {
   y_M: number;
   vx_MS: number;
   vy_MS: number;
+  cruiseSpeed_MS: number;
   ageS: number;
   lifetimeS: number;
   damage: number;
@@ -41,6 +42,10 @@ const INTERCEPT_RADIUS_HE = 2.3;
 const INTERCEPT_RADIUS_TORPEDO = 1.65;
 const INTERCEPT_RADIUS_SAM = 2.6;
 
+export function isSelfPropelledOrdnance(style: ProjectileStyle): boolean {
+  return style === 'missile' || style === 'hypersonic' || style === 'torpedo' || style === 'sam_interceptor';
+}
+
 export function wrapAngleSigned(rad: number): number {
   let a = (rad + Math.PI) % (Math.PI * 2);
   if (a < 0) a += Math.PI * 2;
@@ -62,8 +67,9 @@ export function steerHomingProjectile(
 ): void {
   if (proj.homingTurnRateRadS <= 0 || proj.ageS < (proj.style === 'sam_interceptor' ? 0.04 : 0.12)) return;
   const speed = Math.hypot(proj.vx_MS, proj.vy_MS);
-  if (speed < 1e-3) return;
-  const curAngle = Math.atan2(proj.vy_MS, proj.vx_MS);
+  const targetSpeed = proj.sprinting ? proj.cruiseSpeed_MS * proj.sprintSpeedMult : proj.cruiseSpeed_MS;
+  if (speed < 1e-3 && targetSpeed <= 0) return;
+  const curAngle = speed >= 1e-3 ? Math.atan2(proj.vy_MS, proj.vx_MS) : 0;
 
   let bestDistSq =
     proj.homingRange_M !== undefined ? proj.homingRange_M * proj.homingRange_M : Infinity;
@@ -71,6 +77,7 @@ export function steerHomingProjectile(
   let ty = 0;
   let found = false;
 
+  const steerRefSpeed = Math.max(speed, targetSpeed, 1);
   if (proj.style === 'sam_interceptor' && projectiles !== undefined) {
     for (let i = 0; i < projectiles.length; i += 1) {
       const t = projectiles[i];
@@ -82,7 +89,7 @@ export function steerHomingProjectile(
       const dSq = dx * dx + dy * dy;
       if (dSq >= bestDistSq) continue;
       bestDistSq = dSq;
-      const leadT = clamp(Math.sqrt(dSq) / speed, 0, 0.8);
+      const leadT = clamp(Math.sqrt(dSq) / steerRefSpeed, 0, 0.8);
       tx = t.x_M + t.vx_MS * leadT;
       ty = t.y_M + t.vy_MS * leadT;
       found = true;
@@ -106,14 +113,21 @@ export function steerHomingProjectile(
       found = true;
     }
   }
-  if (!found) return;
+  if (!found) {
+    if (speed > 1e-3 && Math.abs(targetSpeed - speed) > 1e-3) {
+      const nextSpeed = speed + (targetSpeed - speed) * Math.min(1, dt * 3.5);
+      const scale = nextSpeed / speed;
+      proj.vx_MS *= scale;
+      proj.vy_MS *= scale;
+    }
+    return;
+  }
 
   const desiredAngle = Math.atan2(ty - proj.y_M, tx - proj.x_M);
-  const err = wrapAngleSigned(desiredAngle - curAngle);
-  const maxStep = proj.homingTurnRateRadS * dt;
-  const nextAngle = curAngle + clamp(err, -maxStep, maxStep);
-  proj.vx_MS = Math.cos(nextAngle) * speed;
-  proj.vy_MS = Math.sin(nextAngle) * speed;
+  const nextSpeed = speed < 1e-3 ? targetSpeed : speed + (targetSpeed - speed) * Math.min(1, dt * 3.5);
+  const nextAngle = speed < 1e-3 ? desiredAngle : curAngle + clamp(wrapAngleSigned(desiredAngle - curAngle), -proj.homingTurnRateRadS * dt, proj.homingTurnRateRadS * dt);
+  proj.vx_MS = Math.cos(nextAngle) * nextSpeed;
+  proj.vy_MS = Math.sin(nextAngle) * nextSpeed;
 }
 
 /** Boosts two-stage ramjet missiles into supersonic terminal sprint within sprintRange_M of an opposing ship. */
@@ -233,20 +247,10 @@ export function tryInterceptOrdnance(
 
   for (let i = 0; i < projectiles.length; i += 1) {
     const target = projectiles[i];
-    if (
-      target === undefined ||
-      target === proj ||
-      target.ownerShipId === proj.ownerShipId ||
-      target.projectileHp <= 0
-    ) {
-      continue;
-    }
+    if (target === undefined || target === proj || target.ownerShipId === proj.ownerShipId || target.projectileHp <= 0) continue;
     if (!friendlyFire && target.faction === proj.faction) continue;
-    if (isTorpedo) {
-      if (target.style !== 'torpedo') continue;
-    } else if (!target.interceptable || !target.surfaced) {
-      continue;
-    }
+    if (isTorpedo) { if (target.style !== 'torpedo') continue; }
+    else if (!target.interceptable || !target.surfaced) continue;
 
     const relStepX = (proj.vx_MS - target.vx_MS) * dt;
     const relStepY = (proj.vy_MS - target.vy_MS) * dt;

@@ -18,6 +18,7 @@ export interface KelvinWakeMetrics {
  */
 export class WakeTrailBuffer {
   readonly data = new Float32Array(MAX_WAKE_SAMPLES * WAKE_STRIDE);
+  readonly times = new Float64Array(MAX_WAKE_SAMPLES);
   private head = 0;
   private count = 0;
   private lastSampleTimeS = -Infinity;
@@ -48,6 +49,7 @@ export class WakeTrailBuffer {
     this.data[base + 4] = speed_MS;
     this.data[base + 5] = simTimeS;
     this.data[base + 6] = halfBeam_M;
+    this.times[this.head] = simTimeS;
 
     this.head = (this.head + 1) % MAX_WAKE_SAMPLES;
     const cap = Math.max(1, Math.min(MAX_WAKE_SAMPLES, maxSamples));
@@ -62,16 +64,19 @@ export class WakeTrailBuffer {
     return Math.min(this.count, Math.max(1, Math.min(MAX_WAKE_SAMPLES, maxSamples)));
   }
 
+  /** Returns ring slot index for sample `ageOrder` (0 = newest, count - 1 = oldest). */
+  getSlotIndex(ageOrder: number): number {
+    return (this.head - 1 - ageOrder + MAX_WAKE_SAMPLES * 2) % MAX_WAKE_SAMPLES;
+  }
+
   /** Returns Float32Array offset for sample `ageOrder` (0 = newest, count - 1 = oldest). */
   getSlotOffset(ageOrder: number): number {
-    const idx = (this.head - 1 - ageOrder + MAX_WAKE_SAMPLES * 2) % MAX_WAKE_SAMPLES;
-    return idx * WAKE_STRIDE;
+    return this.getSlotIndex(ageOrder) * WAKE_STRIDE;
   }
 
   hasLiveSamples(simTimeS: number, maxAgeS: number): boolean {
     if (this.count === 0) return false;
-    const newestOffset = this.getSlotOffset(0);
-    const newestTimeS = this.data[newestOffset + 5] ?? -Infinity;
+    const newestTimeS = this.times[this.getSlotIndex(0)] ?? -Infinity;
     return simTimeS >= newestTimeS && simTimeS - newestTimeS < maxAgeS;
   }
 

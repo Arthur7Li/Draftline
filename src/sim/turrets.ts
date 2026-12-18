@@ -1,10 +1,6 @@
 import { weaponGroupToBit } from '../data/weaponGroups';
 import type { ProjectileStyle } from '../schemas/block';
-import {
-  findNearestThreatOrdnance,
-  wrapAngleSigned,
-  type InternalProjectile,
-} from './ordnance';
+import { findNearestThreatOrdnance, isSelfPropelledOrdnance, wrapAngleSigned, type InternalProjectile } from './ordnance';
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
@@ -20,6 +16,7 @@ export interface ProjectileSpawnParams {
   readonly y_M: number;
   readonly vx_MS: number;
   readonly vy_MS: number;
+  readonly cruiseSpeed_MS?: number;
   readonly lifetimeS: number;
   readonly damage: number;
   readonly splashRadius_M: number;
@@ -158,16 +155,21 @@ function emitWeaponSalvo(
   const mountVel = ship.body.velocityAtPoint({ x: wx, y: wy });
   const shipRot = ship.body.rotation();
   const count = weapon.salvoCount;
+  const selfPropelled = isSelfPropelledOrdnance(weapon.projectileStyle);
   for (let s = 0; s < count; s += 1) {
     const fanOffset = count > 1 ? (s - (count - 1) * 0.5) * weapon.salvoSpreadRad : 0;
     const jitter = weapon.spreadRad > 0 ? prng.nextRange(-weapon.spreadRad, weapon.spreadRad) : 0;
-    const shotWorldAngle = shipRot + turretAngleRad + fanOffset + jitter;
-    const dirX = Math.cos(shotWorldAngle);
-    const dirY = Math.sin(shotWorldAngle);
+    const dirX = Math.cos(shipRot + turretAngleRad + fanOffset + jitter);
+    const dirY = Math.sin(shipRot + turretAngleRad + fanOffset + jitter);
+    const launchSpeed = selfPropelled
+      ? weapon.muzzleSpeed_MS + Math.min(Math.max(0, mountVel.x * dirX + mountVel.y * dirY), weapon.muzzleSpeed_MS * 0.25)
+      : 0;
     onSpawnProjectile({
       ownerShipId: ship.id, faction: ship.faction,
       x_M: wx + dirX * weapon.barrelLength_M, y_M: wy + dirY * weapon.barrelLength_M,
-      vx_MS: mountVel.x + dirX * weapon.muzzleSpeed_MS, vy_MS: mountVel.y + dirY * weapon.muzzleSpeed_MS,
+      vx_MS: selfPropelled ? dirX * launchSpeed : mountVel.x + dirX * weapon.muzzleSpeed_MS,
+      vy_MS: selfPropelled ? dirY * launchSpeed : mountVel.y + dirY * weapon.muzzleSpeed_MS,
+      cruiseSpeed_MS: weapon.muzzleSpeed_MS,
       lifetimeS: weapon.lifetimeS, damage: weapon.damage, splashRadius_M: weapon.splashRadius_M,
       impulseKNS: weapon.impulseKNS, color: weapon.color, style: weapon.projectileStyle,
       homingTurnRateRadS: weapon.homingTurnRateRadS, homingRange_M: weapon.homingRange_M,
@@ -236,27 +238,19 @@ export function stepShipTurrets(
     }
 
     let intercepted = false;
-    const isAntiShipOrdnance =
-      weapon.projectileStyle === 'missile' || weapon.projectileStyle === 'hypersonic' || weapon.projectileStyle === 'torpedo';
+    const isAntiShipOrdnance = weapon.projectileStyle === 'missile' || weapon.projectileStyle === 'hypersonic' || weapon.projectileStyle === 'torpedo';
     const autoMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
 
     if (!isAntiShipOrdnance && (slot.fireGroup === 'auto' || weapon.pointDefense) && activeProjectiles !== undefined) {
-      const threat = findNearestThreatOrdnance(
-        wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, activeProjectiles, obstacles,
-      );
+      const threat = findNearestThreatOrdnance(wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, activeProjectiles, obstacles);
       if (threat !== null && (!friendlyFire || ships === undefined || !isLineOfFireBlockedByAlly(wx, wy, threat.aimX, threat.aimY, ship.id, ship.faction, ships))) {
         aimX = threat.aimX; aimY = threat.aimY; wantsFire = true; intercepted = true;
       }
     }
 
     if (!intercepted && !weapon.antiMissileOnly && slot.fireGroup === 'auto' && ships !== undefined) {
-      const hullTarget = findNearestEnemyHullAim(
-        ship.id, wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS,
-        ships, obstacles, weapon.fliesOverLand, friendlyFire,
-      );
-      if (hullTarget !== null) {
-        aimX = hullTarget.aimX; aimY = hullTarget.aimY; wantsFire = true;
-      }
+      const hullTarget = findNearestEnemyHullAim(ship.id, wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, ships, obstacles, weapon.fliesOverLand, friendlyFire);
+      if (hullTarget !== null) { aimX = hullTarget.aimX; aimY = hullTarget.aimY; wantsFire = true; }
     }
     if (weapon.antiMissileOnly && !intercepted) wantsFire = false;
 

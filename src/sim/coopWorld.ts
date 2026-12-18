@@ -202,19 +202,20 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     if (rec === undefined || !rec.online) return null;
     return this.director.addPing(playerId, rec.callsign, rec.colorHex, kind, x_M, y_M, this.simTimeS);
   }
+  private streamOnMove(ok: boolean): boolean { if (ok) this.director.streamNow(this, this.players); return ok; }
   executeCommand(playerId: string, cmd: CoopCommand): boolean {
     const rec = this.players.getRecord(playerId);
     if (rec === undefined || !rec.online) return false;
     switch (cmd.type) {
       case 'replace_flagship': return this.players.replaceFlagship(playerId, cmd.blueprint, this, this.simTimeS);
       case 'update_flagship_bindings': return this.players.updateBindings(playerId, cmd.blueprint, this);
-      case 'respawn_flagship': return this.players.respawnFlagship(playerId, this, cmd.portId, cmd.blueprint, this.simTimeS);
-      case 'squad_rally': return this.players.squadRally(playerId, cmd.targetPlayerId, this, this.simTimeS);
+      case 'respawn_flagship': return this.streamOnMove(this.players.respawnFlagship(playerId, this, cmd.portId, cmd.blueprint, this.simTimeS));
+      case 'squad_rally': return this.streamOnMove(this.players.squadRally(playerId, cmd.targetPlayerId, this, this.simTimeS));
       case 'instant_dock_repair': return this.players.instantDockRepair(playerId, this);
       case 'unlock_block': return this.director.unlockBlock(rec.callsign, cmd.blockId, this.simTimeS);
       case 'buy_admiralty_upgrade': return this.director.buyUpgrade(rec.callsign, cmd.upgradeId, this.simTimeS);
       case 'commission_escort': return this.players.commissionPersonalEscort(playerId, cmd.blueprint, this, this.simTimeS);
-      case 'fast_transit_port': return this.players.fastTransitPort(playerId, cmd.portId, this, this.simTimeS);
+      case 'fast_transit_port': return this.streamOnMove(this.players.fastTransitPort(playerId, cmd.portId, this, this.simTimeS));
       case 'bank_salvage_now': this.players.bankAllAtPort(playerId, this, this.simTimeS); return true;
       case 'set_trade_tax_share': this.director.logistics.setPlayerTaxShare(cmd.share); return true;
       case 'set_port_upgrade_policy': this.director.logistics.setUpgradePolicy(cmd.distributionMode, cmd.priorityOrder); return true;

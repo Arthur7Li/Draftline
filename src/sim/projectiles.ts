@@ -94,11 +94,11 @@ export class ProjectileManager {
   setVisualEvents(visualEvents: VisualEventRing): void { this.visualEvents = visualEvents; }
 
   private readonly rayPredicate = (collider: RAPIER.Collider): boolean => {
+    if (this.filterSamOnly) return false;
     if (this.filterPierced !== undefined && this.filterPierced.includes(collider.handle)) return false;
     if (this.filterFliesOverLand && this.filterIsObstacle?.(collider.handle) === true) return false;
     const ref = this.filterLookup?.(collider.handle);
     if (ref === undefined) return true;
-    if (this.filterSamOnly) return false;
     if (ref.shipId === this.filterOwnerShipId) return false;
     if (!this.filterFriendlyFire && ref.faction === this.filterFaction) return false;
     return true;
@@ -112,6 +112,7 @@ export class ProjectileManager {
     this.projectiles.push({
       id, ownerShipId: params.ownerShipId, faction: params.faction,
       x_M: params.x_M, y_M: params.y_M, vx_MS: params.vx_MS, vy_MS: params.vy_MS,
+      cruiseSpeed_MS: params.cruiseSpeed_MS ?? Math.hypot(params.vx_MS, params.vy_MS),
       ageS: 0, lifetimeS: params.lifetimeS, damage: params.damage,
       splashRadius_M: params.splashRadius_M, impulseKNS: params.impulseKNS,
       color: params.color, style: params.style,
@@ -202,10 +203,12 @@ export class ProjectileManager {
     const isSam = proj.style === 'sam_interceptor';
     this.filterOwnerShipId = proj.ownerShipId; this.filterFaction = proj.faction;
     this.filterFliesOverLand = proj.fliesOverLand; this.filterSamOnly = isSam; this.filterPierced = proj.piercedHandles;
+    const ray = this.cachedRay;
+    if (ray === null) return false;
     for (let seg = 0; seg < 4 && remaining > 1e-6; seg += 1) {
-      this.cachedRay!.origin.x = proj.x_M; this.cachedRay!.origin.y = proj.y_M;
-      this.cachedRay!.dir.x = ux; this.cachedRay!.dir.y = uy;
-      const hit = rapierWorld.castRay(this.cachedRay!, remaining, true, undefined, undefined, undefined, undefined, this.rayPredicate);
+      ray.origin.x = proj.x_M; ray.origin.y = proj.y_M;
+      ray.dir.x = ux; ray.dir.y = uy;
+      const hit = rapierWorld.castRay(ray, remaining, true, undefined, undefined, undefined, undefined, this.rayPredicate);
       const segEndX = proj.x_M + ux * (hit !== null ? hit.timeOfImpact : remaining);
       const segEndY = proj.y_M + uy * (hit !== null ? hit.timeOfImpact : remaining);
       const turretHit = isSam ? null : onCheckPortTurretHit?.(proj.faction, proj.x_M, proj.y_M, segEndX, segEndY, proj.damage, proj.ownerShipId);
@@ -243,7 +246,9 @@ export class ProjectileManager {
     }
     const directRef = lookupSlot(collider.handle);
     const directDebris = directRef === undefined ? debrisHost?.lookupByCollider(collider.handle) : undefined;
-    if (proj.splashRadius_M > 0) {
+    const willPierce = (directRef !== undefined || directDebris !== undefined) && proj.pierceRemaining > 0;
+    const allowShipSplash = proj.splashRadius_M > 0 && proj.style !== 'sam_interceptor' && !willPierce;
+    if (allowShipSplash) {
       collectExplosionSplashHits(
         proj.ownerShipId, proj.faction, proj.damage, proj.splashRadius_M, hx, hy,
         directRef?.shipId ?? -1, directRef?.slotIndex ?? -1,
@@ -255,7 +260,7 @@ export class ProjectileManager {
     if (directDebris !== undefined && debrisHost !== undefined) {
       debrisHost.damageSlot(directDebris.debrisId, directDebris.slotIndex, proj.damage);
     }
-    if (proj.splashRadius_M > 0) {
+    if (allowShipSplash) {
       for (let i = 0; i < this.splashBuffer.length; i += 1) {
         const s = this.splashBuffer[i];
         if (s !== undefined) damageSlot(s.shipId, s.slotIndex, s.damage);
@@ -269,13 +274,14 @@ export class ProjectileManager {
       }
       this.debrisSplashBuffer.length = 0;
     }
-    const hasSplash = proj.splashRadius_M > 0;
+    const hasSplash = allowShipSplash;
     this.pushBurst(nextEntityId(), hx, hy, hasSplash ? proj.splashRadius_M : 0.9, hasSplash ? 0.34 : 0.16, proj.color);
     const armored = directRef !== undefined && isShipSlotArmor(ships, directRef.shipId, directRef.slotIndex);
-    emitProjectileHitVisualEvents(this.visualEvents, hx, hy, ux, uy, proj.damage, proj.splashRadius_M, proj.color, directRef?.shipId ?? -1, directDebris !== undefined, armored);
-    if ((directRef !== undefined || directDebris !== undefined) && proj.pierceRemaining > 0) {
+    emitProjectileHitVisualEvents(this.visualEvents, hx, hy, ux, uy, proj.damage, allowShipSplash ? proj.splashRadius_M : 0, proj.color, directRef?.shipId ?? -1, directDebris !== undefined, armored);
+    if (willPierce) {
       proj.pierceRemaining -= 1;
       proj.damage *= 0.65;
+      proj.impulseKNS *= 0.65;
       proj.piercedHandles.push(collider.handle);
       return false;
     }

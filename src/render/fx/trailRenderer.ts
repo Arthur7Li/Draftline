@@ -139,15 +139,18 @@ export class TrailRenderer {
       const count = entry.buffer.getCount();
       if (count < 2) continue;
       const data = entry.buffer.data;
+      const times = entry.buffer.times;
 
       for (let k = 0; k < count - 1; k += 1) {
-        const offA = entry.buffer.getSlotOffset(k);
-        const offB = entry.buffer.getSlotOffset(k + 1);
+        const idxA = entry.buffer.getSlotIndex(k);
+        const idxB = entry.buffer.getSlotIndex(k + 1);
+        const offA = idxA * 4;
+        const offB = idxB * 4;
         if (mode === 'sprint' && (data[offA + 3] ?? 0) < 0.5) continue;
         if (mode === 'standard' && (data[offA + 3] ?? 0) >= 0.5) continue;
-        const ageA = simTimeS - (data[offA + 2] ?? 0);
-        const ageB = simTimeS - (data[offB + 2] ?? 0);
-        if (ageA < minAge || ageA >= maxAge || ageB < 0 || ageB >= maxAgeS) continue;
+        const ageA = Math.max(0, simTimeS - (times[idxA] ?? 0));
+        const ageB = Math.max(0, simTimeS - (times[idxB] ?? 0));
+        if (ageA < minAge || ageA >= maxAge || ageB >= maxAgeS) continue;
 
         computeWindDriftedPos(data[offA] ?? 0, data[offA + 1] ?? 0, ageA, AMBIENT_WIND_X_MS, AMBIENT_WIND_Y_MS, this.ptA);
         computeWindDriftedPos(data[offB] ?? 0, data[offB + 1] ?? 0, ageB, AMBIENT_WIND_X_MS, AMBIENT_WIND_Y_MS, this.ptB);
@@ -184,9 +187,11 @@ export class TrailRenderer {
       if (!entry.isTorpedo) continue;
       const count = entry.buffer.getCount();
       const data = entry.buffer.data;
+      const times = entry.buffer.times;
       for (let k = 0; k < count; k += 1) {
-        const off = entry.buffer.getSlotOffset(k);
-        const age = simTimeS - (data[off + 2] ?? 0);
+        const idx = entry.buffer.getSlotIndex(k);
+        const off = idx * 4;
+        const age = Math.max(0, simTimeS - (times[idx] ?? 0));
         if (age < minAge || age >= maxAge) continue;
         const surfaced = (data[off + 3] ?? 0) > 0.5;
         if (surfaced !== surfacedPass) continue;
@@ -206,7 +211,7 @@ export class TrailRenderer {
 
   destroy(): void {
     this.trails.clear();
-    this.waterLayer.destroy({ children: true });
-    this.airLayer.destroy({ children: true });
+    this.waterLayer.destroy({ children: true, context: true });
+    this.airLayer.destroy({ children: true, context: true });
   }
 }

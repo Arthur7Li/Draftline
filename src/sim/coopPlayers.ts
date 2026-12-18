@@ -5,9 +5,10 @@ import { computeBlueprintPoints } from './blueprintStats';
 import { findNearestAlliedPort, isEnemyWithinRadius } from './campaignPorts';
 import type { CampaignProgression, RefitValidation } from './campaignProgression';
 import {
-  applySavedShipDamage, bankPlayerAllAtPort, bankPlayerSalvageStep, buildCoopPlayerPublicViews,
+  applySavedDamageIfMatch, bankPlayerAllAtPort, bankPlayerSalvageStep, buildCoopPlayerPublicViews,
   createRecordFromProfile, executeFastTransit, executeSquadRally, exportCoopPlayerProfiles,
-  pruneAllPlayerEscorts, recallPlayerEscorts, type CoopPlayerHost, type CoopPlayerRecord,
+  pruneAllPlayerEscorts, recallPlayerEscorts, spawnSavedPersonalEscorts,
+  type CoopPlayerHost, type CoopPlayerRecord,
 } from './coopPlayerTypes';
 import type { Ship } from './ship';
 
@@ -48,19 +49,7 @@ export class CoopPlayerManager {
   }
 
   private spawnPersonalEscorts(rec: CoopPlayerRecord, host: CoopPlayerHost, fPos: { x: number; y: number }, rot: number): void {
-    rec.escortShipIds.length = 0;
-    const cap = this.getMaxPersonalEscorts(host.getProgression());
-    for (let i = 0; i < Math.min(cap, rec.savedEscortBlueprints.length); i += 1) {
-      const bp = rec.savedEscortBlueprints[i];
-      if (bp === undefined) continue;
-      const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
-      const rank = Math.floor(i / 2) + 1;
-      const es = host.spawnShip(bp, fPos.x + Math.cos(rot) * (-24 * rank) - Math.sin(rot) * (24 * side * rank), fPos.y + Math.sin(rot) * (-24 * rank) + Math.cos(rot) * (24 * side * rank), rot, 'player', true, side);
-      es.aiMem.isEscort = true;
-      applySavedShipDamage(es, rec.savedEscortSlotHp[i]);
-      rec.escortShipIds.push(es.id);
-      this.shipToOwner.set(es.id, rec.playerId);
-    }
+    spawnSavedPersonalEscorts(rec, host, fPos, rot, this.getMaxPersonalEscorts(host.getProgression()), this.shipToOwner);
   }
 
   connectPlayer(identity: CoopPlayerIdentity, host: CoopPlayerHost, defaultBp: ShipBlueprint, simTimeS: number): CoopPlayerRecord {
@@ -84,7 +73,7 @@ export class CoopPlayerManager {
       const sx = safePort !== null ? safePort.x_M : rec.lastPos.x_M;
       const sy = safePort !== null ? safePort.y_M : rec.lastPos.y_M;
       const ship = host.spawnShip(rec.blueprint, sx, sy, rec.lastPos.rotRad, 'player', false, 1);
-      applySavedShipDamage(ship, rec.savedSlotHp);
+      applySavedDamageIfMatch(ship, rec.savedSlotHp);
       rec.flagshipId = ship.id; this.shipToOwner.set(ship.id, rec.playerId);
       this.spawnPersonalEscorts(rec, host, { x: sx, y: sy }, rec.lastPos.rotRad);
     }
@@ -102,13 +91,16 @@ export class CoopPlayerManager {
       rec.blueprint = ship.blueprint; rec.savedSlotHp = ship.exportSlotDamage(); rec.flagshipAlive = true;
       this.shipToOwner.delete(ship.id); host.removeShip(ship.id);
     } else { rec.flagshipAlive = false; rec.savedSlotHp = undefined; }
-    rec.savedEscortBlueprints = []; rec.savedEscortSlotHp = [];
-    for (const eid of rec.escortShipIds) {
-      const es = host.findShip(eid);
-      if (es !== null) { rec.savedEscortBlueprints.push(es.blueprint); rec.savedEscortSlotHp.push(es.exportSlotDamage()); }
-      this.shipToOwner.delete(eid); host.removeShip(eid);
+    if (rec.escortShipIds.length > 0 || rec.flagshipAlive) {
+      rec.savedEscortBlueprints = []; rec.savedEscortSlotHp = [];
+      for (const eid of rec.escortShipIds) {
+        const es = host.findShip(eid);
+        if (es !== null) { rec.savedEscortBlueprints.push(es.blueprint); rec.savedEscortSlotHp.push(es.exportSlotDamage()); }
+        this.shipToOwner.delete(eid); host.removeShip(eid);
+      }
+      rec.escortShipIds.length = 0;
     }
-    rec.escortShipIds.length = 0; rec.flagshipId = null; rec.inDrydock = false; rec.online = false;
+    rec.flagshipId = null; rec.inDrydock = false; rec.online = false;
     rec.dockedPortId = null; rec.dockedPortName = null;
     host.getProgression().pushToast(`${rec.callsign} docked offline`, 'info', simTimeS);
   }
@@ -163,9 +155,11 @@ export class CoopPlayerManager {
     if (prev === null) return this.respawnFlagship(playerId, host, undefined, bp, simTimeS, true);
     const pos = prev.body.translation(); const rot = prev.body.rotation();
     const lv = prev.body.linvel(); const av = prev.body.angvel();
-    this.shipToOwner.delete(prev.id); host.removeShip(prev.id);
+    const docked = rec.dockedPortId !== null;
     const next = host.spawnShip(bp, pos.x, pos.y, rot, 'player', false, 1);
-    next.body.setLinvel(lv, true); next.body.setAngvel(av, true);
+    if (!docked) next.copyDamageStateFrom(prev);
+    else { next.body.setLinvel(lv, true); next.body.setAngvel(av, true); }
+    this.shipToOwner.delete(prev.id); host.removeShip(prev.id);
     rec.flagshipId = next.id; rec.flagshipAlive = true; this.shipToOwner.set(next.id, rec.playerId);
     return true;
   }
@@ -191,7 +185,8 @@ export class CoopPlayerManager {
     const pt = chosen !== undefined ? { x_M: chosen.x_M, y_M: chosen.y_M } : findNearestAlliedPort(ports, rec.lastDeathPos.x_M, rec.lastDeathPos.y_M);
     const next = host.spawnShip(chosenBp, pt.x_M, pt.y_M, 0, 'player', false, 1);
     rec.flagshipId = next.id; rec.flagshipAlive = true; this.shipToOwner.set(next.id, rec.playerId);
-    recallPlayerEscorts(rec, host, pt.x_M, pt.y_M);
+    if (rec.escortShipIds.length === 0 && rec.savedEscortBlueprints.length > 0) this.spawnPersonalEscorts(rec, host, { x: pt.x_M, y: pt.y_M }, 0);
+    else recallPlayerEscorts(rec, host, pt.x_M, pt.y_M);
     host.getProgression().pushToast(`${rec.callsign} launched at ${chosen?.name ?? 'Allied Port'}`, 'info', simTimeS);
     return true;
   }
@@ -239,11 +234,12 @@ export class CoopPlayerManager {
   takeCommandAllied(playerId: string, host: CoopPlayerHost): boolean {
     const rec = this.players.get(playerId); if (rec === undefined || !rec.online) return false;
     const idx = rec.escortShipIds.findIndex((id) => host.findShip(id) !== null); if (idx < 0) return false;
-    const nextId = rec.escortShipIds.splice(idx, 1)[0]!;
+    const nextId = rec.escortShipIds.splice(idx, 1)[0];
+    if (nextId === undefined) return false;
     const next = host.findShip(nextId); if (next === null) return false;
     const prev = rec.flagshipId !== null ? host.findShip(rec.flagshipId) : null;
     if (prev !== null) { prev.aiMem.isEscort = true; prev.setAiControlled(true); rec.escortShipIds.push(prev.id); }
-    next.aiMem.isEscort = false; next.setAiControlled(false); rec.flagshipId = next.id; rec.flagshipAlive = true; rec.blueprint = next.blueprint;
+    next.aiMem.isEscort = false; next.setAiControlled(false); rec.flagshipId = next.id; rec.flagshipAlive = true;
     return true;
   }
 

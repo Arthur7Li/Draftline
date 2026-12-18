@@ -38,6 +38,7 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     massT: 1.1, maxHp: 50, fillColor: 0x1a3f5c, strokeColor: 0x38bdf8,
     faction: 'nato', paletteGroup: 'structure', emblem: 'composite_ribs', pointCost: 3, unlockCost: 80, techTier: 1,
     summary: 'Ultralight composite fairing wedge for high-speed littoral vessels.',
+    dragMult: 0.80,
   }),
   b({
     id: 'core:armor', name: 'Kevlar-Spall Armor', category: 'armor', shape: 'square',
@@ -182,7 +183,7 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
       cooldownS: 1.8, turnRateRadS: 8.0, muzzleSpeed_MS: 92, lifetimeS: 1.15, damage: 22,
       burstCount: 2, burstIntervalS: 0.16, splashRadius_M: 2.8, impulseKNS: 4, spreadRad: 0.03,
       barrelLength_M: 0.85, color: 0x34d399, mountStyle: 'rocket_pod', projectileStyle: 'sam_interceptor',
-      omniFire: true, homingTurnRateRadS: 5.5, homingRange_M: 90, pointDefense: true, antiMissileOnly: true,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 5.5, homingRange_M: 90, pointDefense: true, antiMissileOnly: true,
       preferredRange_M: 60,
     },
   }),

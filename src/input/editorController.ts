@@ -52,7 +52,10 @@ export class EditorController {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibilityChange);
   }
+
+  private readonly onVisibilityChange = (): void => { if (document.hidden) this.onBlur(); };
 
   setEnabled(enabled: boolean): void { this.enabled = enabled; if (!enabled) this.onBlur(); }
   setBlockUnlockFilter(fn: ((blockId: string) => boolean) | null): void { this.canSelectBlock = fn; }
@@ -99,13 +102,16 @@ export class EditorController {
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
     if (this.pointerMode === 'paint' || this.pointerMode === 'erase') this.editor.commitStroke();
     const { gx, gy } = this.clientToGrid(e.clientX, e.clientY);
     this.activePointerId = e.pointerId; this.startClientX = e.clientX; this.startClientY = e.clientY;
     this.lastClientX = e.clientX; this.lastClientY = e.clientY; this.movedPx = 0;
-    this.viewport.getCanvas().setPointerCapture(e.pointerId);
+    try { this.viewport.getCanvas().setPointerCapture(e.pointerId); } catch { /* ignore unsupported */ }
     if (e.button === 1) {
-      this.pointerMode = this.hasCellAt(gx, gy) && this.editor.pickCell(gx, gy) ? 'none' : 'pan';
+      const cell = this.editor.getCells().get(((gx + 2048) << 12) | ((gy + 2048) & 0xfff));
+      const canPick = cell !== undefined && this.isBlockUnlocked(cell.blockId) && this.editor.pickCell(gx, gy);
+      this.pointerMode = canPick ? 'none' : 'pan';
       return;
     }
     if (e.button === 2) {
@@ -114,9 +120,12 @@ export class EditorController {
       else this.pointerMode = 'pan';
       return;
     }
-    if (e.button !== 0) return;
     if (this.heldKeys.has('Space')) { this.pointerMode = 'pan'; return; }
-    if (e.altKey) { this.editor.pickCell(gx, gy); this.pointerMode = 'none'; return; }
+    if (e.altKey) {
+      const cell = this.editor.getCells().get(((gx + 2048) << 12) | ((gy + 2048) & 0xfff));
+      if (cell !== undefined && this.isBlockUnlocked(cell.blockId)) this.editor.pickCell(gx, gy);
+      this.pointerMode = 'none'; return;
+    }
     if (e.ctrlKey || e.metaKey) { this.pointerMode = 'select'; this.rectStart = { gx, gy }; return; }
     if (this.editor.bindingMode) { this.editor.cycleWeaponGroupAt(gx, gy); this.pointerMode = 'none'; return; }
     if (this.editor.stampActive) { this.editor.stampAt(gx, gy); this.pointerMode = 'none'; return; }
@@ -178,6 +187,7 @@ export class EditorController {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled || isTypingTarget(e.target)) return;
+    if (e.key === 'Meta') { this.heldKeys.clear(); return; }
     if (e.code === 'Space') e.preventDefault();
     this.heldKeys.add(e.code);
     const mod = e.ctrlKey || e.metaKey;
@@ -252,6 +262,10 @@ export class EditorController {
   private readonly onBlur = (): void => {
     this.heldKeys.clear();
     if (this.pointerMode === 'paint' || this.pointerMode === 'erase') this.editor.commitStroke();
+    if (this.activePointerId !== null) {
+      const c = this.viewport.getCanvas();
+      if (c.hasPointerCapture(this.activePointerId)) c.releasePointerCapture(this.activePointerId);
+    }
     this.activePointerId = null; this.pointerMode = 'none'; this.rectStart = null;
   };
   destroy(): void {
@@ -260,5 +274,6 @@ export class EditorController {
     c.removeEventListener('pointerup', this.onPointerUp); c.removeEventListener('pointercancel', this.onPointerUp);
     c.removeEventListener('dblclick', this.onDoubleClick); window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp); window.removeEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
   }
 }

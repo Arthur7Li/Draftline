@@ -66,14 +66,8 @@ export class BlueprintEditor {
   }
   private applySnapshot(blocks: readonly BlueprintBlock[]): void {
     this.cells.clear();
-    for (let i = 0; i < blocks.length; i += 1) {
-      const b = blocks[i];
-      if (b !== undefined) this.cells.set(packGridCoord(b.gx, b.gy), { ...b });
-    }
-    if (!this.cells.has(packGridCoord(0, 0))) {
-      const coreId = getFactionPack(this.activeFaction).coreBlockId;
-      this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: coreId, rotation: 0 });
-    }
+    for (const b of blocks) this.cells.set(packGridCoord(b.gx, b.gy), { ...b });
+    if (!this.cells.has(packGridCoord(0, 0))) this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: getFactionPack(this.activeFaction).coreBlockId, rotation: 0 });
   }
 
   getCells(): ReadonlyMap<number, BlueprintBlock> { return this.cells; }
@@ -98,21 +92,33 @@ export class BlueprintEditor {
   }
   sanitizeForRegistry(): void {
     this.hoveredPaletteBlockId = null; this.strokeSnapshot = null;
+    let removed = false;
+    for (const [k, c] of this.cells.entries()) if (!hasBlockDef(c.blockId)) { this.cells.delete(k); removed = true; }
+    if (!this.cells.has(packGridCoord(0, 0))) {
+      this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: hasBlockDef('core:command') ? 'core:command' : 'coalition:command', rotation: 0 });
+      removed = true;
+    }
     if (!hasBlockDef(this.activeBlockId)) {
-      const list = getFactionPaletteBlocks(this.activeFaction, this.activeGroup);
-      const fb = list[0] ?? getFactionPaletteBlocks(this.activeFaction)[0] ?? getFactionPaletteBlocks('nato')[0];
+      const fb = getFactionPaletteBlocks(this.activeFaction, this.activeGroup)[0] ?? getFactionPaletteBlocks(this.activeFaction)[0] ?? getFactionPaletteBlocks('nato')[0];
       if (fb !== undefined) { this.activeBlockId = fb.id; this.activeFaction = fb.faction; }
     }
     this.clipboard = this.clipboard.filter((s) => hasBlockDef(s.blockId));
     if (this.clipboard.length === 0) this.stampActive = false;
-    const validSnap = (snap: BlueprintBlock[]) => snap.every((b) => hasBlockDef(b.blockId));
-    this.undoStack = this.undoStack.filter(validSnap); this.redoStack = this.redoStack.filter(validSnap);
+    const okSnap = (snap: BlueprintBlock[]) => snap.every((b) => hasBlockDef(b.blockId));
+    this.undoStack = this.undoStack.filter(okSnap); this.redoStack = this.redoStack.filter(okSnap);
+    if (removed) this.emitChange(true);
   }
-  setActiveFaction(faction: ArsenalFactionId, emit = true): void {
+  private selectPaletteMatch(faction: ArsenalFactionId, group: PaletteGroup, unlockedIds?: ReadonlySet<string>, fallbackAll = false): void {
+    const list = getFactionPaletteBlocks(faction, group);
+    const all = fallbackAll ? getFactionPaletteBlocks(faction) : list;
+    const pick = (unlockedIds !== undefined ? list.find((d) => unlockedIds.has(d.id)) ?? all.find((d) => unlockedIds.has(d.id)) : undefined) ?? list[0] ?? all[0];
+    if (pick !== undefined && !list.some((d) => d.id === this.activeBlockId && (unlockedIds === undefined || unlockedIds.has(d.id)))) {
+      this.activeBlockId = pick.id; this.manualRotOverride = false;
+    }
+  }
+  setActiveFaction(faction: ArsenalFactionId, emit = true, unlockedIds?: ReadonlySet<string>): void {
     this.activeFaction = faction; this.hoveredPaletteBlockId = null;
-    const list = getFactionPaletteBlocks(faction, this.activeGroup);
-    const fallback = list[0] ?? getFactionPaletteBlocks(faction)[0];
-    if (fallback !== undefined && !list.some((d) => d.id === this.activeBlockId)) { this.activeBlockId = fallback.id; this.manualRotOverride = false; }
+    this.selectPaletteMatch(faction, this.activeGroup, unlockedIds, true);
     this.stampActive = false; if (emit) this.emitChange(false);
   }
   setCoreBlock(coreBlockId: string): boolean {
@@ -125,10 +131,9 @@ export class BlueprintEditor {
     const def = getBlockDef(blockId); if (def.paletteGroup !== undefined) this.activeGroup = def.paletteGroup;
     this.activeBlockId = blockId; this.hoveredPaletteBlockId = null; this.manualRotOverride = false; this.stampActive = false; this.emitChange(false);
   }
-  setActiveGroup(group: PaletteGroup): void {
+  setActiveGroup(group: PaletteGroup, unlockedIds?: ReadonlySet<string>): void {
     this.activeGroup = group; this.hoveredPaletteBlockId = null;
-    const list = getFactionPaletteBlocks(this.activeFaction, group); const first = list[0];
-    if (first !== undefined && !list.some((d) => d.id === this.activeBlockId)) { this.activeBlockId = first.id; this.manualRotOverride = false; }
+    this.selectPaletteMatch(this.activeFaction, group, unlockedIds, false);
     this.stampActive = false; this.emitChange(false);
   }
   cyclePaletteGroup(delta: 1 | -1): void {
