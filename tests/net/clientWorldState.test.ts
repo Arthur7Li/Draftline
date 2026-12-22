@@ -112,6 +112,7 @@ function makeSnap(tick: number, ship: NetShipSnapshot, visualEvents: SnapshotMsg
     ships: [ship],
     debris: [],
     projectiles: [],
+    decoyClouds: [],
     salvageOrbs: [],
     fleetBlips: [],
     skirmishBlips: [],
@@ -297,7 +298,7 @@ describe('ClientWorldState', () => {
     state.applyWelcome(baseWelcome);
     state.applySnapshot({
       type: 'snapshot', tick: 1, simTimeS: 1, portRevision: 1,
-      ships: [ship1], debris: [], projectiles: [], salvageOrbs: [],
+      ships: [ship1], debris: [], projectiles: [], decoyClouds: [], salvageOrbs: [],
       fleetBlips: [], skirmishBlips: [], players: [], pings: [], repairLinks: [],
       progression: makeProg(), activeCapturePort: null,
       visualEvents: [{ seq: 1, kind: 'explosion', x_M: 12, y_M: 4, angleRad: 0, scale: 1.5, color: 0xf59e0b, shipId: 77, armored: false }],
@@ -310,7 +311,7 @@ describe('ClientWorldState', () => {
     for (let k = 2; k <= 10; k += 1) {
       state.applySnapshot({
         type: 'snapshot', tick: k, simTimeS: k * 0.1, portRevision: 1,
-        ships: [], debris: [], projectiles: [], salvageOrbs: [],
+        ships: [], debris: [], projectiles: [], decoyClouds: [], salvageOrbs: [],
         fleetBlips: [], skirmishBlips: [], players: [], pings: [], repairLinks: [],
         progression: makeProg(), activeCapturePort: null, visualEvents: [],
       }, 100 + k * 50);

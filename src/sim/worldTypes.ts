@@ -12,6 +12,7 @@ import type {
   SalvageOrbKind,
 } from '../schemas/campaign';
 import type { ArsenalFactionId } from '../schemas/faction';
+import type { ReadonlyDecoyCloudView } from './countermeasures';
 import type { DebrisChunk, ReadonlyDebrisView } from './debris';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projectiles';
 import type { ReadonlyVisualEventRing, VisualEventRing } from './visualEvents';
@@ -251,6 +252,7 @@ export interface ReadonlyWorldState {
   readonly fleetBlips: readonly ReadonlyFleetBlipView[];
   readonly skirmishBlips: readonly ReadonlySkirmishBlipView[];
   readonly projectiles: readonly ReadonlyProjectileView[];
+  readonly decoyClouds: readonly ReadonlyDecoyCloudView[];
   readonly impactBursts: readonly ReadonlyImpactBurstView[];
   readonly visualEvents: ReadonlyVisualEventRing;
 }
@@ -281,6 +283,7 @@ export interface MutableWorldState {
   fleetBlips: ReadonlyFleetBlipView[];
   skirmishBlips: ReadonlySkirmishBlipView[];
   projectiles: ReadonlyProjectileView[];
+  decoyClouds: ReadonlyDecoyCloudView[];
   impactBursts: ReadonlyImpactBurstView[];
   visualEvents: VisualEventRing;
 }

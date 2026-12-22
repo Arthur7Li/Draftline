@@ -11,6 +11,7 @@ import { generateCampaignWorld } from './campaignGenerator';
 import { buildCampaignSave } from './campaignSave';
 import type { SimCommand } from './commands';
 import { DEFAULT_WORLD_SEED, FIXED_DT } from './constants';
+import { CountermeasureManager } from './countermeasures';
 import { DebrisManager } from './debrisManager';
 import { destroyShipSlotAndFracture } from './fracture';
 import { applyShipHelm } from './helm';
@@ -45,17 +46,13 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   private readonly commandQueue: SimCommand[] = []; private readonly ships: Ship[] = [];
   private readonly nearbyObstacles: ReadonlyObstacleView[] = []; private readonly debrisManager = new DebrisManager();
   private readonly colliderToSlot = new Map<number, ColliderSlotRef>(); private readonly arena = new ArenaTerrain();
-  private readonly projectileManager = new ProjectileManager(); private readonly stateView: MutableWorldState;
+  private readonly projectileManager = new ProjectileManager(); private readonly countermeasures = new CountermeasureManager();
+  private readonly stateView: MutableWorldState;
 
-  private readonly handleSpawnProjectile = (params: ProjectileSpawnParams): void => { this.projectileManager.spawn(this.allocId(), params); };
+  private readonly handleSpawnProjectile = (p: ProjectileSpawnParams): void => { this.projectileManager.spawn(this.allocId(), p); };
   private readonly debrisDamageHost: DebrisDamageHost = {
-    getChunks: () => this.debrisManager.getChunks(),
-    lookupByCollider: (handle) => this.debrisManager.lookupByCollider(handle),
-    damageSlot: (debrisId, slotIndex, damage) => {
-      this.debrisManager.damageSlot(debrisId, slotIndex, damage, this.rapier, this.rapierWorld, this.allocId, (def, wx, wy, faction, isElite) => {
-        if (faction === 'enemy') this.campaignDirector?.onEnemyDebrisDestroyed(def, wx, wy, isElite, this.prng);
-      });
-    },
+    getChunks: () => this.debrisManager.getChunks(), lookupByCollider: (h) => this.debrisManager.lookupByCollider(h),
+    damageSlot: (id, s, d) => { this.debrisManager.damageSlot(id, s, d, this.rapier, this.rapierWorld, this.allocId, (def, wx, wy, f, e) => { if (f === 'enemy') this.campaignDirector?.onEnemyDebrisDestroyed(def, wx, wy, e, this.prng); }); },
   };
 
   constructor(seedOrOptions: number | WorldOptions = DEFAULT_WORLD_SEED) {
@@ -113,6 +110,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
       this.stateView.fleetBlips.length = 0; this.stateView.skirmishBlips.length = 0; this.stateView.salvageOrbs.length = 0;
       this.stateView.shoals.length = 0; this.stateView.activeCapturePort = null; this.stateView.progression = null;
     }
+    this.countermeasures.fillViews(this.stateView.decoyClouds);
   }
   private findShipById(shipId: number): { readonly index: number; readonly ship: Ship } | null {
     for (let i = 0; i < this.ships.length; i += 1) { const s = this.ships[i]; if (s !== undefined && s.id === shipId) return { index: i, ship: s }; }
@@ -120,14 +118,10 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   }
   getFlagship(): Ship | null { return this.flagshipId === null ? null : (this.findShipById(this.flagshipId)?.ship ?? null); }
   setFlagshipId(shipId: number | null): void { this.flagshipId = shipId; }
-  getShips(): readonly Ship[] { return this.ships; }
-  getObstacles(): readonly ReadonlyObstacleView[] { return this.stateView.obstacles; }
-  getPorts(): readonly ReadonlyPortView[] { return this.stateView.ports; }
-  getMutablePorts(): MutablePortRecord[] { return this.arena.getMutablePorts(); }
-  bumpPortRevision(): void { this.arena.bumpPortRevision(); }
-  getSimTimeS(): number { return this.simTimeS; }
-  getCampaignDirector(): CampaignDirector | null { return this.campaignDirector; }
-  getArenaScenarioId(): ArenaScenarioId { return this.arenaScenarioId; }
+  getShips(): readonly Ship[] { return this.ships; } getObstacles(): readonly ReadonlyObstacleView[] { return this.stateView.obstacles; }
+  getPorts(): readonly ReadonlyPortView[] { return this.stateView.ports; } getMutablePorts(): MutablePortRecord[] { return this.arena.getMutablePorts(); }
+  bumpPortRevision(): void { this.arena.bumpPortRevision(); } getSimTimeS(): number { return this.simTimeS; }
+  getCampaignDirector(): CampaignDirector | null { return this.campaignDirector; } getArenaScenarioId(): ArenaScenarioId { return this.arenaScenarioId; }
   exportCampaignSave(slotId: string, slotName: string, requiredModIds: readonly string[]): CampaignSave | null {
     if (this.campaignConfig === null || this.campaignDirector === null) return null;
     return buildCampaignSave({
@@ -143,6 +137,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   onPlayerBlueprintChanged(bp: ShipBlueprint): void { this.lastPlayerBlueprint = bp; this.campaignDirector?.setPlayerBlueprint(bp); }
   canApplyFlagshipRefit(bp: ShipBlueprint, assumeDocked = false): boolean { return this.campaignDirector === null || this.campaignDirector.validateRefit(this, bp, assumeDocked).ok; }
   loadArenaScenario(scenarioId: ArenaScenarioId): void { if (this.mode === 'arena') { this.arenaScenarioId = scenarioId; this.resetWorld(); } }
+  deployCountermeasures(): boolean { const f = this.getFlagship(); return f !== null && this.countermeasures.deployForShip(f, this.prng, this.allocId, this.stateView.visualEvents); }
 
   takeCommandOfAlliedShip(): boolean {
     const combatPool = this.ships.filter((s) => s.faction === 'player' && s.id !== this.flagshipId && !s.aiMem.isCivilian);
@@ -174,7 +169,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   resetWorld(seed?: number): void {
     const nextSeed = seed ?? this.prng.getSeed();
     this.campaignSaveOpt = null;
-    this.ships.length = 0; this.debrisManager.clear(); this.arena.clear(); this.colliderToSlot.clear(); this.projectileManager.clear();
+    this.ships.length = 0; this.debrisManager.clear(); this.arena.clear(); this.colliderToSlot.clear(); this.projectileManager.clear(); this.countermeasures.clear();
     this.flagshipId = null; this.nextEntityId = 1; this.rapierWorld.free(); this.rapierWorld = this.createRapierWorld();
     this.prng = new SeededPrng(nextSeed); this.tick = 0; this.simTimeS = 0; this.paused = false; this.pendingStepOnce = false;
     this.initPopulation();
@@ -279,8 +274,10 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.debrisManager.applyDragAll(); this.rapierWorld.step();
     this.tick += 1; this.simTimeS = this.tick * FIXED_DT;
     this.suppressMidTickSync = true;
-    try { this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider, this.campaignDirector?.checkPortTurretHit); }
+    try { this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, this.lookupSlotByCollider, this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.arena.isObstacleCollider, this.campaignDirector?.checkPortTurretHit, this.countermeasures.getCloudPosition); }
     finally { this.suppressMidTickSync = false; }
+    this.countermeasures.stepAutoDeploy(this.ships, activeProj, FIXED_DT, this.prng, this.allocId, this.stateView.visualEvents);
+    this.countermeasures.stepCloudsAndSpoof(FIXED_DT, activeProj, this.prng);
     const repairMult = this.campaignDirector?.progression.getRepairRateMult() ?? 1;
     for (let i = 0; i < this.ships.length; i += 1) { const s = this.ships[i]; if (s !== undefined) s.stepRegrowth(FIXED_DT * (s.faction === 'player' ? repairMult : 1)); }
     this.campaignDirector?.step(this, FIXED_DT, this.simTimeS, activeProj, obsForTick, this.friendlyFire, this.handleSpawnProjectile);
@@ -295,6 +292,6 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true; this.commandQueue.length = 0; this.ships.length = 0; this.debrisManager.clear();
-    this.arena.clear(); this.colliderToSlot.clear(); this.projectileManager.clear(); this.rapierWorld.free();
+    this.arena.clear(); this.colliderToSlot.clear(); this.projectileManager.clear(); this.countermeasures.clear(); this.rapierWorld.free();
   }
 }

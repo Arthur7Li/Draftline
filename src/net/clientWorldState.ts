@@ -117,7 +117,7 @@ export class ClientWorldState {
       terrainRevision: this.terrainRevision, portRevision: this.portRevision, paused: false, bodyCount: 0, colliderCount: 0,
       arenaBounds: null, flagship: null, dockedPortName: null, activeCapturePort: null, progression: null,
       ships: [], debris: [], obstacles: this.obstaclesCache, ports: this.portsCache, shoals: this.shoalsCache,
-      salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], impactBursts: [], visualEvents: this.visualEvents,
+      salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], decoyClouds: [], impactBursts: [], visualEvents: this.visualEvents,
     };
   }
 
@@ -279,9 +279,7 @@ export class ClientWorldState {
       salvageOrbs,
       fleetBlips: msgB.fleetBlips,
       skirmishBlips: msgB.skirmishBlips,
-      projectiles,
-      impactBursts,
-      visualEvents: this.visualEvents,
+      projectiles, decoyClouds: msgB.decoyClouds, impactBursts, visualEvents: this.visualEvents,
     };
     return this.currentState;
   }

@@ -121,10 +121,8 @@ export class ProjectileManager {
       pointDefense: params.pointDefense, interceptable: params.interceptable,
       projectileHp: params.projectileHp, surfaced: params.style !== 'torpedo',
       pierceRemaining: params.pierceCount ?? 0,
-      sprintRange_M: params.sprintRange_M,
-      sprintSpeedMult: params.sprintSpeedMult ?? 1,
-      sprinting: false,
-      piercedHandles: [],
+      sprintRange_M: params.sprintRange_M, sprintSpeedMult: params.sprintSpeedMult ?? 1, sprinting: false,
+      canInterceptAir: params.canInterceptAir ?? true, lockedProjectileId: params.lockedProjectileId, piercedHandles: [],
     });
     emitProjectileSpawnVisualEvent(this.visualEvents, params.style, params.x_M, params.y_M, params.vx_MS, params.vy_MS, params.damage, params.splashRadius_M, params.color, params.ownerShipId);
   }
@@ -136,6 +134,7 @@ export class ProjectileManager {
     nextEntityId: () => number, friendlyFire = false, debrisHost?: DebrisDamageHost,
     isObstacleCollider?: (colliderHandle: number) => boolean,
     onCheckPortTurretHit?: (faction: FactionId, x0: number, y0: number, x1: number, y1: number, damage: number, ownerShipId?: number) => { readonly hx: number; readonly hy: number } | null,
+    resolveDecoyPos?: (decoyId: number) => { readonly x_M: number; readonly y_M: number } | null,
   ): void {
     for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
       const burst = this.bursts[i];
@@ -150,7 +149,7 @@ export class ProjectileManager {
       if (p === undefined) continue;
       if (!p.surfaced) updateTorpedoSurfacing(p, ships, friendlyFire);
       if (p.sprintRange_M !== undefined && !p.sprinting) updateMissileSprint(p, ships);
-      if (p.homingTurnRateRadS > 0) steerHomingProjectile(p, dt, ships, this.projectiles);
+      if (p.homingTurnRateRadS > 0) steerHomingProjectile(p, dt, ships, this.projectiles, resolveDecoyPos);
     }
     // Phase 2: Swept ordnance interception across synchronized timestamp t positions (prevents index-order tunneling)
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {

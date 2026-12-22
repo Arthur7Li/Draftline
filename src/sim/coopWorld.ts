@@ -9,6 +9,7 @@ import { stepFleetAi } from './ai';
 import { ArenaTerrain, type MutablePortRecord } from './arena';
 import { lookupBlueprintById } from './campaignBubble';
 import { DEFAULT_WORLD_SEED, FIXED_DT } from './constants';
+import { CountermeasureManager, type ReadonlyDecoyCloudView } from './countermeasures';
 import { CoopDirector, type CoopDirectorHost } from './coopDirector';
 import { CoopPlayerManager, type CoopPlayerHost, type CoopPlayerRecord } from './coopPlayers';
 import { stepCoopRepairAuras } from './coopRepairAura';
@@ -62,6 +63,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
   private readonly colliderToSlot = new Map<number, ColliderSlotRef>();
   private readonly terrain = new ArenaTerrain();
   private readonly projectileManager = new ProjectileManager();
+  private readonly countermeasures = new CountermeasureManager();
   private readonly visualEvents = new VisualEventRing();
   private readonly players = new CoopPlayerManager();
   private readonly director: CoopDirector;
@@ -75,6 +77,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
   private readonly salvageOrbs: ReadonlySalvageOrbView[] = [];
   private readonly shoalViews: ReadonlyShoalView[] = [];
   private readonly projViews: ReadonlyProjectileView[] = [];
+  private readonly decoyViews: ReadonlyDecoyCloudView[] = [];
   private readonly burstViews: ReadonlyImpactBurstView[] = [];
 
   private readonly handleSpawnProjectile = (params: ProjectileSpawnParams): void => {
@@ -221,6 +224,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
       case 'set_port_upgrade_policy': this.director.logistics.setUpgradePolicy(cmd.distributionMode, cmd.priorityOrder); return true;
       case 'take_command_allied': return this.players.takeCommandAllied(playerId, this);
       case 'set_flagship_ai': this.players.setFlagshipAi(playerId, cmd.enabled, this); return true;
+      case 'deploy_countermeasures': { const s = rec.flagshipId !== null ? this.findShip(rec.flagshipId) : null; return s !== null && this.countermeasures.deployForShip(s, this.prng, this.allocId, this.visualEvents); }
     }
   }
 
@@ -247,7 +251,9 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     }
     this.debrisManager.applyDragAll(); this.rapierWorld.step();
     this.tick += 1; this.simTimeS = this.tick * FIXED_DT;
-    this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, (h) => this.colliderToSlot.get(h), this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.terrain.isObstacleCollider, this.director.checkPortTurretHit);
+    this.projectileManager.step(FIXED_DT, this.rapier, this.rapierWorld, this.ships, (h) => this.colliderToSlot.get(h), this.damageShipSlot, this.allocId, this.friendlyFire, this.debrisDamageHost, this.terrain.isObstacleCollider, this.director.checkPortTurretHit, this.countermeasures.getCloudPosition);
+    this.countermeasures.stepAutoDeploy(this.ships, activeProj, FIXED_DT, this.prng, this.allocId, this.visualEvents);
+    this.countermeasures.stepCloudsAndSpoof(FIXED_DT, activeProj, this.prng);
     const repairMult = this.director.progression.getRepairRateMult();
     for (let i = 0; i < this.ships.length; i += 1) { const s = this.ships[i]; if (s !== undefined) s.stepRegrowth(FIXED_DT * (s.faction === 'player' ? repairMult : 1)); }
     stepCoopRepairAuras(this.ships, FIXED_DT, this.repairLinks);
@@ -265,10 +271,10 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
   }
   buildSnapshotMessage(hullCache: Map<number, number>, debrisCache: Map<number, number>, lastPortRev: number, lastEventSeq: number, recipientPlayerId?: string, forceDynamicPorts = false) {
     this.director.fillBlipViews(this.fleetBlips); this.director.ecosystem.fillSkirmishBlips(this.skirmishBlips);
-    this.director.salvage.fillViews(this.salvageOrbs, this.shoalViews); this.projectileManager.fillViews(this.projViews, this.burstViews);
+    this.director.salvage.fillViews(this.salvageOrbs, this.shoalViews); this.projectileManager.fillViews(this.projViews, this.burstViews); this.countermeasures.fillViews(this.decoyViews);
     return buildCoopSnapshotMsg({
       realmId: this.realmId, tick: this.tick, simTimeS: this.simTimeS, terrain: this.terrain, ships: this.ships,
-      debris: this.debrisManager.getChunks(), projectiles: this.projViews, salvageOrbs: this.salvageOrbs,
+      debris: this.debrisManager.getChunks(), projectiles: this.projViews, decoyClouds: this.decoyViews, salvageOrbs: this.salvageOrbs,
       fleetBlips: this.fleetBlips, skirmishBlips: this.skirmishBlips, visualEvents: this.visualEvents,
       players: this.players, director: this.director, repairLinks: this.repairLinks,
       clientHullRevCache: hullCache, clientDebrisRevCache: debrisCache, lastPortRevision: lastPortRev, lastEventSeq,
@@ -287,6 +293,6 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     this.disposed = true;
     for (const s of this.ships) s.dispose();
     this.ships.length = 0; this.debrisManager.clear(); this.terrain.clear();
-    this.colliderToSlot.clear(); this.projectileManager.clear(); this.rapierWorld.free();
+    this.colliderToSlot.clear(); this.projectileManager.clear(); this.countermeasures.clear(); this.rapierWorld.free();
   }
 }

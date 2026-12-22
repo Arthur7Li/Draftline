@@ -7,6 +7,7 @@ import { toNetPortDynamic } from './coopChunks';
 import type { CoopDirector } from './coopDirector';
 import type { CoopFleetRecord } from './coopDirectorHelpers';
 import type { CoopPlayerManager } from './coopPlayers';
+import type { ReadonlyDecoyCloudView } from './countermeasures';
 import type { DebrisChunk } from './debris';
 import type { SeededPrng } from './prng';
 import type { ReadonlyProjectileView } from './projectiles';
@@ -25,6 +26,7 @@ export interface CoopSnapshotBuildInput {
   readonly ships: readonly Ship[];
   readonly debris: readonly DebrisChunk[];
   readonly projectiles: readonly ReadonlyProjectileView[];
+  readonly decoyClouds?: readonly ReadonlyDecoyCloudView[];
   readonly salvageOrbs: readonly ReadonlySalvageOrbView[];
   readonly fleetBlips: readonly ReadonlyFleetBlipView[];
   readonly skirmishBlips: readonly ReadonlySkirmishBlipView[];
@@ -167,6 +169,7 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
       type: 'snapshot', tick: input.tick, simTimeS: input.simTimeS, portRevision: portRev,
       ships: netShips, debris: netDebris,
       projectiles: input.projectiles.filter((p) => inRange(p.x_M, p.y_M)).map((p) => ({ ...p })),
+      decoyClouds: (input.decoyClouds ?? []).filter((c) => inRange(c.x_M, c.y_M)).map((c) => ({ ...c })),
       salvageOrbs: input.salvageOrbs.filter((o) => o.kind === 'wreck' || inRange(o.x_M, o.y_M)).map((o) => ({ ...o })),
       fleetBlips: input.fleetBlips.map((b) => ({ ...b })),
       skirmishBlips: input.skirmishBlips.map((b) => ({ ...b })),

@@ -18,6 +18,7 @@ export interface WorldCommandHost extends Omit<SandboxHost, 'spawnShip'>, Campai
   instantDockRepair(): boolean;
   canApplyFlagshipRefit(bp: ShipBlueprint, assumeDocked?: boolean): boolean;
   loadArenaScenario(scenarioId: ArenaScenarioId): void;
+  deployCountermeasures(): boolean;
 }
 
 export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): void {
@@ -162,6 +163,10 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'load_arena_scenario': {
       host.loadArenaScenario(cmd.scenarioId);
+      break;
+    }
+    case 'deploy_countermeasures': {
+      host.deployCountermeasures();
       break;
     }
   }

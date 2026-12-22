@@ -180,7 +180,7 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
       cooldownS: 2.0, turnRateRadS: 7.5, muzzleSpeed_MS: 88, lifetimeS: 1.2, damage: 24,
       burstCount: 2, burstIntervalS: 0.18, splashRadius_M: 3.1, impulseKNS: 4, spreadRad: 0.03,
       barrelLength_M: 0.5, color: 0x34d399, mountStyle: 'vls_hatch', projectileStyle: 'sam_interceptor',
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 5.2, homingRange_M: 88, pointDefense: true, antiMissileOnly: true,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 5.2, homingRange_M: 115, pointDefense: true, antiMissileOnly: true,
       preferredRange_M: 60,
     },
   }),

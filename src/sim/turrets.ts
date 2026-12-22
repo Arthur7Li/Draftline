@@ -1,6 +1,7 @@
 import { weaponGroupToBit } from '../data/weaponGroups';
 import type { ProjectileStyle } from '../schemas/block';
-import { findNearestThreatOrdnance, isSelfPropelledOrdnance, wrapAngleSigned, type InternalProjectile } from './ordnance';
+import { isSelfPropelledOrdnance, wrapAngleSigned, type InternalProjectile } from './ordnance';
+import { assignShipPdTargets, canWeaponInterceptAir, type PdAssignment } from './pdControl';
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
@@ -33,6 +34,8 @@ export interface ProjectileSpawnParams {
   readonly pierceCount?: number;
   readonly sprintRange_M?: number;
   readonly sprintSpeedMult?: number;
+  readonly canInterceptAir?: boolean;
+  readonly lockedProjectileId?: number;
 }
 
 const FIRE_ALIGNMENT_TOL_RAD = 0.18;
@@ -40,6 +43,7 @@ const FF_CORRIDOR_MARGIN_M = 6.0;
 const FF_RECHECK_FIRING_S = 0.34;
 const FF_RECHECK_HOLDING_S = 0.20;
 const autoHullAimOut = { aimX: 0, aimY: 0 };
+const pdAssignmentsBuf = new Map<number, PdAssignment>();
 
 /** Checks whether a friendly hull crosses the firing corridor between (ax, ay) and (bx, by). */
 export function isLineOfFireBlockedByAlly(
@@ -151,6 +155,7 @@ function emitWeaponSalvo(
   ship: Ship, wx: number, wy: number, turretAngleRad: number,
   weapon: NonNullable<Ship['slots'][number]['def']['weapon']>,
   prng: SeededPrng, onSpawnProjectile: (params: ProjectileSpawnParams) => void,
+  lockedProjectileId?: number,
 ): void {
   const mountVel = ship.body.velocityAtPoint({ x: wx, y: wy });
   const shipRot = ship.body.rotation();
@@ -176,6 +181,7 @@ function emitWeaponSalvo(
       homingFovRad: weapon.homingFovRad, fliesOverLand: weapon.fliesOverLand,
       pointDefense: weapon.pointDefense, interceptable: weapon.interceptable, projectileHp: weapon.projectileHp,
       pierceCount: weapon.pierceCount, sprintRange_M: weapon.sprintRange_M, sprintSpeedMult: weapon.sprintSpeedMult,
+      canInterceptAir: canWeaponInterceptAir(weapon), lockedProjectileId,
     });
     if (weapon.impulseKNS > 0) {
       const recoil = weapon.impulseKNS / count;
@@ -207,6 +213,7 @@ export function stepShipTurrets(
     }
   }
   updateAiFriendlyFireLag(ship, shipPos, aiTarget, ships, friendlyFire, dt);
+  assignShipPdTargets(ship, activeProjectiles, ships, obstacles, friendlyFire, pdAssignmentsBuf);
   const aiTargetCom = aiTarget !== null ? aiTarget.body.worldCom() : null;
   const aiTargetVel = aiTarget !== null ? aiTarget.body.linvel() : null;
 
@@ -238,14 +245,12 @@ export function stepShipTurrets(
     }
 
     let intercepted = false;
-    const isAntiShipOrdnance = weapon.projectileStyle === 'missile' || weapon.projectileStyle === 'hypersonic' || weapon.projectileStyle === 'torpedo';
+    let lockedProjId: number | undefined;
     const autoMaxRange = weapon.muzzleSpeed_MS * weapon.lifetimeS * 0.95;
-
-    if (!isAntiShipOrdnance && (slot.fireGroup === 'auto' || weapon.pointDefense) && activeProjectiles !== undefined) {
-      const threat = findNearestThreatOrdnance(wx, wy, shipVel.x, shipVel.y, ship.faction, autoMaxRange, weapon.muzzleSpeed_MS, activeProjectiles, obstacles);
-      if (threat !== null && (!friendlyFire || ships === undefined || !isLineOfFireBlockedByAlly(wx, wy, threat.aimX, threat.aimY, ship.id, ship.faction, ships))) {
-        aimX = threat.aimX; aimY = threat.aimY; wantsFire = true; intercepted = true;
-      }
+    const pdAssign = pdAssignmentsBuf.get(i);
+    if (pdAssign !== undefined) {
+      aimX = pdAssign.aimX; aimY = pdAssign.aimY; lockedProjId = pdAssign.targetProjId;
+      wantsFire = true; intercepted = true;
     }
 
     if (!intercepted && !weapon.antiMissileOnly && slot.fireGroup === 'auto' && ships !== undefined) {
@@ -273,7 +278,7 @@ export function stepShipTurrets(
       }
       slot.burstTimerS -= dt;
       if (slot.burstTimerS <= 0) {
-        emitWeaponSalvo(ship, wx, wy, slot.turretAngleRad, weapon, prng, onSpawnProjectile);
+        emitWeaponSalvo(ship, wx, wy, slot.turretAngleRad, weapon, prng, onSpawnProjectile, lockedProjId);
         slot.burstRemaining -= 1;
         slot.burstTimerS = weapon.burstIntervalS;
       }
@@ -283,7 +288,7 @@ export function stepShipTurrets(
     if (!wantsFire || slot.weaponCooldownS > 0 || remainingErr > FIRE_ALIGNMENT_TOL_RAD) continue;
 
     slot.weaponCooldownS = weapon.cooldownS;
-    emitWeaponSalvo(ship, wx, wy, slot.turretAngleRad, weapon, prng, onSpawnProjectile);
+    emitWeaponSalvo(ship, wx, wy, slot.turretAngleRad, weapon, prng, onSpawnProjectile, lockedProjId);
     if (weapon.burstCount > 1) {
       slot.burstRemaining = weapon.burstCount - 1;
       slot.burstTimerS = weapon.burstIntervalS;

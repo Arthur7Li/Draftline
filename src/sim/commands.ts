@@ -39,4 +39,5 @@ export type SimCommand =
   | { readonly type: 'set_trade_tax_share'; readonly share: number }
   | { readonly type: 'set_port_upgrade_policy'; readonly distributionMode: PortDistributionMode; readonly priorityOrder?: readonly PortType[] }
   | { readonly type: 'dismiss_victory' }
-  | { readonly type: 'load_arena_scenario'; readonly scenarioId: ArenaScenarioId };
+  | { readonly type: 'load_arena_scenario'; readonly scenarioId: ArenaScenarioId }
+  | { readonly type: 'deploy_countermeasures' };

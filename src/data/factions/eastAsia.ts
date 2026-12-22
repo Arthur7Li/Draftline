@@ -191,7 +191,7 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
       cooldownS: 2.1, turnRateRadS: 8.5, muzzleSpeed_MS: 96, lifetimeS: 1.1, damage: 20,
       burstCount: 3, burstIntervalS: 0.13, splashRadius_M: 2.6, impulseKNS: 3, spreadRad: 0.03,
       barrelLength_M: 0.85, color: 0x6ee7b7, mountStyle: 'rocket_pod', projectileStyle: 'sam_interceptor',
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 6.0, homingRange_M: 92, pointDefense: true, antiMissileOnly: true,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 6.0, homingRange_M: 115, pointDefense: true, antiMissileOnly: true,
       preferredRange_M: 64,
     },
   }),

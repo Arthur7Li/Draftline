@@ -233,7 +233,7 @@ export function createInitialWorldState(
     terrainRevision: 1, portRevision: 1, paused: false, bodyCount: 0, colliderCount: 0,
     arenaBounds: null, flagship: null, dockedPortName: null, activeCapturePort: null,
     progression: null, ships: [], debris: [], obstacles: [], ports: [],
-    shoals: [], salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], impactBursts: [],
+    shoals: [], salvageOrbs: [], fleetBlips: [], skirmishBlips: [], projectiles: [], decoyClouds: [], impactBursts: [],
     visualEvents: new VisualEventRing(),
   };
 }

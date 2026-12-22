@@ -29,6 +29,7 @@ export const CoopCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set_port_upgrade_policy'), distributionMode: PortDistributionModeSchema, priorityOrder: z.array(PortTypeSchema).optional() }),
   z.object({ type: z.literal('take_command_allied') }),
   z.object({ type: z.literal('set_flagship_ai'), enabled: z.boolean() }),
+  z.object({ type: z.literal('deploy_countermeasures') }),
 ]);
 export type CoopCommand = z.infer<typeof CoopCommandSchema>;
 
@@ -121,6 +122,13 @@ export const NetProjectileSnapshotSchema = z.object({
   style: ProjectileStyleSchema,
   surfaced: z.boolean(),
   sprinting: z.boolean(),
+});
+
+export const NetDecoyCloudSchema = z.object({
+  id: z.number().int().positive(), faction: z.enum(['player', 'enemy']),
+  x_M: z.number(), y_M: z.number(), vx_MS: z.number(), vy_MS: z.number(),
+  radius_M: z.number().positive(), ageS: z.number().min(0), durationS: z.number().positive(),
+  affects: z.enum(['missile', 'torpedo', 'both']),
 });
 
 export const NetVisualEventSchema = z.object({
@@ -228,6 +236,7 @@ export const CoopServerMsgSchema = z.discriminatedUnion('type', [
     ships: z.array(NetShipSnapshotSchema),
     debris: z.array(NetDebrisSnapshotSchema),
     projectiles: z.array(NetProjectileSnapshotSchema),
+    decoyClouds: z.array(NetDecoyCloudSchema).default([]),
     salvageOrbs: z.array(NetSalvageOrbSchema),
     fleetBlips: z.array(NetFleetBlipSchema),
     skirmishBlips: z.array(NetSkirmishBlipSchema),

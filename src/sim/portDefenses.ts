@@ -3,7 +3,8 @@ import { getFactionPortDoctrine, getHomePortLayout, getPortTurretBlockIds } from
 import type { PortType } from '../schemas/campaign';
 import type { ArsenalFactionId } from '../schemas/faction';
 import type { MutablePortRecord } from './arena';
-import { findNearestThreatOrdnance, wrapAngleSigned, type InternalProjectile } from './ordnance';
+import { wrapAngleSigned, type InternalProjectile } from './ordnance';
+import { canWeaponInterceptAir, findPortPdTarget } from './pdControl';
 import type { SeededPrng } from './prng';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
@@ -178,14 +179,12 @@ export function stepPortDefenses(
 
       let aimX: number | null = null;
       let aimY: number | null = null;
+      let lockedProjId: number | undefined;
       const isAntiShipOrdnance =
         weapon.projectileStyle === 'missile' || weapon.projectileStyle === 'hypersonic' || weapon.projectileStyle === 'torpedo';
       if (!isAntiShipOrdnance) {
-        const threat = findNearestThreatOrdnance(wx, wy, 0, 0, portFaction, maxRangeM, weapon.muzzleSpeed_MS, activeProjectiles, obstacles);
-        if (threat !== null && (!friendlyFire || !isLineOfFireBlockedByAlly(wx, wy, threat.aimX, threat.aimY, -1, portFaction, ships, 6.0))) {
-          aimX = threat.aimX;
-          aimY = threat.aimY;
-        }
+        const threat = findPortPdTarget(wx, wy, portFaction, weapon, activeProjectiles, ships, obstacles, friendlyFire);
+        if (threat !== null) { aimX = threat.aimX; aimY = threat.aimY; lockedProjId = threat.targetProjId; }
       }
       if (aimX === null && !weapon.antiMissileOnly && (!weapon.pointDefense || port.portType === 'defense')) {
         const shipAim = findLeadShipAim(
@@ -237,6 +236,8 @@ export function stepPortDefenses(
           pierceCount: weapon.pierceCount,
           sprintRange_M: weapon.sprintRange_M,
           sprintSpeedMult: weapon.sprintSpeedMult,
+          canInterceptAir: canWeaponInterceptAir(weapon),
+          lockedProjectileId: lockedProjId,
         });
       }
       if (startingSalvo) {

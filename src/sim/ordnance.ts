@@ -1,4 +1,5 @@
 import type { ProjectileStyle } from '../schemas/block';
+import { solveInterceptTime } from './pdControl';
 import type { Ship } from './ship';
 import type { FactionId } from './shipTypes';
 import { isSegmentBlockedByObstacle } from './splash';
@@ -34,6 +35,9 @@ export interface InternalProjectile {
   sprintRange_M: number | undefined;
   sprintSpeedMult: number;
   sprinting: boolean;
+  canInterceptAir: boolean;
+  lockedProjectileId?: number;
+  spoofedByDecoyId?: number;
   readonly piercedHandles: number[];
 }
 
@@ -64,6 +68,7 @@ export function steerHomingProjectile(
   dt: number,
   ships: readonly Ship[],
   projectiles?: readonly InternalProjectile[],
+  resolveDecoyPos?: (decoyId: number) => { readonly x_M: number; readonly y_M: number } | null,
 ): void {
   if (proj.homingTurnRateRadS <= 0 || proj.ageS < (proj.style === 'sam_interceptor' ? 0.04 : 0.12)) return;
   const speed = Math.hypot(proj.vx_MS, proj.vy_MS);
@@ -71,46 +76,41 @@ export function steerHomingProjectile(
   if (speed < 1e-3 && targetSpeed <= 0) return;
   const curAngle = speed >= 1e-3 ? Math.atan2(proj.vy_MS, proj.vx_MS) : 0;
 
-  let bestDistSq =
-    proj.homingRange_M !== undefined ? proj.homingRange_M * proj.homingRange_M : Infinity;
-  let tx = 0;
-  let ty = 0;
-  let found = false;
-
+  let bestDistSq = proj.homingRange_M !== undefined ? proj.homingRange_M * proj.homingRange_M : Infinity;
+  let tx = 0; let ty = 0; let found = false;
   const steerRefSpeed = Math.max(speed, targetSpeed, 1);
-  if (proj.style === 'sam_interceptor' && projectiles !== undefined) {
-    for (let i = 0; i < projectiles.length; i += 1) {
+
+  if (proj.spoofedByDecoyId !== undefined && resolveDecoyPos !== undefined) {
+    const decoy = resolveDecoyPos(proj.spoofedByDecoyId);
+    if (decoy !== null) { tx = decoy.x_M; ty = decoy.y_M; found = true; }
+  }
+  if (proj.style === 'sam_interceptor' && projectiles !== undefined && !found) {
+    let locked: InternalProjectile | null = null;
+    if (proj.lockedProjectileId !== undefined) for (let i = 0; i < projectiles.length; i += 1) {
+      const c = projectiles[i];
+      if (c !== undefined && c.id === proj.lockedProjectileId && c.interceptable && c.surfaced && c.projectileHp > 0 && c.faction !== proj.faction) { locked = c; break; }
+    }
+    if (locked !== null) {
+      const tUse = Math.min(solveInterceptTime(locked.x_M - proj.x_M, locked.y_M - proj.y_M, locked.vx_MS, locked.vy_MS, steerRefSpeed) ?? 0, 0.9);
+      tx = locked.x_M + locked.vx_MS * tUse; ty = locked.y_M + locked.vy_MS * tUse; found = true;
+    } else for (let i = 0; i < projectiles.length; i += 1) {
       const t = projectiles[i];
-      if (t === undefined || !t.interceptable || !t.surfaced || t.projectileHp <= 0 || t.faction === proj.faction) {
-        continue;
-      }
-      const dx = t.x_M - proj.x_M;
-      const dy = t.y_M - proj.y_M;
-      const dSq = dx * dx + dy * dy;
+      if (t === undefined || !t.interceptable || !t.surfaced || t.projectileHp <= 0 || t.faction === proj.faction) continue;
+      const dx = t.x_M - proj.x_M; const dy = t.y_M - proj.y_M; const dSq = dx * dx + dy * dy;
       if (dSq >= bestDistSq) continue;
       bestDistSq = dSq;
-      const leadT = clamp(Math.sqrt(dSq) / steerRefSpeed, 0, 0.8);
-      tx = t.x_M + t.vx_MS * leadT;
-      ty = t.y_M + t.vy_MS * leadT;
-      found = true;
+      const tUse = Math.min(solveInterceptTime(dx, dy, t.vx_MS, t.vy_MS, steerRefSpeed) ?? clamp(Math.sqrt(dSq) / steerRefSpeed, 0, 0.8), 0.9);
+      tx = t.x_M + t.vx_MS * tUse; ty = t.y_M + t.vy_MS * tUse; found = true; proj.lockedProjectileId = t.id;
     }
-  } else {
+  } else if (!found) {
     for (let i = 0; i < ships.length; i += 1) {
       const s = ships[i];
       if (s === undefined || s.faction === proj.faction) continue;
       const com = s.body.worldCom();
-      const dx = com.x - proj.x_M;
-      const dy = com.y - proj.y_M;
-      const dSq = dx * dx + dy * dy;
+      const dx = com.x - proj.x_M; const dy = com.y - proj.y_M; const dSq = dx * dx + dy * dy;
       if (dSq >= bestDistSq) continue;
-      if (proj.homingFovRad !== undefined) {
-        const offAngle = Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle));
-        if (offAngle > proj.homingFovRad) continue;
-      }
-      bestDistSq = dSq;
-      tx = com.x;
-      ty = com.y;
-      found = true;
+      if (proj.homingFovRad !== undefined && Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle)) > proj.homingFovRad) continue;
+      bestDistSq = dSq; tx = com.x; ty = com.y; found = true;
     }
   }
   if (!found) {
@@ -250,7 +250,7 @@ export function tryInterceptOrdnance(
     if (target === undefined || target === proj || target.ownerShipId === proj.ownerShipId || target.projectileHp <= 0) continue;
     if (!friendlyFire && target.faction === proj.faction) continue;
     if (isTorpedo) { if (target.style !== 'torpedo') continue; }
-    else if (!target.interceptable || !target.surfaced) continue;
+    else if (!target.interceptable || !target.surfaced || (target.style !== 'torpedo' && !proj.canInterceptAir)) continue;
 
     const relStepX = (proj.vx_MS - target.vx_MS) * dt;
     const relStepY = (proj.vy_MS - target.vy_MS) * dt;
