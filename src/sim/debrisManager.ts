@@ -6,7 +6,6 @@ import {
 } from './debris';
 import type { BlockDef } from '../schemas/block';
 import type { FactionId } from './shipTypes';
-import { areSlotsStructurallyConnected } from './shipTypes';
 
 export interface DebrisSlotRef {
   readonly debrisId: number;
@@ -137,15 +136,10 @@ export class DebrisManager {
         if (idx === undefined || cur === undefined || !cur.alive) continue;
         comp.push(idx);
 
-        for (let dir = 0; dir < 4; dir += 1) {
-          const nIdx = cur.neighbors[dir];
-          if (nIdx === undefined || nIdx < 0 || visited[nIdx] !== 0) continue;
-          const neighbor = slots[nIdx];
-          if (
-            neighbor !== undefined &&
-            neighbor.alive &&
-            areSlotsStructurallyConnected(cur, dir, neighbor)
-          ) {
+        for (let k = 0; k < cur.neighbors.length; k += 1) {
+          const nIdx = cur.neighbors[k];
+          if (nIdx === undefined || visited[nIdx] !== 0) continue;
+          if (slots[nIdx]?.alive) {
             visited[nIdx] = 1;
             queue.push(nIdx);
           }
@@ -170,6 +164,8 @@ export class DebrisManager {
           inputs.push({
             gx: slot.gx,
             gy: slot.gy,
+            effW: slot.effW,
+            effH: slot.effH,
             localX_M: slot.localX_M,
             localY_M: slot.localY_M,
             def: slot.def,

@@ -3,7 +3,7 @@ import { getWedgeVertices, pointInTriangle } from '../data/blocks';
 import { CELL_SIZE_M } from './constants';
 import { packGridCoord, type ShipSlot } from './shipTypes';
 
-export type HitTestSlot = Pick<ShipSlot, 'alive' | 'localX_M' | 'localY_M' | 'def' | 'rotation'>;
+export type HitTestSlot = Pick<ShipSlot, 'alive' | 'localX_M' | 'localY_M' | 'effW' | 'effH' | 'def' | 'rotation'>;
 
 /** Analytical O(1) hit-test against a compound hull grid; works at Tick 0 and while paused. */
 export function findAliveSlotAtWorldPoint(
@@ -38,7 +38,7 @@ export function findAliveSlotAtWorldPoint(
   const halfM = CELL_SIZE_M * 0.5;
   const cx = lx - slot.localX_M;
   const cy = ly - slot.localY_M;
-  if (Math.abs(cx) > halfM || Math.abs(cy) > halfM) {
+  if (Math.abs(cx) > slot.effW * halfM || Math.abs(cy) > slot.effH * halfM) {
     return -1;
   }
 

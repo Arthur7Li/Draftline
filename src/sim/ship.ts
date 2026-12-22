@@ -1,15 +1,16 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
-import { DIR_DX, DIR_DY, getBlockDef } from '../data/blocks';
+import { getBlockDef } from '../data/blocks';
 import { ALL_MANUAL_GROUPS_MASK, resolveBlockWeaponGroup } from '../data/weaponGroups';
 import type { BlueprintBlock, ShipBlueprint } from '../schemas/blueprint';
 import { createBlockColliderDesc } from './blockCollider';
 import { CELL_SIZE_M, REGROW_COOLDOWN_S } from './constants';
+import { buildMultiCellAdjacency, forEachOccupiedCell, getSlotLocalGeometry } from './footprint';
 import {
   isShipSlotClearForRegrowth, repairAllShipSlots, stepShipRegrowth, type RegrowthTimers,
 } from './regrowth';
 import { findAliveSlotAtWorldPoint as findSlotAtPoint } from './shipHitTest';
 import {
-  areSlotsStructurallyConnected, createShipAiMemory, type AiRole, type AiState, type ColliderRegistryCallbacks,
+  createShipAiMemory, type AiRole, type AiState, type ColliderRegistryCallbacks,
   type FactionId, type MutableShipView, packGridCoord, type ReadonlyShipView,
   type ShipAiMemory, type ShipSlot,
 } from './shipTypes';
@@ -88,21 +89,29 @@ export class Ship {
 
     this.slots = sortedBlocks.map((block, index) => {
       const def = getBlockDef(block.blockId);
+      const geom = getSlotLocalGeometry(block.gx, block.gy, def, block.rotation);
       const slot: ShipSlot = {
-        index, gx: block.gx, gy: block.gy, localX_M: block.gx * CELL_SIZE_M, localY_M: block.gy * CELL_SIZE_M,
-        distFromCore: Math.hypot(block.gx, block.gy), wettedAreaFactor: (def.shape === 'wedge' ? 0.5 : 1.0) * def.dragMult,
+        index, gx: block.gx, gy: block.gy, effW: geom.effW, effH: geom.effH,
+        localX_M: geom.localX_M, localY_M: geom.localY_M,
+        distFromCore: Math.hypot(geom.localX_M / CELL_SIZE_M, geom.localY_M / CELL_SIZE_M),
+        wettedAreaFactor: (def.shape === 'wedge' ? 0.5 : geom.effW * geom.effH) * def.dragMult,
         def, rotation: block.rotation, fireGroup: resolveBlockWeaponGroup(def, block.fireGroup),
-        neighbors: [-1, -1, -1, -1], alive: false, hp: def.maxHp, collider: null,
+        neighbors: [], alive: false, hp: def.maxHp, collider: null,
         thrustRatio: 0, gimbalRad: 0, turretAngleRad: block.rotation * (Math.PI * 0.5),
         weaponCooldownS: 0, burstRemaining: 0, burstTimerS: 0, justRegrewS: 0,
       };
-      this.coordToSlot.set(packGridCoord(block.gx, block.gy), index);
+      forEachOccupiedCell(block.gx, block.gy, geom.effW, geom.effH, (cx, cy) => {
+        this.coordToSlot.set(packGridCoord(cx, cy), index);
+      });
       return slot;
     });
     let maxR = 2;
-    for (let i = 0; i < this.slots.length; i += 1) { const sl = this.slots[i]; if (sl !== undefined) maxR = Math.max(maxR, Math.hypot(sl.localX_M, sl.localY_M) + CELL_SIZE_M); }
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const sl = this.slots[i];
+      if (sl !== undefined) maxR = Math.max(maxR, Math.hypot(sl.localX_M, sl.localY_M) + Math.hypot(sl.effW, sl.effH) * CELL_SIZE_M * 0.5);
+    }
     this.boundingRadius_M = maxR;
-    this.buildAdjacency();
+    buildMultiCellAdjacency(this.slots, this.coordToSlot);
 
     this.body = rapierWorld.createRigidBody(
       rapier.RigidBodyDesc.dynamic().setTranslation(x_M, y_M).setRotation(rotationRad).setLinearDamping(0).setAngularDamping(0),
@@ -125,18 +134,6 @@ export class Ship {
     };
   }
 
-  private buildAdjacency(): void {
-    for (let i = 0; i < this.slots.length; i += 1) {
-      const slot = this.slots[i];
-      if (slot === undefined) continue;
-      for (let dir = 0; dir < 4; dir += 1) {
-        const dx = DIR_DX[dir]; const dy = DIR_DY[dir];
-        if (dx === undefined || dy === undefined) continue;
-        const nIdx = this.coordToSlot.get(packGridCoord(slot.gx + dx, slot.gy + dy));
-        if (nIdx !== undefined) slot.neighbors[dir] = nIdx;
-      }
-    }
-  }
   getAliveCount(): number { return this.aliveCount; }
   bumpHullRevision(): void { this.hullRevision += 1; }
   canRegrowSlot(slotIndex: number): boolean {
@@ -243,13 +240,10 @@ export class Ship {
       if (idx === undefined) continue;
       const sl = this.slots[idx];
       if (sl === undefined || !sl.alive) continue;
-      for (let d = 0; d < 4; d += 1) {
-        const nIdx = sl.neighbors[d];
-        if (nIdx === undefined || nIdx < 0 || visited.has(nIdx)) continue;
-        const neighbor = this.slots[nIdx];
-        if (neighbor !== undefined && neighbor.alive && areSlotsStructurallyConnected(sl, d, neighbor)) {
-          visited.add(nIdx); queue.push(nIdx);
-        }
+      for (let k = 0; k < sl.neighbors.length; k += 1) {
+        const nIdx = sl.neighbors[k];
+        if (nIdx === undefined || visited.has(nIdx)) continue;
+        if (this.slots[nIdx]?.alive) { visited.add(nIdx); queue.push(nIdx); }
       }
     }
     for (let i = this.slots.length - 1; i >= 1; i -= 1) if (this.slots[i]?.alive && !visited.has(i)) this.detachSlotCollider(i);

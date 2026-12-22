@@ -1,8 +1,24 @@
 import { DIR_DX, DIR_DY, getBlockDef, getSolidFaces, OPPOSITE_DIR } from '../data/blocks';
 import { cycleWeaponGroup, resolveBlockWeaponGroup } from '../data/weaponGroups';
-import type { BlockRotation, BlockShape } from '../schemas/block';
-import { isCoreBlockId, type BlueprintBlock, type WeaponGroup } from '../schemas/blueprint';
+import type { BlockRotation } from '../schemas/block';
+import type { BlueprintBlock, WeaponGroup } from '../schemas/blueprint';
+import {
+  canPlaceMultiCell,
+  findConnectedCluster,
+  getMirrorPlacement,
+  mirrorRotationAcrossSpine,
+  resolveHoverAnchor,
+} from './blueprintOccupancy';
+import {
+  footprintCoversCell,
+  getMirroredAnchorY,
+  getRotatedFootprint,
+  isFootprintInGridBounds,
+  overlapsSelfMirror,
+} from './footprint';
 import { packGridCoord } from './shipTypes';
+
+export { findConnectedCluster, mirrorRotationAcrossSpine };
 
 export const DRY_MAX_GX = 32;
 export const DRY_MAX_GY = 24;
@@ -25,12 +41,6 @@ export interface PreviewGhostBlock {
 
 export function isInGridBounds(gx: number, gy: number): boolean {
   return Math.abs(gx) <= DRY_MAX_GX && Math.abs(gy) <= DRY_MAX_GY;
-}
-
-/** Mirrors block rotation across the gy = 0 centerline spine (Port <-> Starboard). */
-export function mirrorRotationAcrossSpine(shape: BlockShape, rot: BlockRotation): BlockRotation {
-  if (shape === 'wedge') return (rot ^ 1) as BlockRotation;
-  return rot === 1 ? 3 : rot === 3 ? 1 : rot;
 }
 
 /**
@@ -122,10 +132,11 @@ export function blueprintSnapshotsEqual(a: readonly BlueprintBlock[], b: readonl
 export function rotateStampBlocks(clipboard: readonly StampBlock[], delta: 1 | -1): StampBlock[] {
   return clipboard.map((s) => {
     const def = getBlockDef(s.blockId);
-    const dx = delta > 0 ? -s.dy : s.dy;
-    const dy = delta > 0 ? s.dx : -s.dx;
+    const { effW, effH } = getRotatedFootprint(def, s.rotation);
+    const dx = delta > 0 ? -(s.dy + effH - 1) : s.dy;
+    const dy = delta > 0 ? s.dx : -(s.dx + effW - 1);
     const rot =
-      def.shape === 'wedge' || def.thrustKN > 0 || def.category === 'turret'
+      def.shape === 'wedge' || def.thrustKN > 0 || def.category === 'turret' || def.gridW !== def.gridH
         ? (((s.rotation + (delta > 0 ? 1 : 3)) & 3) as BlockRotation)
         : s.rotation;
     return {
@@ -139,13 +150,17 @@ export function rotateStampBlocks(clipboard: readonly StampBlock[], delta: 1 | -
 }
 
 export function flipStampBlocksMirrorY(clipboard: readonly StampBlock[]): StampBlock[] {
-  return clipboard.map((s) => ({
-    dx: s.dx,
-    dy: -s.dy,
-    blockId: s.blockId,
-    rotation: mirrorRotationAcrossSpine(getBlockDef(s.blockId).shape, s.rotation),
-    ...(s.fireGroup !== undefined ? { fireGroup: s.fireGroup } : {}),
-  }));
+  return clipboard.map((s) => {
+    const def = getBlockDef(s.blockId);
+    const { effH } = getRotatedFootprint(def, s.rotation);
+    return {
+      dx: s.dx,
+      dy: getMirroredAnchorY(s.dy, effH),
+      blockId: s.blockId,
+      rotation: mirrorRotationAcrossSpine(def.shape, s.rotation),
+      ...(s.fireGroup !== undefined ? { fireGroup: s.fireGroup } : {}),
+    };
+  });
 }
 
 export function buildClipboardFromSelection(
@@ -153,26 +168,11 @@ export function buildClipboardFromSelection(
   selection: ReadonlySet<number>,
 ): StampBlock[] {
   const picked: BlueprintBlock[] = [];
-  let sx = 0;
-  let sy = 0;
-  for (const k of selection) {
-    const b = cells.get(k);
-    if (b !== undefined) {
-      picked.push(b);
-      sx += b.gx;
-      sy += b.gy;
-    }
-  }
+  let sx = 0; let sy = 0;
+  for (const k of selection) { const b = cells.get(k); if (b !== undefined) { picked.push(b); sx += b.gx; sy += b.gy; } }
   if (picked.length === 0) return [];
-  const cx = Math.round(sx / picked.length);
-  const cy = Math.round(sy / picked.length);
-  return picked.map((b) => ({
-    dx: b.gx - cx,
-    dy: b.gy - cy,
-    blockId: b.blockId,
-    rotation: b.rotation,
-    ...(b.fireGroup !== undefined ? { fireGroup: b.fireGroup } : {}),
-  }));
+  const cx = Math.round(sx / picked.length); const cy = Math.round(sy / picked.length);
+  return picked.map((b) => ({ dx: b.gx - cx, dy: b.gy - cy, blockId: b.blockId, rotation: b.rotation, ...(b.fireGroup !== undefined ? { fireGroup: b.fireGroup } : {}) }));
 }
 
 function setWeaponCellGroup(
@@ -181,16 +181,22 @@ function setWeaponCellGroup(
   gy: number,
   group: WeaponGroup,
   mirrorSymmetry: boolean,
+  occupancy?: ReadonlyMap<number, number>,
 ): boolean {
-  const key = packGridCoord(gx, gy);
+  const key = occupancy?.get(packGridCoord(gx, gy)) ?? packGridCoord(gx, gy);
   const b = cells.get(key);
-  if (b === undefined || getBlockDef(b.blockId).weapon === undefined) return false;
+  if (b === undefined) return false;
+  const def = getBlockDef(b.blockId);
+  if (def.weapon === undefined) return false;
   cells.set(key, { ...b, fireGroup: group });
-  if (mirrorSymmetry && gy !== 0) {
-    const mKey = packGridCoord(gx, -gy);
-    const mb = cells.get(mKey);
-    if (mb !== undefined && getBlockDef(mb.blockId).weapon !== undefined) {
-      cells.set(mKey, { ...mb, fireGroup: group });
+  if (mirrorSymmetry) {
+    const mirror = getMirrorPlacement(b.gx, b.gy, def, b.rotation);
+    if (mirror !== null) {
+      const mKey = packGridCoord(mirror.mx, mirror.my);
+      const mb = cells.get(mKey);
+      if (mb !== undefined && getBlockDef(mb.blockId).weapon !== undefined) {
+        cells.set(mKey, { ...mb, fireGroup: group });
+      }
     }
   }
   return true;
@@ -203,48 +209,23 @@ export function applyWeaponGroupEdit(
   target: WeaponGroup | 'cycle',
   mirrorSymmetry: boolean,
   selection: ReadonlySet<number>,
+  occupancy?: ReadonlyMap<number, number>,
 ): boolean {
   if (target !== 'cycle' && selection.size > 0) {
     let changed = false;
     for (const k of selection) {
       const b = cells.get(k);
-      if (b !== undefined && setWeaponCellGroup(cells, b.gx, b.gy, target, mirrorSymmetry)) changed = true;
+      if (b !== undefined && setWeaponCellGroup(cells, b.gx, b.gy, target, mirrorSymmetry, occupancy)) changed = true;
     }
     if (changed) return true;
   }
-  const b = cells.get(packGridCoord(gx, gy));
+  const key = occupancy?.get(packGridCoord(gx, gy)) ?? packGridCoord(gx, gy);
+  const b = cells.get(key);
   if (b === undefined) return false;
   const def = getBlockDef(b.blockId);
   if (def.weapon === undefined) return false;
   const nextGroup = target === 'cycle' ? cycleWeaponGroup(resolveBlockWeaponGroup(def, b.fireGroup)) : target;
-  return setWeaponCellGroup(cells, gx, gy, nextGroup, mirrorSymmetry);
-}
-
-export function findConnectedCluster(
-  cells: ReadonlyMap<number, BlueprintBlock>,
-  gx: number,
-  gy: number,
-): Set<number> {
-  const result = new Set<number>();
-  const startKey = packGridCoord(gx, gy);
-  const start = cells.get(startKey);
-  if (start === undefined || isCoreBlockId(start.blockId)) return result;
-  const queue: BlueprintBlock[] = [start];
-  result.add(startKey);
-  for (let i = 0; i < queue.length; i += 1) {
-    const cur = queue[i];
-    if (cur === undefined) continue;
-    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
-      const k = packGridCoord(cur.gx + dx, cur.gy + dy);
-      if (result.has(k)) continue;
-      const nb = cells.get(k);
-      if (nb !== undefined && nb.blockId === start.blockId) {
-        result.add(k);
-        queue.push(nb);
-      }
-    }
-  }
-  return result;
+  return setWeaponCellGroup(cells, b.gx, b.gy, nextGroup, mirrorSymmetry, occupancy);
 }
 
 export function computeDrydockPreview(
@@ -262,16 +243,22 @@ export function computeDrydockPreview(
   erasing = false,
 ): PreviewGhostBlock[] {
   const out: PreviewGhostBlock[] = [];
-  const pushGhost = (px: number, py: number, blockId: string, rot: BlockRotation) => {
-    out.push({ gx: px, gy: py, blockId, rotation: rot, blocked: (px === 0 && py === 0) || !isInGridBounds(px, py) });
+  const pushGhost = (px: number, py: number, blockId: string, rot: BlockRotation, forceBlocked = false) => {
+    const def = getBlockDef(blockId);
+    const { effW, effH } = getRotatedFootprint(def, rot);
+    const blocked = forceBlocked || !isFootprintInGridBounds(px, py, effW, effH, DRY_MAX_GX, DRY_MAX_GY) || footprintCoversCell(px, py, effW, effH, 0, 0);
+    out.push({ gx: px, gy: py, blockId, rotation: rot, blocked });
   };
   if (stampActive && clipboard.length > 0 && rectStart === undefined) {
     for (const s of clipboard) {
-      const tx = gx + s.dx;
-      const ty = gy + s.dy;
-      pushGhost(tx, ty, s.blockId, s.rotation);
-      if (mirrorSymmetry && ty !== 0) {
-        pushGhost(tx, -ty, s.blockId, mirrorRotationAcrossSpine(getBlockDef(s.blockId).shape, s.rotation));
+      const def = getBlockDef(s.blockId);
+      const { effW, effH } = getRotatedFootprint(def, s.rotation);
+      const tx = gx + s.dx; const ty = gy + s.dy;
+      const selfOverlap = mirrorSymmetry && overlapsSelfMirror(ty, effH);
+      pushGhost(tx, ty, s.blockId, s.rotation, selfOverlap || !canPlaceMultiCell(tx, ty, effW, effH, mirrorSymmetry, DRY_MAX_GX, DRY_MAX_GY));
+      if (mirrorSymmetry) {
+        const mirror = getMirrorPlacement(tx, ty, def, s.rotation);
+        if (mirror !== null) pushGhost(mirror.mx, mirror.my, s.blockId, mirror.mRot, selfOverlap);
       }
     }
     return out;
@@ -281,12 +268,24 @@ export function computeDrydockPreview(
   const minY = rectStart ? Math.min(rectStart.gy, gy) : gy;
   const maxY = rectStart ? Math.max(rectStart.gy, gy) : gy;
   const bid = erasing ? 'core:hull' : activeBlockId;
-  const shape = getBlockDef(bid).shape;
-  for (let x = minX; x <= maxX; x += 1) {
-    for (let y = minY; y <= maxY; y += 1) {
-      const rot = erasing ? 0 : (!autoFair || manualRotOverride ? brushRotation : computeSmartBlockRotation(cells, x, y, bid, brushRotation));
-      pushGhost(x, y, bid, rot);
-      if (mirrorSymmetry && y !== 0) pushGhost(x, -y, bid, mirrorRotationAcrossSpine(shape, rot));
+  const def = getBlockDef(bid);
+  const baseRot = erasing ? 0 : brushRotation;
+  const { effW, effH } = erasing ? { effW: 1, effH: 1 } : getRotatedFootprint(def, baseRot);
+  for (let x = minX; x <= maxX; x += effW) {
+    for (let y = minY; y <= maxY; y += effH) {
+      if (erasing) {
+        pushGhost(x, y, bid, 0);
+        if (mirrorSymmetry && y !== 0) pushGhost(x, -y, bid, 0);
+        continue;
+      }
+      const rot = !autoFair || manualRotOverride ? baseRot : computeSmartBlockRotation(cells, x, y, bid, baseRot);
+      const anchor = rectStart ? { ax: x, ay: y, effW, effH } : resolveHoverAnchor(x, y, def, rot);
+      const blocked = !canPlaceMultiCell(anchor.ax, anchor.ay, anchor.effW, anchor.effH, mirrorSymmetry, DRY_MAX_GX, DRY_MAX_GY);
+      pushGhost(anchor.ax, anchor.ay, bid, rot, blocked);
+      if (mirrorSymmetry) {
+        const mirror = getMirrorPlacement(anchor.ax, anchor.ay, def, rot);
+        if (mirror !== null) pushGhost(mirror.mx, mirror.my, bid, mirror.mRot, blocked);
+      }
     }
   }
   return out;

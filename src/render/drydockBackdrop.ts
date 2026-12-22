@@ -4,6 +4,7 @@ import { isCoreBlockId, type BlueprintBlock } from '../schemas/blueprint';
 import type { ArsenalFactionId } from '../schemas/faction';
 import { DRY_MAX_GX, DRY_MAX_GY } from '../sim/blueprintStamp';
 import { CELL_SIZE_M } from '../sim/constants';
+import { getSlotLocalGeometry } from '../sim/footprint';
 import type { HullSlotInput } from './hullArt';
 
 /**
@@ -90,14 +91,17 @@ export function buildBlueprintHullSlots(
 
   for (const b of cells.values()) {
     const def = getBlockDef(b.blockId);
+    const geom = getSlotLocalGeometry(b.gx, b.gy, def, b.rotation);
     if (isCoreBlockId(b.blockId)) {
       faction = def.faction;
     }
     out.push({
       gx: b.gx,
       gy: b.gy,
-      localX_M: b.gx * CELL_SIZE_M,
-      localY_M: b.gy * CELL_SIZE_M,
+      effW: geom.effW,
+      effH: geom.effH,
+      localX_M: geom.localX_M,
+      localY_M: geom.localY_M,
       def,
       rotation: b.rotation,
       alive: true,

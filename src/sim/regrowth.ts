@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import { CELL_SIZE_M, REGROW_STEP_S } from './constants';
-import { areSlotsStructurallyConnected, type ShipSlot } from './shipTypes';
+import type { ShipSlot } from './shipTypes';
 
 export interface ShipRegrowthHost {
   readonly slots: readonly ShipSlot[];
@@ -16,21 +16,23 @@ export interface RegrowthTimers {
   stepTimerS: number;
 }
 
-let cachedProbeCuboid: RAPIER.Cuboid | null = null;
+const cachedProbeCuboids = new Map<number, RAPIER.Cuboid>();
 const probePos = { x: 0, y: 0 };
 
 /**
- * Checks whether a candidate block cell is free of foreign colliders (rocks, walls, debris, other ships).
+ * Checks whether a candidate block footprint is free of foreign colliders (rocks, walls, debris, other ships).
  */
 export function isShipSlotClearForRegrowth(
   rapier: typeof RAPIER,
   rapierWorld: RAPIER.World,
   body: RAPIER.RigidBody,
-  slot: Pick<ShipSlot, 'localX_M' | 'localY_M'>,
+  slot: Pick<ShipSlot, 'localX_M' | 'localY_M' | 'effW' | 'effH'>,
 ): boolean {
-  if (cachedProbeCuboid === null) {
-    const half = CELL_SIZE_M * 0.44;
-    cachedProbeCuboid = new rapier.Cuboid(half, half);
+  const key = slot.effW * 8 + slot.effH;
+  let probe = cachedProbeCuboids.get(key);
+  if (probe === undefined) {
+    probe = new rapier.Cuboid(slot.effW * CELL_SIZE_M * 0.44, slot.effH * CELL_SIZE_M * 0.44);
+    cachedProbeCuboids.set(key, probe);
   }
   const bodyPos = body.translation();
   const bodyRot = body.rotation();
@@ -42,7 +44,7 @@ export function isShipSlotClearForRegrowth(
   const hit = rapierWorld.intersectionWithShape(
     probePos,
     bodyRot,
-    cachedProbeCuboid,
+    probe,
     undefined,
     undefined,
     undefined,
@@ -62,15 +64,9 @@ function findNextRegrowSlot(host: ShipRegrowthHost): number {
       continue;
     }
     let connected = false;
-    for (let dir = 0; dir < 4; dir += 1) {
-      const nIdx = candidate.neighbors[dir];
-      if (nIdx === undefined || nIdx < 0) continue;
-      const neighbor = slots[nIdx];
-      if (
-        neighbor !== undefined &&
-        neighbor.alive &&
-        areSlotsStructurallyConnected(candidate, dir, neighbor)
-      ) {
+    for (let k = 0; k < candidate.neighbors.length; k += 1) {
+      const nIdx = candidate.neighbors[k];
+      if (nIdx !== undefined && slots[nIdx]?.alive) {
         connected = true;
         break;
       }

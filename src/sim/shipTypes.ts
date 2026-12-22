@@ -44,6 +44,8 @@ export interface ReadonlyShipSlotView {
   readonly index: number;
   readonly gx: number;
   readonly gy: number;
+  readonly effW: number;
+  readonly effH: number;
   readonly localX_M: number;
   readonly localY_M: number;
   readonly def: BlockDef;
@@ -136,8 +138,10 @@ export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
   readonly index: number;
   readonly gx: number;
   readonly gy: number;
+  readonly effW: number;
+  readonly effH: number;
   readonly distFromCore: number;
-  readonly neighbors: [number, number, number, number];
+  neighbors: number[];
   fireGroup: WeaponGroup;
   alive: boolean;
   hp: number;

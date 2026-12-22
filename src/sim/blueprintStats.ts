@@ -1,8 +1,11 @@
-import { DIR_DX, DIR_DY, getBlockDef, getWedgeVertices, hasBlockDef } from '../data/blocks';
+import { getBlockDef, getWedgeVertices, hasBlockDef } from '../data/blocks';
 import { ShipBlueprintSchema, type BlueprintBlock, type ShipBlueprint } from '../schemas/blueprint';
 import { computeSmartBlockRotation, mirrorRotationAcrossSpine } from './blueprintStamp';
 import { CELL_SIZE_M, HYDRO_LIN_FWD, HYDRO_QUAD_FWD, THRUSTER_REVERSE_RATIO } from './constants';
-import { areSlotsStructurallyConnected, packGridCoord } from './shipTypes';
+import {
+  buildMultiCellAdjacency, forEachOccupiedCell, getSlotLocalGeometry, type AdjacencySlot,
+} from './footprint';
+import { packGridCoord } from './shipTypes';
 
 export { computeSmartBlockRotation, mirrorRotationAcrossSpine };
 
@@ -40,28 +43,40 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
   const connectedCoords = new Set<number>();
   const disconnectedCoords = new Set<number>();
   const coreKey = packGridCoord(0, 0);
-  const queue: number[] = [];
+  const coordToIdx = new Map<number, number>();
+  const adjSlots: AdjacencySlot[] = [];
+  const slotKeys: number[] = [];
+  let coreIdx = -1;
 
-  if (cells.has(coreKey)) {
+  for (const [key, block] of cells.entries()) {
+    const def = getBlockDef(block.blockId);
+    const geom = getSlotLocalGeometry(block.gx, block.gy, def, block.rotation);
+    const idx = adjSlots.length;
+    if (key === coreKey) coreIdx = idx;
+    adjSlots.push({ gx: block.gx, gy: block.gy, effW: geom.effW, effH: geom.effH, def, rotation: block.rotation, neighbors: [] });
+    slotKeys.push(key);
+    forEachOccupiedCell(block.gx, block.gy, geom.effW, geom.effH, (cx, cy) => {
+      const ck = packGridCoord(cx, cy);
+      if (!coordToIdx.has(ck)) coordToIdx.set(ck, idx);
+    });
+  }
+  buildMultiCellAdjacency(adjSlots, coordToIdx);
+
+  const queue: number[] = [];
+  if (coreIdx >= 0) {
     connectedCoords.add(coreKey);
-    queue.push(coreKey);
+    queue.push(coreIdx);
   }
   for (let head = 0; head < queue.length; head += 1) {
-    const key = queue[head];
-    const cur = key === undefined ? undefined : cells.get(key);
+    const curIdx = queue[head];
+    const cur = curIdx === undefined ? undefined : adjSlots[curIdx];
     if (cur === undefined) continue;
-    const curDef = getBlockDef(cur.blockId);
-    for (let dir = 0; dir < 4; dir += 1) {
-      const dx = DIR_DX[dir];
-      const dy = DIR_DY[dir];
-      if (dx === undefined || dy === undefined) continue;
-      const nKey = packGridCoord(cur.gx + dx, cur.gy + dy);
-      if (connectedCoords.has(nKey)) continue;
-      const nb = cells.get(nKey);
-      if (nb === undefined) continue;
-      if (areSlotsStructurallyConnected({ def: curDef, rotation: cur.rotation }, dir, { def: getBlockDef(nb.blockId), rotation: nb.rotation })) {
+    for (let k = 0; k < cur.neighbors.length; k += 1) {
+      const nIdx = cur.neighbors[k];
+      const nKey = nIdx === undefined ? undefined : slotKeys[nIdx];
+      if (nIdx !== undefined && nKey !== undefined && !connectedCoords.has(nKey)) {
         connectedCoords.add(nKey);
-        queue.push(nKey);
+        queue.push(nIdx);
       }
     }
   }
@@ -97,14 +112,15 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
       disconnectedCoords.add(key);
       continue;
     }
-    if (block.gx < minGx) minGx = block.gx;
-    if (block.gx > maxGx) maxGx = block.gx;
-    if (block.gy < minGy) minGy = block.gy;
-    if (block.gy > maxGy) maxGy = block.gy;
-
     const def = getBlockDef(block.blockId);
-    const localX = block.gx * CELL_SIZE_M;
-    const localY = block.gy * CELL_SIZE_M;
+    const geom = getSlotLocalGeometry(block.gx, block.gy, def, block.rotation);
+    if (block.gx < minGx) minGx = block.gx;
+    if (block.gx + geom.effW - 1 > maxGx) maxGx = block.gx + geom.effW - 1;
+    if (block.gy < minGy) minGy = block.gy;
+    if (block.gy + geom.effH - 1 > maxGy) maxGy = block.gy + geom.effH - 1;
+
+    const localX = geom.localX_M;
+    const localY = geom.localY_M;
     let cx = localX;
     let cy = localY;
     if (def.shape === 'wedge') {
@@ -117,7 +133,7 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     totalPoints += def.pointCost;
     weightedX += cx * def.massT;
     weightedY += cy * def.massT;
-    wettedSum += (def.shape === 'wedge' ? 0.5 : 1.0) * def.dragMult;
+    wettedSum += (def.shape === 'wedge' ? 0.5 : geom.effW * geom.effH) * def.dragMult;
 
     if (def.thrustKN > 0) {
       thrusterCount += 1;
@@ -166,8 +182,9 @@ export function analyzeBlueprint(cells: ReadonlyMap<number, BlueprintBlock>): Bl
     const a = b.rotation * (Math.PI * 0.5);
     const ldx = Math.round(Math.cos(a));
     const ldy = Math.round(Math.sin(a));
-    const rx = b.gx * CELL_SIZE_M - comX_M;
-    const ry = b.gy * CELL_SIZE_M - comY_M;
+    const geom = getSlotLocalGeometry(b.gx, b.gy, def, b.rotation);
+    const rx = geom.localX_M - comX_M;
+    const ry = geom.localY_M - comY_M;
     const tauAxial = Math.abs(rx * ldy - ry * ldx);
     const tauLat = Math.abs(rx * ldx + ry * ldy);
     turnAuthorityKNM += (tauAxial > 0.25 ? tauAxial * 0.75 : 0) * def.thrustKN + tauLat * 0.5 * def.thrustKN;

@@ -17,10 +17,10 @@ export type BlockRotation = z.infer<typeof BlockRotationSchema>;
 export const BlockShapeSchema = z.enum(['square', 'wedge']);
 export type BlockShape = z.infer<typeof BlockShapeSchema>;
 
-export const BlockCategorySchema = z.enum(['core', 'hull', 'armor', 'thruster', 'turret']);
+export const BlockCategorySchema = z.enum(['core', 'hull', 'armor', 'thruster', 'turret', 'utility']);
 export type BlockCategory = z.infer<typeof BlockCategorySchema>;
 
-export const PaletteGroupSchema = z.enum(['structure', 'propulsion', 'guns', 'missiles']);
+export const PaletteGroupSchema = z.enum(['structure', 'propulsion', 'guns', 'missiles', 'utility']);
 export type PaletteGroup = z.infer<typeof PaletteGroupSchema>;
 
 export const BlockEmblemSchema = z.enum([
@@ -98,6 +98,9 @@ const WeaponSpecBaseFields = {
   interceptable: z.boolean(),
   projectileHp: z.number().nonnegative(),
   preferredRange_M: z.number().positive().optional(),
+  canInterceptAir: z.boolean().optional(),
+  rippleIntervalS: z.number().nonnegative(),
+  areaDefenseRange_M: z.number().positive().optional(),
 };
 
 export const WeaponSpecBaseSchema = z.object(WeaponSpecBaseFields);
@@ -122,14 +125,37 @@ export const WeaponSpecSchema = z.object({
   pointDefense: WeaponSpecBaseFields.pointDefense.default(false),
   interceptable: WeaponSpecBaseFields.interceptable.default(false),
   projectileHp: WeaponSpecBaseFields.projectileHp.default(0),
+  rippleIntervalS: WeaponSpecBaseFields.rippleIntervalS.default(0),
 });
 export type WeaponSpec = z.infer<typeof WeaponSpecSchema>;
+
+export const CountermeasureSpecSchema = z.object({
+  cooldownS: z.number().positive(),
+  durationS: z.number().positive(),
+  decoyRadius_M: z.number().positive(),
+  spoofStrength: z.number().min(0.1).max(1.0),
+  affects: z.enum(['missile', 'torpedo', 'both']),
+  cloudCount: z.number().int().min(1).max(4).default(2),
+  triggerRange_M: z.number().positive().default(110),
+});
+export type CountermeasureSpec = z.infer<typeof CountermeasureSpecSchema>;
+
+export const UtilitySpecSchema = z.object({
+  countermeasure: CountermeasureSpecSchema.optional(),
+  radarRangeBonus_M: z.number().nonnegative().optional(),
+  sonarRangeBonus_M: z.number().nonnegative().optional(),
+  powerOutputKW: z.number().nonnegative().optional(),
+  jamRadius_M: z.number().nonnegative().optional(),
+});
+export type UtilitySpec = z.infer<typeof UtilitySpecSchema>;
 
 export const BlockDefSchema = z.object({
   id: NamespacedIdSchema,
   name: z.string().min(1),
   category: BlockCategorySchema,
   shape: BlockShapeSchema,
+  gridW: z.number().int().min(1).max(3).default(1),
+  gridH: z.number().int().min(1).max(3).default(1),
   massT: z.number().positive(),
   maxHp: z.number().positive(),
   thrustKN: z.number().nonnegative().default(0),
@@ -146,7 +172,19 @@ export const BlockDefSchema = z.object({
   unlockCost: z.number().int().nonnegative().default(0),
   techTier: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
   weapon: WeaponSpecSchema.optional(),
+  utility: UtilitySpecSchema.optional(),
 }).superRefine((blk, ctx) => {
+  if (blk.shape === 'wedge' && (blk.gridW !== 1 || blk.gridH !== 1)) {
+    ctx.addIssue({ code: 'custom', path: ['gridW'], message: 'Wedge blocks must have 1x1 footprint' });
+  }
+  if (blk.category === 'core' && (blk.gridW !== 1 || blk.gridH !== 1)) {
+    ctx.addIssue({ code: 'custom', path: ['gridW'], message: 'Core blocks must have 1x1 footprint' });
+  }
+  if (blk.category === 'utility' && blk.utility === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['utility'], message: 'Utility blocks require utility spec' });
+  } else if (blk.category !== 'utility' && blk.utility !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['utility'], message: 'Only utility blocks may define utility' });
+  }
   if (blk.category === 'turret' && blk.weapon === undefined) {
     ctx.addIssue({ code: 'custom', path: ['weapon'], message: 'Turret blocks require weapon spec' });
   } else if (blk.category !== 'turret' && blk.weapon !== undefined) {

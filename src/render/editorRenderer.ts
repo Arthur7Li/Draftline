@@ -4,6 +4,7 @@ import { getWeaponGroupMeta, resolveBlockWeaponGroup } from '../data/weaponGroup
 import { isCoreBlockId, type WeaponGroup } from '../schemas/blueprint';
 import { BlueprintEditor, DRY_MAX_GX, DRY_MAX_GY } from '../sim/blueprintEditor';
 import { CELL_SIZE_M } from '../sim/constants';
+import { getSlotLocalGeometry } from '../sim/footprint';
 import { buildBlueprintHullSlots, drawDrydockBackdrop } from './drydockBackdrop';
 import { resolveFactionTheme } from './factionTheme';
 import { buildHullContext, buildHullShadowContext, type HullSlotInput } from './hullArt';
@@ -87,18 +88,17 @@ export class EditorRenderer {
 
     for (const [key, b] of editor.getCells().entries()) {
       const def = getBlockDef(b.blockId);
-      const cx = b.gx * CELL_SIZE_M;
-      const cy = b.gy * CELL_SIZE_M;
+      const geom = getSlotLocalGeometry(b.gx, b.gy, def, b.rotation);
       const disconnected = analysis.disconnectedCoords.has(key);
       if (editor.showBlocksGrid) {
         const stroke = disconnected ? 0xf59e0b : isCoreBlockId(b.blockId) ? 0x67e8f9 : def.strokeColor;
-        drawBlockGeometry(g, def, b.rotation, cx, cy, halfM, 0.24, stroke, disconnected ? 0.16 : 0.1, { faction: 'player' });
+        drawBlockGeometry(g, def, b.rotation, geom.localX_M, geom.localY_M, halfM, 0.24, stroke, disconnected ? 0.16 : 0.1, { faction: 'player' });
       }
       if (def.category === 'turret') {
-        drawTurretBarrel(g, def, cx, cy, b.rotation * (Math.PI * 0.5), 0.98);
+        drawTurretBarrel(g, def, geom.localX_M, geom.localY_M, b.rotation * (Math.PI * 0.5), 0.98);
       }
       if (def.weapon !== undefined) {
-        this.drawWeaponGroupBadge(g, cx, cy, resolveBlockWeaponGroup(def, b.fireGroup), editor.bindingMode);
+        this.drawWeaponGroupBadge(g, geom.localX_M, geom.localY_M, resolveBlockWeaponGroup(def, b.fireGroup), editor.bindingMode);
       }
     }
   }
@@ -176,9 +176,8 @@ export class EditorRenderer {
     for (const key of analysis.disconnectedCoords) {
       const b = editor.getCells().get(key);
       if (b === undefined) continue;
-      const cx = b.gx * CELL_SIZE_M;
-      const cy = b.gy * CELL_SIZE_M;
-      g.rect(cx - halfM + 0.08, cy - halfM + 0.08, CELL_SIZE_M - 0.16, CELL_SIZE_M - 0.16);
+      const geom = getSlotLocalGeometry(b.gx, b.gy, getBlockDef(b.blockId), b.rotation);
+      g.rect(geom.localX_M - geom.halfW_M + 0.08, geom.localY_M - geom.halfH_M + 0.08, geom.halfW_M * 2 - 0.16, geom.halfH_M * 2 - 0.16);
       g.stroke({ width: 0.15, color: 0xef4444, alpha: pulse });
     }
 
@@ -186,7 +185,8 @@ export class EditorRenderer {
     for (const key of editor.selection) {
       const b = editor.getCells().get(key);
       if (b === undefined) continue;
-      g.rect(b.gx * CELL_SIZE_M - halfM, b.gy * CELL_SIZE_M - halfM, CELL_SIZE_M, CELL_SIZE_M);
+      const geom = getSlotLocalGeometry(b.gx, b.gy, getBlockDef(b.blockId), b.rotation);
+      g.rect(geom.localX_M - geom.halfW_M, geom.localY_M - geom.halfH_M, geom.halfW_M * 2, geom.halfH_M * 2);
       g.stroke({ width: 0.16, color: 0x22d3ee, alpha: 0.95 });
     }
 
@@ -222,10 +222,11 @@ export class EditorRenderer {
           g.stroke({ width: 0.12, color: 0xf87171, alpha: p.blocked ? 0.35 : 0.9 });
         } else {
           const def = getBlockDef(p.blockId);
+          const geom = getSlotLocalGeometry(p.gx, p.gy, def, p.rotation);
           const stroke = p.blocked ? 0xef4444 : 0x38bdf8;
-          drawBlockGeometry(g, def, p.rotation, cx, cy, halfM, 0.42, stroke, 0.11, { faction: 'player' });
+          drawBlockGeometry(g, def, p.rotation, geom.localX_M, geom.localY_M, halfM, 0.42, stroke, 0.11, { faction: 'player' });
           if (def.category === 'turret') {
-            drawTurretBarrel(g, def, cx, cy, p.rotation * (Math.PI * 0.5), 0.55);
+            drawTurretBarrel(g, def, geom.localX_M, geom.localY_M, p.rotation * (Math.PI * 0.5), 0.55);
           }
         }
       }

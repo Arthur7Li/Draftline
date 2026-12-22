@@ -1,5 +1,4 @@
 import { applyRuntimeBlueprints, BASE_CORE_BLUEPRINTS } from '../data/blueprints';
-import { DIR_DX, DIR_DY, getSolidFaces, OPPOSITE_DIR } from '../data/blocks';
 import {
   applyRuntimeFactionOverlay, BASE_FACTION_PACKS, COOP_FACTION_PACKS,
   type FactionPack, type HomePortLayoutSpec,
@@ -7,7 +6,7 @@ import {
 import { BlockDefSchema, type BlockDef } from '../schemas/block';
 import { isCoreBlockId, ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
 import { ModPackSchema, type ModFactionInput, type ModPack } from '../schemas/mod';
-import { packGridCoord } from '../sim/shipTypes';
+import { hasBlueprintOverlapOrDisconnect } from '../sim/footprint';
 
 export interface ModDiagnostic {
   readonly modId: string;
@@ -56,32 +55,6 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
     if (v !== undefined) out[k] = v;
   }
   return out as Partial<T>;
-}
-
-function hasDisconnectedCells(bp: ShipBlueprint, blocksById: ReadonlyMap<string, BlockDef>): boolean {
-  const map = new Map<number, { gx: number; gy: number; solid: readonly [boolean, boolean, boolean, boolean] }>();
-  for (const c of bp.blocks) {
-    const def = blocksById.get(c.blockId);
-    if (def === undefined) return true;
-    map.set(packGridCoord(c.gx, c.gy), { gx: c.gx, gy: c.gy, solid: getSolidFaces(def.shape, c.rotation) });
-  }
-  const visited = new Set<number>([packGridCoord(0, 0)]);
-  const queue = [packGridCoord(0, 0)];
-  for (let head = 0; head < queue.length; head += 1) {
-    const curKey = queue[head];
-    const cur = curKey !== undefined ? map.get(curKey) : undefined;
-    if (cur === undefined) continue;
-    for (let d = 0; d < 4; d += 1) {
-      if (!cur.solid[d]) continue;
-      const dx = DIR_DX[d]; const dy = DIR_DY[d]; const opp = OPPOSITE_DIR[d];
-      if (dx === undefined || dy === undefined || opp === undefined) continue;
-      const nKey = packGridCoord(cur.gx + dx, cur.gy + dy);
-      if (visited.has(nKey)) continue;
-      const n = map.get(nKey);
-      if (n !== undefined && n.solid[opp]) { visited.add(nKey); queue.push(nKey); }
-    }
-  }
-  return visited.size !== bp.blocks.length;
 }
 
 function buildHomePortLayoutFromMod(f: ModFactionInput, blocksById: ReadonlyMap<string, BlockDef>): HomePortLayoutSpec {
@@ -225,15 +198,16 @@ export function applyActiveModPacks(mods: readonly ModPack[]): ModLoadReport {
       }
       for (const blk of mod.blocks) {
         const existing = stagedBlocks.get(blk.id);
-        if (existing !== undefined && (existing.category !== blk.category || existing.shape !== blk.shape || existing.faction !== blk.faction)) {
-          throw new Error(`Block "${blk.id}" cannot alter base category, shape, or faction`);
+        if (existing !== undefined && (existing.category !== blk.category || existing.shape !== blk.shape || existing.faction !== blk.faction || existing.gridW !== blk.gridW || existing.gridH !== blk.gridH)) {
+          throw new Error(`Block "${blk.id}" cannot alter base category, shape, footprint, or faction`);
         }
         stagedBlocks.set(blk.id, blk);
       }
       for (const bp of mod.blueprints) {
         const parsedBp = ShipBlueprintSchema.parse(bp);
-        if (hasDisconnectedCells(parsedBp, stagedBlocks)) {
-          throw new Error(`Blueprint "${parsedBp.id}" has disconnected or unknown blocks`);
+        const integrity = hasBlueprintOverlapOrDisconnect(parsedBp.blocks, (id) => stagedBlocks.get(id));
+        if (integrity.unknown || integrity.overlap || integrity.disconnected) {
+          throw new Error(`Blueprint "${parsedBp.id}" has ${integrity.overlap ? 'overlapping' : 'disconnected or unknown'} blocks`);
         }
         stagedExtraBps.set(parsedBp.id, parsedBp);
         stagedKnownBps.set(parsedBp.id, parsedBp);

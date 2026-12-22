@@ -1,7 +1,6 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import { DebrisChunk, type DebrisBlockInput, type DebrisColliderCallbacks } from './debris';
 import type { Ship } from './ship';
-import { areSlotsStructurallyConnected } from './shipTypes';
 
 export interface FractureResult {
   readonly coreDestroyed: boolean;
@@ -55,6 +54,8 @@ function collectConnectedComponent(
     result.push({
       gx: slot.gx,
       gy: slot.gy,
+      effW: slot.effW,
+      effH: slot.effH,
       localX_M: slot.localX_M,
       localY_M: slot.localY_M,
       def: slot.def,
@@ -63,17 +64,12 @@ function collectConnectedComponent(
       hp: Math.max(1, slot.hp),
     });
 
-    for (let dir = 0; dir < 4; dir += 1) {
-      const nIdx = slot.neighbors[dir];
-      if (nIdx === undefined || nIdx < 0 || visitedBuf[nIdx] !== 0) {
+    for (let k = 0; k < slot.neighbors.length; k += 1) {
+      const nIdx = slot.neighbors[k];
+      if (nIdx === undefined || visitedBuf[nIdx] !== 0) {
         continue;
       }
-      const neighbor = slots[nIdx];
-      if (
-        neighbor !== undefined &&
-        neighbor.alive &&
-        areSlotsStructurallyConnected(slot, dir, neighbor)
-      ) {
+      if (slots[nIdx]?.alive) {
         visitedBuf[nIdx] = 1;
         queueBuf[tail] = nIdx;
         tail += 1;
@@ -142,17 +138,12 @@ export function destroyShipSlotAndFracture(
       if (slot === undefined || !slot.alive) {
         continue;
       }
-      for (let dir = 0; dir < 4; dir += 1) {
-        const nIdx = slot.neighbors[dir];
-        if (nIdx === undefined || nIdx < 0 || visitedBuf[nIdx] !== 0) {
+      for (let k = 0; k < slot.neighbors.length; k += 1) {
+        const nIdx = slot.neighbors[k];
+        if (nIdx === undefined || visitedBuf[nIdx] !== 0) {
           continue;
         }
-        const neighbor = slots[nIdx];
-        if (
-          neighbor !== undefined &&
-          neighbor.alive &&
-          areSlotsStructurallyConnected(slot, dir, neighbor)
-        ) {
+        if (slots[nIdx]?.alive) {
           visitedBuf[nIdx] = 1;
           queueBuf[tail] = nIdx;
           tail += 1;

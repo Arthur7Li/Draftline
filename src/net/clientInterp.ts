@@ -2,10 +2,9 @@ import { getBlockDef, hasBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CoopPlayerPublicView } from '../schemas/coop';
 import type { CoopServerMsg, NetShipSlotStatic, NetShipSnapshot } from '../schemas/coopNet';
-import { CELL_SIZE_M } from '../sim/constants';
 import type { ReadonlyDebrisBlockView, ReadonlyDebrisView } from '../sim/debris';
-import type { ReadonlyProjectileView } from '../sim/projectiles';
-import type { ReadonlyImpactBurstView } from '../sim/projectiles';
+import { getSlotLocalGeometry } from '../sim/footprint';
+import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from '../sim/projectiles';
 import type { ReadonlyShipSlotView, ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyCampaignProgressionView, ReadonlyPortView, ReadonlySalvageOrbView } from '../sim/worldTypes';
 
@@ -50,11 +49,12 @@ export function interpolateShip(
     const sl = cached[idx];
     if (sl === undefined || !hasBlockDef(sl.blockId)) continue;
     const def = getBlockDef(sl.blockId);
+    const geom = getSlotLocalGeometry(sl.gx, sl.gy, def, sl.rotation);
     const bAngle = sb.turretAngles[idx] ?? 0;
     const aAngle = sa?.turretAngles[idx];
     slots.push({
-      index: sl.index, gx: sl.gx, gy: sl.gy,
-      localX_M: sl.gx * CELL_SIZE_M, localY_M: sl.gy * CELL_SIZE_M,
+      index: sl.index, gx: sl.gx, gy: sl.gy, effW: geom.effW, effH: geom.effH,
+      localX_M: geom.localX_M, localY_M: geom.localY_M,
       def, rotation: sl.rotation, fireGroup: sl.fireGroup, alive: sl.alive, hp: sl.hp,
       thrustRatio: sb.thrustRatios[idx] ?? 0,
       gimbalRad: sb.gimbalRads[idx] ?? 0,
@@ -92,9 +92,12 @@ export function interpolateDebris(
   const blocks: ReadonlyDebrisBlockView[] = [];
   for (const b of cachedBlocks) {
     if (!hasBlockDef(b.blockId)) continue;
+    const def = getBlockDef(b.blockId);
+    const geom = getSlotLocalGeometry(b.gx, b.gy, def, b.rotation);
     blocks.push({
-      gx: b.gx, gy: b.gy, localX_M: b.gx * CELL_SIZE_M, localY_M: b.gy * CELL_SIZE_M,
-      def: getBlockDef(b.blockId), rotation: b.rotation, alive: b.alive, hp: b.hp,
+      gx: b.gx, gy: b.gy, effW: geom.effW, effH: geom.effH,
+      localX_M: geom.localX_M, localY_M: geom.localY_M,
+      def, rotation: b.rotation, alive: b.alive, hp: b.hp,
     });
   }
   return {

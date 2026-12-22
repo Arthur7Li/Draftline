@@ -3,11 +3,16 @@ import type { BlockRotation, PaletteGroup } from '../schemas/block';
 import { isCoreBlockId, type BlueprintBlock, type ShipBlueprint, type WeaponGroup } from '../schemas/blueprint';
 import type { ArsenalFactionId } from '../schemas/faction';
 import {
+  canPlaceMultiCell, deleteBlockByAnchor, eraseAtCell, getMirrorPlacement,
+  placeBlockWithOverwrite, pruneOverlappingBlocks, rebuildOccupancy, resolveHoverAnchor,
+} from './blueprintOccupancy';
+import {
   applyWeaponGroupEdit, blueprintSnapshotsEqual, buildClipboardFromSelection, computeDrydockPreview,
   computeSmartBlockRotation, DRY_MAX_GX, DRY_MAX_GY, findConnectedCluster, flipStampBlocksMirrorY,
-  isInGridBounds, mirrorRotationAcrossSpine, rotateStampBlocks, type PreviewGhostBlock, type StampBlock,
+  mirrorRotationAcrossSpine, rotateStampBlocks, type PreviewGhostBlock, type StampBlock,
 } from './blueprintStamp';
 import { analyzeBlueprint, buildValidatedBlueprint, sanitizeSlugId, type BlueprintAnalysis } from './blueprintStats';
+import { getRotatedFootprint } from './footprint';
 import { packGridCoord } from './shipTypes';
 
 export { DRY_MAX_GX, DRY_MAX_GY, type PreviewGhostBlock, type StampBlock };
@@ -17,6 +22,7 @@ const MAX_HISTORY = 64;
 /** Headless ship blueprint editor engine (faction palette groups, gy=0 symmetry, smart wedges, stamps & undo). */
 export class BlueprintEditor {
   private readonly cells = new Map<number, BlueprintBlock>();
+  private readonly occupancy = new Map<number, number>();
   private readonly listeners = new Set<() => void>();
   private undoStack: BlueprintBlock[][] = [];
   private redoStack: BlueprintBlock[][] = [];
@@ -68,6 +74,7 @@ export class BlueprintEditor {
     this.cells.clear();
     for (const b of blocks) this.cells.set(packGridCoord(b.gx, b.gy), { ...b });
     if (!this.cells.has(packGridCoord(0, 0))) this.cells.set(packGridCoord(0, 0), { gx: 0, gy: 0, blockId: getFactionPack(this.activeFaction).coreBlockId, rotation: 0 });
+    rebuildOccupancy(this.cells, this.occupancy);
   }
 
   getCells(): ReadonlyMap<number, BlueprintBlock> { return this.cells; }
@@ -106,6 +113,7 @@ export class BlueprintEditor {
     if (this.clipboard.length === 0) this.stampActive = false;
     const okSnap = (snap: BlueprintBlock[]) => snap.every((b) => hasBlockDef(b.blockId));
     this.undoStack = this.undoStack.filter(okSnap); this.redoStack = this.redoStack.filter(okSnap);
+    if (pruneOverlappingBlocks(this.cells, this.occupancy, this.selection)) removed = true;
     if (removed) this.emitChange(true);
   }
   private selectPaletteMatch(faction: ArsenalFactionId, group: PaletteGroup, unlockedIds?: ReadonlySet<string>, fallbackAll = false): void {
@@ -191,22 +199,16 @@ export class BlueprintEditor {
     if (!this.autoFair || this.manualRotOverride) return this.brushRotation;
     return computeSmartBlockRotation(this.cells, gx, gy, this.activeBlockId, this.brushRotation);
   }
-  private setCellRaw(gx: number, gy: number, blockId: string, rotation: BlockRotation, fireGroup?: WeaponGroup): boolean {
-    if ((gx === 0 && gy === 0) || !isInGridBounds(gx, gy)) return false;
-    this.cells.set(packGridCoord(gx, gy), { gx, gy, blockId, rotation, ...(fireGroup !== undefined ? { fireGroup } : {}) });
-    return true;
-  }
-  private applyMirroredPlacement(gx: number, gy: number, blockId: string, rot: BlockRotation, fireGroup?: WeaponGroup): number {
-    let count = this.setCellRaw(gx, gy, blockId, rot, fireGroup) ? 1 : 0;
-    if (this.mirrorSymmetry && gy !== 0) {
-      const mRot = mirrorRotationAcrossSpine(getBlockDef(blockId).shape, rot);
-      if (this.setCellRaw(gx, -gy, blockId, mRot, fireGroup)) count += 1;
-    }
+  private applyMirroredPlacement(ax: number, ay: number, blockId: string, rot: BlockRotation, fireGroup?: WeaponGroup): number {
+    const def = getBlockDef(blockId); const { effW, effH } = getRotatedFootprint(def, rot);
+    if (!canPlaceMultiCell(ax, ay, effW, effH, this.mirrorSymmetry, DRY_MAX_GX, DRY_MAX_GY)) return 0;
+    let count = placeBlockWithOverwrite(this.cells, this.occupancy, this.selection, ax, ay, blockId, rot, DRY_MAX_GX, DRY_MAX_GY, fireGroup) ? 1 : 0;
+    const m = this.mirrorSymmetry ? getMirrorPlacement(ax, ay, def, rot) : null;
+    if (m !== null && placeBlockWithOverwrite(this.cells, this.occupancy, this.selection, m.mx, m.my, blockId, m.mRot, DRY_MAX_GX, DRY_MAX_GY, fireGroup)) count += 1;
     return count;
   }
   private editWeaponGroup(gx: number, gy: number, target: WeaponGroup | 'cycle'): boolean {
-    this.beginStroke();
-    const changed = applyWeaponGroupEdit(this.cells, gx, gy, target, this.mirrorSymmetry, this.selection);
+    this.beginStroke(); const changed = applyWeaponGroupEdit(this.cells, gx, gy, target, this.mirrorSymmetry, this.selection, this.occupancy);
     if (changed) { this.draftRevision += 1; this.emitChange(false); }
     this.commitStroke(); return changed;
   }
@@ -214,36 +216,33 @@ export class BlueprintEditor {
   setWeaponGroupAt(gx: number, gy: number, group: WeaponGroup): boolean { return this.editWeaponGroup(gx, gy, group); }
 
   paintCell(gx: number, gy: number): boolean {
-    const changed = this.applyMirroredPlacement(gx, gy, this.activeBlockId, this.resolvePlacementRotation(gx, gy)) > 0;
+    const rot = this.resolvePlacementRotation(gx, gy);
+    const { ax, ay } = resolveHoverAnchor(gx, gy, getBlockDef(this.activeBlockId), rot);
+    const changed = this.applyMirroredPlacement(ax, ay, this.activeBlockId, rot) > 0;
     if (changed) this.emitChange(true); return changed;
   }
   eraseCell(gx: number, gy: number): boolean {
-    const k0 = packGridCoord(gx, gy);
-    let changed = !(gx === 0 && gy === 0) && this.cells.delete(k0);
-    if (changed) this.selection.delete(k0);
-    if (this.mirrorSymmetry && gy !== 0) { const k1 = packGridCoord(gx, -gy); if (this.cells.delete(k1)) { this.selection.delete(k1); changed = true; } }
+    let changed = eraseAtCell(this.cells, this.occupancy, this.selection, gx, gy);
+    if (this.mirrorSymmetry && gy !== 0 && eraseAtCell(this.cells, this.occupancy, this.selection, gx, -gy)) changed = true;
     if (changed) this.emitChange(true); return changed;
   }
   fillRect(ax: number, ay: number, bx: number, by: number): number {
     this.beginStroke(); let placed = 0;
-    for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x += 1) {
-      for (let y = Math.min(ay, by); y <= Math.max(ay, by); y += 1) placed += this.applyMirroredPlacement(x, y, this.activeBlockId, this.resolvePlacementRotation(x, y));
-    }
+    const { effW, effH } = getRotatedFootprint(getBlockDef(this.activeBlockId), this.brushRotation);
+    for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x += effW) for (let y = Math.min(ay, by); y <= Math.max(ay, by); y += effH) placed += this.applyMirroredPlacement(x, y, this.activeBlockId, this.resolvePlacementRotation(x, y));
     if (placed > 0) this.emitChange(true); this.commitStroke(); return placed;
   }
   eraseRect(ax: number, ay: number, bx: number, by: number): number {
     this.beginStroke(); let removed = 0;
-    for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x += 1) {
-      for (let y = Math.min(ay, by); y <= Math.max(ay, by); y += 1) {
-        const k0 = packGridCoord(x, y); const k1 = packGridCoord(x, -y);
-        if (!(x === 0 && y === 0) && this.cells.delete(k0)) { this.selection.delete(k0); removed += 1; }
-        if (this.mirrorSymmetry && y !== 0 && this.cells.delete(k1)) { this.selection.delete(k1); removed += 1; }
-      }
+    for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x += 1) for (let y = Math.min(ay, by); y <= Math.max(ay, by); y += 1) {
+      if (eraseAtCell(this.cells, this.occupancy, this.selection, x, y)) removed += 1;
+      if (this.mirrorSymmetry && y !== 0 && eraseAtCell(this.cells, this.occupancy, this.selection, x, -y)) removed += 1;
     }
     if (removed > 0) this.emitChange(true); this.commitStroke(); return removed;
   }
   pickCell(gx: number, gy: number): boolean {
-    const b = this.cells.get(packGridCoord(gx, gy));
+    const key = this.occupancy.get(packGridCoord(gx, gy));
+    const b = key !== undefined ? this.cells.get(key) : undefined;
     if (b === undefined || isCoreBlockId(b.blockId)) return false;
     const def = getBlockDef(b.blockId);
     if (def.faction !== this.activeFaction) this.activeFaction = def.faction;
@@ -254,22 +253,26 @@ export class BlueprintEditor {
   selectRect(ax: number, ay: number, bx: number, by: number, additive = false): void {
     if (!additive) this.selection.clear();
     const minX = Math.min(ax, bx); const maxX = Math.max(ax, bx); const minY = Math.min(ay, by); const maxY = Math.max(ay, by);
-    for (const [key, b] of this.cells.entries()) if (!(b.gx === 0 && b.gy === 0) && b.gx >= minX && b.gx <= maxX && b.gy >= minY && b.gy <= maxY) this.selection.add(key);
+    for (const [key, b] of this.cells.entries()) {
+      if (b.gx === 0 && b.gy === 0) continue;
+      const { effW, effH } = getRotatedFootprint(getBlockDef(b.blockId), b.rotation);
+      if (b.gx <= maxX && b.gx + effW - 1 >= minX && b.gy <= maxY && b.gy + effH - 1 >= minY) this.selection.add(key);
+    }
     this.emitChange(false);
   }
   selectAll(): void { this.selection.clear(); for (const [k, b] of this.cells.entries()) if (!(b.gx === 0 && b.gy === 0)) this.selection.add(k); this.emitChange(false); }
-  selectConnectedCluster(gx: number, gy: number): number { this.selection.clear(); for (const k of findConnectedCluster(this.cells, gx, gy)) this.selection.add(k); this.emitChange(false); return this.selection.size; }
+  selectConnectedCluster(gx: number, gy: number): number { this.selection.clear(); for (const k of findConnectedCluster(this.cells, gx, gy, this.occupancy)) this.selection.add(k); this.emitChange(false); return this.selection.size; }
   clearSelectionAndStamp(): void { this.selection.clear(); this.stampActive = false; this.emitChange(false); }
   activateStamp(): boolean { if (this.clipboard.length === 0) return false; this.stampActive = true; this.emitChange(false); return true; }
   deleteSelection(): number {
     if (this.selection.size === 0) return 0;
     this.beginStroke(); let count = 0;
-    for (const key of this.selection) {
+    for (const key of Array.from(this.selection)) {
       const b = this.cells.get(key);
-      if (b !== undefined && !(b.gx === 0 && b.gy === 0)) {
-        if (this.cells.delete(key)) count += 1;
-        if (this.mirrorSymmetry && b.gy !== 0 && this.cells.delete(packGridCoord(b.gx, -b.gy))) count += 1;
-      }
+      if (b === undefined || (b.gx === 0 && b.gy === 0)) continue;
+      const m = this.mirrorSymmetry ? getMirrorPlacement(b.gx, b.gy, getBlockDef(b.blockId), b.rotation) : null;
+      if (deleteBlockByAnchor(this.cells, this.occupancy, this.selection, key)) count += 1;
+      if (m !== null && deleteBlockByAnchor(this.cells, this.occupancy, this.selection, packGridCoord(m.mx, m.my))) count += 1;
     }
     this.selection.clear(); if (count > 0) this.emitChange(true); this.commitStroke(); return count;
   }
@@ -284,7 +287,7 @@ export class BlueprintEditor {
   pruneDisconnected(): number {
     if (this.analysis.disconnectedCount === 0) return 0;
     this.beginStroke(); let removed = 0;
-    for (const k of this.analysis.disconnectedCoords) if (this.cells.delete(k)) { this.selection.delete(k); removed += 1; }
+    for (const k of this.analysis.disconnectedCoords) if (deleteBlockByAnchor(this.cells, this.occupancy, this.selection, k)) removed += 1;
     if (removed > 0) this.emitChange(true); this.commitStroke(); return removed;
   }
   computePreview(gx: number, gy: number, rectStart?: { readonly gx: number; readonly gy: number }, erasing = false): PreviewGhostBlock[] {

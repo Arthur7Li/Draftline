@@ -1,8 +1,8 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
-import { DIR_DX, DIR_DY } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
 import { createBlockColliderDesc } from './blockCollider';
-import { DEBRIS_LIFETIME_S } from './constants';
+import { CELL_SIZE_M, DEBRIS_LIFETIME_S } from './constants';
+import { buildMultiCellAdjacency, forEachOccupiedCell, getRotatedFootprint } from './footprint';
 import { applyHydrodynamicDrag, type HydroSlot } from './hydrodynamics';
 import { findAliveSlotAtWorldPoint } from './shipHitTest';
 import { packGridCoord } from './shipTypes';
@@ -10,6 +10,8 @@ import { packGridCoord } from './shipTypes';
 export interface DebrisBlockInput {
   readonly gx: number;
   readonly gy: number;
+  readonly effW?: number;
+  readonly effH?: number;
   readonly localX_M: number;
   readonly localY_M: number;
   readonly def: BlockDef;
@@ -21,6 +23,8 @@ export interface DebrisBlockInput {
 export interface ReadonlyDebrisBlockView {
   readonly gx: number;
   readonly gy: number;
+  readonly effW: number;
+  readonly effH: number;
   readonly localX_M: number;
   readonly localY_M: number;
   readonly def: BlockDef;
@@ -51,7 +55,9 @@ export interface DebrisColliderCallbacks {
 
 export interface DebrisSlot extends DebrisBlockInput, HydroSlot {
   readonly index: number;
-  readonly neighbors: [number, number, number, number];
+  readonly effW: number;
+  readonly effH: number;
+  neighbors: number[];
   alive: boolean;
   hp: number;
   collider: RAPIER.Collider | null;
@@ -96,12 +102,19 @@ export class DebrisChunk {
     this.registry = registry;
     this.ageS = initialAgeS;
     this.slots = blocks.map((b, index) => {
+      const fp = getRotatedFootprint(b.def, b.rotation);
+      const effW = b.effW ?? fp.effW;
+      const effH = b.effH ?? fp.effH;
       const initHp = b.hp !== undefined ? Math.max(1, Math.min(b.def.maxHp, b.hp)) : b.def.maxHp;
-      this.coordToSlot.set(packGridCoord(b.gx, b.gy), index);
+      forEachOccupiedCell(b.gx, b.gy, effW, effH, (cx, cy) => {
+        this.coordToSlot.set(packGridCoord(cx, cy), index);
+      });
       return {
         ...b,
+        effW,
+        effH,
         index,
-        neighbors: [-1, -1, -1, -1],
+        neighbors: [],
         alive: true,
         hp: initHp,
         collider: null,
@@ -111,10 +124,10 @@ export class DebrisChunk {
     let maxR = 2;
     for (let i = 0; i < this.slots.length; i += 1) {
       const sl = this.slots[i];
-      if (sl !== undefined) maxR = Math.max(maxR, Math.hypot(sl.localX_M, sl.localY_M) + 2);
+      if (sl !== undefined) maxR = Math.max(maxR, Math.hypot(sl.localX_M, sl.localY_M) + Math.hypot(sl.effW, sl.effH) * CELL_SIZE_M * 0.5);
     }
     this.boundingRadius_M = maxR;
-    this.buildAdjacency();
+    buildMultiCellAdjacency(this.slots, this.coordToSlot);
 
     const parentPos = parentBody.translation();
     const parentRot = parentBody.rotation();
@@ -186,20 +199,6 @@ export class DebrisChunk {
       revision: this.revision,
       blocks: this.slots,
     };
-  }
-
-  private buildAdjacency(): void {
-    for (let i = 0; i < this.slots.length; i += 1) {
-      const slot = this.slots[i];
-      if (slot === undefined) continue;
-      for (let dir = 0; dir < 4; dir += 1) {
-        const dx = DIR_DX[dir];
-        const dy = DIR_DY[dir];
-        if (dx === undefined || dy === undefined) continue;
-        const nIdx = this.coordToSlot.get(packGridCoord(slot.gx + dx, slot.gy + dy));
-        if (nIdx !== undefined) slot.neighbors[dir] = nIdx;
-      }
-    }
   }
 
   getBody(): RAPIER.RigidBody { return this.body; }

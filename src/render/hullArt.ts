@@ -3,6 +3,7 @@ import { getWedgeVertices } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
 import type { FactionVisualTheme } from '../schemas/visualTheme';
 import { CELL_SIZE_M } from '../sim/constants';
+import { getRotatedFootprint } from '../sim/footprint';
 import type { FactionId } from '../sim/shipTypes';
 import { getTeamColor } from './factionTheme';
 import {
@@ -18,6 +19,8 @@ import { drawBlockEmblem, drawWeaponBase } from './weaponShapes';
 export interface HullSlotInput {
   readonly gx: number;
   readonly gy: number;
+  readonly effW?: number;
+  readonly effH?: number;
   readonly localX_M: number;
   readonly localY_M: number;
   readonly def: BlockDef;
@@ -42,13 +45,14 @@ function fillCellPolygon(
   rotation: BlockRotation,
   cx: number,
   cy: number,
-  half: number,
+  halfW: number,
+  halfH = halfW,
 ): void {
   if (shape === 'wedge') {
-    const [v0, v1, v2] = getWedgeVertices(half, rotation);
+    const [v0, v1, v2] = getWedgeVertices(halfW, rotation);
     ctx.poly([cx + v0.x, cy + v0.y, cx + v1.x, cy + v1.y, cx + v2.x, cy + v2.y]);
   } else {
-    ctx.rect(cx - half, cy - half, half * 2, half * 2);
+    ctx.rect(cx - halfW, cy - halfH, halfW * 2, halfH * 2);
   }
 }
 
@@ -113,11 +117,14 @@ const EDGE_STYLE_CONFIG = {
 /** Builds a white hull-only silhouette (tinted per consumer for shadows & hit flashes) with no chevrons/rims. */
 export function buildHullShadowContext(ctx: GraphicsContext, slots: readonly HullSlotInput[]): void {
   ctx.clear();
-  const fillHalf = CELL_SIZE_M * 0.5 + 0.015;
+  const halfM = CELL_SIZE_M * 0.5;
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
     if (slot === undefined || !slot.alive) continue;
-    fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, fillHalf);
+    const fp = getRotatedFootprint(slot.def, slot.rotation);
+    const ew = slot.effW ?? fp.effW;
+    const eh = slot.effH ?? fp.effH;
+    fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, ew * halfM + 0.015, eh * halfM + 0.015);
     ctx.fill({ color: 0xffffff, alpha: 1 });
   }
 }
@@ -146,31 +153,18 @@ export function buildHullContext(
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
     if (slot === undefined) continue;
-    cellsScratch.push({
-      gx: slot.gx,
-      gy: slot.gy,
-      shape: slot.def.shape,
-      rotation: slot.rotation,
-      category: slot.def.category,
-      alive: slot.alive,
-    });
-    if (!slot.alive) continue;
-
-    if (slot.localX_M > maxBowX + 1e-3) {
-      maxBowX = slot.localX_M;
-      bowYSum = slot.localY_M;
-      bowCount = 1;
-    } else if (Math.abs(slot.localX_M - maxBowX) <= 1e-3) {
-      bowYSum += slot.localY_M;
-      bowCount += 1;
+    const fp = getRotatedFootprint(slot.def, slot.rotation);
+    const ew = slot.effW ?? fp.effW; const eh = slot.effH ?? fp.effH;
+    for (let dx = 0; dx < ew; dx += 1) for (let dy = 0; dy < eh; dy += 1) {
+      cellsScratch.push({ gx: slot.gx + dx, gy: slot.gy + dy, shape: slot.def.shape, rotation: slot.rotation, category: slot.def.category, alive: slot.alive });
     }
-
-    const baseColor = slot.def.category === 'armor' || slot.def.category === 'core'
-      ? theme.deck
-      : theme.hullBase;
-    fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, fillHalf);
+    if (!slot.alive) continue;
+    if (slot.localX_M + ew * halfM > maxBowX + 1e-3) { maxBowX = slot.localX_M + ew * halfM; bowYSum = slot.localY_M; bowCount = 1; }
+    else if (Math.abs(slot.localX_M + ew * halfM - maxBowX) <= 1e-3) { bowYSum += slot.localY_M; bowCount += 1; }
+    const baseColor = slot.def.category === 'armor' || slot.def.category === 'core' ? theme.deck : theme.hullBase;
+    fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, ew * halfM + 0.015, eh * halfM + 0.015);
     ctx.fill({ color: baseColor, alpha: 0.98 });
-    drawCellCamo(ctx, slot, theme, fillHalf);
+    if (ew === 1 && eh === 1) drawCellCamo(ctx, slot, theme, fillHalf);
   }
 
   // 2. Deck emblems & weapon bases
@@ -231,7 +225,7 @@ export function buildHullContext(
 
   // 6. Bow IFF chevron
   if (bowCount > 0) {
-    const bowX = maxBowX + halfM + 0.55;
+    const bowX = maxBowX + 0.55;
     const bowY = bowYSum / bowCount;
     ctx.poly([bowX + 0.45, bowY, bowX - 0.18, bowY - 0.36, bowX - 0.04, bowY, bowX - 0.18, bowY + 0.36]);
     ctx.fill({ color: teamColor, alpha: 0.9 });
@@ -245,6 +239,9 @@ export function buildHullContext(
       if (opts.debug) drawGhostBlock(ctx, slot.def, slot.rotation, slot.localX_M, slot.localY_M, halfM);
       continue;
     }
+    const fp = getRotatedFootprint(slot.def, slot.rotation);
+    const hw = (slot.effW ?? fp.effW) * halfM;
+    const hh = (slot.effH ?? fp.effH) * halfM;
     const hpRatio = slot.hp / slot.def.maxHp;
     if (hpRatio > 0 && hpRatio < 0.999) {
       const isWedge = slot.def.shape === 'wedge';
@@ -274,7 +271,7 @@ export function buildHullContext(
       }
       const dmgAlpha = (1 - hpRatio) * 0.5;
       const c = (halfM - 0.08) * (isWedge ? 0.34 : 0.65);
-      fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, halfM - 0.02);
+      fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, hw - 0.02, hh - 0.02);
       ctx.fill({ color: 0x020617, alpha: dmgAlpha });
       ctx.beginPath();
       ctx.moveTo(cx - c, cy - c * 0.4);
@@ -283,7 +280,7 @@ export function buildHullContext(
       ctx.stroke({ width: 0.08, color: 0xf87171, alpha: 0.4 + (1 - hpRatio) * 0.5 });
     }
     if (slot.justRegrewS > 0) {
-      fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, halfM - 0.06);
+      fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, hw - 0.06, hh - 0.06);
       ctx.stroke({ width: 0.14, color: 0x67e8f9, alpha: 0.92 });
     }
   }

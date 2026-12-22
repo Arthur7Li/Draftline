@@ -84,7 +84,9 @@ export function DrydockBlockInspector({
       <div>
         <div className="flex items-center justify-between gap-2">
           <span className="cic-title text-sm font-bold text-cic-accent-bright">{def.name}</span>
-          <CicBadge tone="muted">{def.shape === 'wedge' ? '2m Wedge' : '2m Square'}</CicBadge>
+          <CicBadge tone="muted">
+            {def.shape === 'wedge' ? '2m Wedge' : def.gridW > 1 || def.gridH > 1 ? `${def.gridW * 2}m×${def.gridH * 2}m (${def.gridW}×${def.gridH})` : '2m×2m'}
+          </CicBadge>
         </div>
         {def.summary.length > 0 && (
           <p className="mt-1 text-[11px] leading-snug text-slate-400">{def.summary}</p>

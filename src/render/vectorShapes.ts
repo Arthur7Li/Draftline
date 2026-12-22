@@ -1,6 +1,7 @@
 import type { Graphics, GraphicsContext } from 'pixi.js';
 import { getWedgeVertices } from '../data/blocks';
 import type { BlockDef, BlockRotation } from '../schemas/block';
+import { getRotatedFootprint } from '../sim/footprint';
 import type { FactionId } from '../sim/shipTypes';
 import type { ReadonlyArenaBounds } from '../sim/worldTypes';
 import { drawBlockEmblem, drawTurretBarrel, drawWeaponBase, type VectorTarget } from './weaponShapes';
@@ -24,12 +25,15 @@ export function drawBlockGeometry(
   strokeWidthM: number,
   opts?: BlockDrawOptions,
 ): void {
-  const inset = halfM - 0.04;
+  const { effW, effH } = getRotatedFootprint(def, rotation);
+  const hw = effW * halfM - 0.04;
+  const hh = effH * halfM - 0.04;
+  const inset = Math.min(hw, hh);
   if (def.shape === 'wedge') {
     const [v0, v1, v2] = getWedgeVertices(inset, rotation);
     g.poly([cx + v0.x, cy + v0.y, cx + v1.x, cy + v1.y, cx + v2.x, cy + v2.y]);
   } else {
-    g.rect(cx - inset, cy - inset, inset * 2, inset * 2);
+    g.rect(cx - hw, cy - hh, hw * 2, hh * 2);
   }
 
   g.fill({ color: def.fillColor, alpha: fillAlpha });
@@ -49,7 +53,7 @@ export function drawBlockGeometry(
       const [v0, v1, v2] = getWedgeVertices(inset, rotation);
       g.poly([cx + v0.x, cy + v0.y, cx + v1.x, cy + v1.y, cx + v2.x, cy + v2.y]);
     } else {
-      g.rect(cx - inset, cy - inset, inset * 2, inset * 2);
+      g.rect(cx - hw, cy - hh, hw * 2, hh * 2);
     }
     g.fill({ color: 0x020617, alpha: dmgAlpha });
     g.moveTo(cx - c, cy - c * 0.4);
@@ -67,12 +71,14 @@ export function drawGhostBlock(
   cy: number,
   halfM: number,
 ): void {
-  const inset = halfM - 0.1;
+  const { effW, effH } = getRotatedFootprint(def, rotation);
+  const hw = effW * halfM - 0.1;
+  const hh = effH * halfM - 0.1;
   if (def.shape === 'wedge') {
-    const [v0, v1, v2] = getWedgeVertices(inset, rotation);
+    const [v0, v1, v2] = getWedgeVertices(hw, rotation);
     g.poly([cx + v0.x, cy + v0.y, cx + v1.x, cy + v1.y, cx + v2.x, cy + v2.y]);
   } else {
-    g.rect(cx - inset, cy - inset, inset * 2, inset * 2);
+    g.rect(cx - hw, cy - hh, hw * 2, hh * 2);
   }
   g.stroke({ width: 0.07, color: 0x38bdf8, alpha: 0.32 });
 }
