@@ -1,5 +1,6 @@
 import { FactionMetaSchema } from '../../schemas/faction';
 import { SOVIET_BLOCKS } from './soviet';
+import { SOVIET_HEAVY_BLOCKS } from './sovietHeavy';
 import {
   GRISHA_PATROL_BLUEPRINT,
   KIROV_BATTLECRUISER_BLUEPRINT,
@@ -124,7 +125,7 @@ export const SOVIET_PACK: FactionPack = {
     },
   }),
   coreBlockId: 'soviet:command',
-  blocks: SOVIET_BLOCKS,
+  blocks: [...SOVIET_BLOCKS, ...SOVIET_HEAVY_BLOCKS],
   blueprints: [
     OSA_GUNBOAT_BLUEPRINT,
     TARANTUL_CORVETTE_BLUEPRINT,

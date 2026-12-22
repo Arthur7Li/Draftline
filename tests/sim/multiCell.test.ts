@@ -1,5 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { getBlockDef } from '../../src/data/blocks';
+import { getBlockDef, hasBlockDef, PALETTE_GROUPS } from '../../src/data/blocks';
+import { NATO_HEAVY_BLOCKS } from '../../src/data/factions/natoHeavy';
+import { SOVIET_HEAVY_BLOCKS } from '../../src/data/factions/sovietHeavy';
+import { EAST_ASIA_HEAVY_BLOCKS } from '../../src/data/factions/eastAsiaHeavy';
 import { BARE_CORE_BLUEPRINT } from '../../src/data/blueprints';
 import { applyActiveModPacks, resetActiveMods } from '../../src/mods/modLoader';
 import { ClientWorldState } from '../../src/net/clientWorldState';
@@ -284,6 +287,94 @@ describe('Phase 1 Multi-Cell Block Architecture (1x1..3x3) & Utility Schema', ()
       expect(slabSlot?.localX_M).toBeCloseTo(1.5 * CELL_SIZE_M, 5);
     } finally {
       coop.dispose();
+    }
+  });
+
+  it('registers Phase 4 heavy multi-cell & utility blocks with area SAM, chaff auto-deploy, and no-air railgun gating', () => {
+    expect(PALETTE_GROUPS.some((g) => g.id === 'utility')).toBe(true);
+    for (const blk of [...NATO_HEAVY_BLOCKS, ...SOVIET_HEAVY_BLOCKS, ...EAST_ASIA_HEAVY_BLOCKS]) {
+      expect(hasBlockDef(blk.id), `${blk.id} missing`).toBe(true);
+    }
+    expect(hasBlockDef('coalition:chaff_decoy')).toBe(true);
+
+    // 1. SM-2 2x2 Area SAM protects a friendly escort 100 m away from an inbound missile
+    const areaSamBp = ShipBlueprintSchema.parse({
+      id: 'nato:test_sm2_area',
+      name: 'SM-2 Guard',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:sam_sm2_vls', rotation: 0 },
+      ],
+    });
+    const wSam = new World({ sandbox: false, mode: 'arena', seed: 1401 });
+    try {
+      wSam.spawnShip(areaSamBp, 0, 0, 0, 'player', false);
+      wSam.spawnShip(BARE_CORE_BLUEPRINT, 0, 100, 0, 'player', false);
+      const pm = (wSam as unknown as { projectileManager: { spawn(id: number, p: Record<string, unknown>): void } }).projectileManager;
+      pm.spawn(1401, {
+        ownerShipId: 99999, faction: 'enemy', x_M: 120, y_M: 100, vx_MS: -70, vy_MS: 0, cruiseSpeed_MS: 70,
+        lifetimeS: 5.0, damage: 120, splashRadius_M: 3.5, impulseKNS: 65, color: 0xf97316, style: 'missile',
+        homingTurnRateRadS: 1.5, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: true,
+        pointDefense: false, interceptable: true, projectileHp: 24, canInterceptAir: true,
+      });
+      let sawSam = false;
+      for (let i = 0; i < 60; i += 1) {
+        wSam.advanceTick();
+        if (wSam.getState().projectiles.some((p) => p.style === 'sam_interceptor')) { sawSam = true; break; }
+      }
+      expect(sawSam).toBe(true);
+    } finally {
+      wSam.dispose();
+    }
+
+    // 2. SRBOC Chaff Pod auto-deploys decoy clouds when enemy missile closes within 115 m
+    const chaffBp = ShipBlueprintSchema.parse({
+      id: 'nato:test_srboc',
+      name: 'SRBOC Ship',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:chaff_srboc', rotation: 0 },
+      ],
+    });
+    const wChaff = new World({ sandbox: false, mode: 'arena', seed: 1402 });
+    try {
+      wChaff.spawnShip(chaffBp, 0, 0, 0, 'player', false);
+      const pm = (wChaff as unknown as { projectileManager: { spawn(id: number, p: Record<string, unknown>): void } }).projectileManager;
+      pm.spawn(1402, {
+        ownerShipId: 99999, faction: 'enemy', x_M: 95, y_M: 0, vx_MS: -68, vy_MS: 0, cruiseSpeed_MS: 68,
+        lifetimeS: 5.0, damage: 110, splashRadius_M: 3.2, impulseKNS: 55, color: 0xf97316, style: 'missile',
+        homingTurnRateRadS: 1.5, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: true,
+        pointDefense: false, interceptable: true, projectileHp: 22, canInterceptAir: true,
+      });
+      wChaff.advanceTick();
+      expect(wChaff.getState().decoyClouds.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      wChaff.dispose();
+    }
+
+    // 3. 3x1 Spinal Railgun refuses to intercept airborne missiles (canInterceptAir: false)
+    const railBp = ShipBlueprintSchema.parse({
+      id: 'nato:test_spinal_rail',
+      name: 'Spinal Rail',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:turret_railgun_spinal', rotation: 0, fireGroup: 'auto' },
+      ],
+    });
+    const wRail = new World({ sandbox: false, mode: 'arena', seed: 1403 });
+    try {
+      wRail.spawnShip(railBp, 0, 0, 0, 'player', false);
+      const pm = (wRail as unknown as { projectileManager: { spawn(id: number, p: Record<string, unknown>): void } }).projectileManager;
+      pm.spawn(1403, {
+        ownerShipId: 99999, faction: 'enemy', x_M: 120, y_M: 0, vx_MS: -68, vy_MS: 0, cruiseSpeed_MS: 68,
+        lifetimeS: 5.0, damage: 110, splashRadius_M: 3.2, impulseKNS: 55, color: 0xf97316, style: 'missile',
+        homingTurnRateRadS: 1.5, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: true,
+        pointDefense: false, interceptable: true, projectileHp: 22, canInterceptAir: false,
+      });
+      for (let i = 0; i < 40; i += 1) wRail.advanceTick();
+      expect(wRail.getState().projectiles.some((p) => p.style === 'rail_slug')).toBe(false);
+    } finally {
+      wRail.dispose();
     }
   });
 });

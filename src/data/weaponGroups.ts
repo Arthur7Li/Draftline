@@ -100,19 +100,25 @@ export function formatDrydockBlockTag(def: BlockDef, locked: boolean, effectiveC
   if (locked) {
     return intelPct > 0 ? `Locked • ${effectiveC} C (${intelPct}%)` : `Locked • ${effectiveC} C`;
   }
-  if (def.thrustKN > 0) return `${def.thrustKN} kN • ${def.pointCost} P`;
+  const sizePrefix = def.gridW > 1 || def.gridH > 1 ? `[${def.gridW}×${def.gridH}] ` : '';
+  const cm = def.utility?.countermeasure;
+  if (cm !== undefined) {
+    const label = cm.affects === 'torpedo' ? 'Torp Decoy' : cm.affects === 'both' ? 'Chaff/Decoy' : 'Chaff Pod';
+    return `${sizePrefix}${label} • ${def.pointCost} P`;
+  }
+  if (def.thrustKN > 0) return `${sizePrefix}${def.thrustKN} kN • ${def.pointCost} P`;
   const w = def.weapon;
   if (w !== undefined) {
-    if (w.projectileStyle === 'sam_interceptor') return `SAM PD ×${w.burstCount} • ${def.pointCost} P`;
-    if (w.pointDefense) return `${w.projectileStyle === 'laser_bolt' ? 'Laser PD' : 'CIWS Auto'} • ${def.pointCost} P`;
-    if (w.projectileStyle === 'hypersonic') return `Hypersonic • ${def.pointCost} P`;
-    if (w.projectileStyle === 'missile') return `Msl ×${w.salvoCount} • ${def.pointCost} P`;
-    if (w.projectileStyle === 'rocket') return `Rkt ×${w.burstCount} • ${def.pointCost} P`;
-    if (w.projectileStyle === 'torpedo') return `Torp ×${w.salvoCount} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'sam_interceptor') return `${sizePrefix}SAM PD ×${w.burstCount} • ${def.pointCost} P`;
+    if (w.pointDefense) return `${sizePrefix}${w.projectileStyle === 'laser_bolt' ? 'Laser PD' : 'CIWS Auto'} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'hypersonic') return `${sizePrefix}Hypersonic • ${def.pointCost} P`;
+    if (w.projectileStyle === 'missile') return `${sizePrefix}Msl ×${w.salvoCount} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'rocket') return `${sizePrefix}Rkt ×${w.burstCount} • ${def.pointCost} P`;
+    if (w.projectileStyle === 'torpedo') return `${sizePrefix}Torp ×${w.salvoCount} • ${def.pointCost} P`;
     const mult = w.burstCount > 1 && w.salvoCount > 1
       ? `×${w.salvoCount * w.burstCount}`
       : w.burstCount > 1 ? `×${w.burstCount}` : w.salvoCount > 1 ? `×${w.salvoCount}` : '';
-    return `${w.damage}${mult} dmg • ${def.pointCost} P`;
+    return `${sizePrefix}${w.damage}${mult} dmg • ${def.pointCost} P`;
   }
-  return `${def.massT}t • ${def.maxHp} HP • ${def.pointCost} P`;
+  return `${sizePrefix}${def.massT}t • ${def.maxHp} HP • ${def.pointCost} P`;
 }

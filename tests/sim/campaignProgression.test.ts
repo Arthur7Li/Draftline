@@ -122,10 +122,11 @@ describe('M4c (Part 2) Salvage, Unlocks, Admiralty Upgrades & Port Capturing', (
       flagship.body.setTranslation({ x: targetPort!.x_M, y: targetPort!.y_M }, true);
       for (let i = 0; i < 30; i += 1) world.advanceTick();
 
-      // Clear any garrison defenders near port, verify capturing advances cleanly, then complete capture
+      // Clear any garrison defenders & in-flight ordnance near port, then complete capture
       for (const s of [...world.getShips()]) {
         if (s.faction === 'enemy') world.removeShip(s.id);
       }
+      (world as unknown as { projectileManager: { clear(): void } }).projectileManager.clear();
       flagship.body.setTranslation({ x: targetPort!.x_M, y: targetPort!.y_M }, true);
       flagship.body.setLinvel({ x: 0, y: 0 }, true);
       flagship.repairAll();

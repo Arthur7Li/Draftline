@@ -39,6 +39,7 @@ export function DrydockBlockInspector({
     disabled: isCoop ? false : !f.available,
   }));
   const w = def.weapon;
+  const cm = def.utility?.countermeasure;
 
   const tags: string[] = [];
   if (def.shape === 'wedge') tags.push('AUTO-FAIR WEDGE');
@@ -46,8 +47,14 @@ export function DrydockBlockInspector({
   if (def.splashResist > 0) tags.push(`SPLASH -${Math.round(def.splashResist * 100)}%`);
   if (def.dragMult < 0.95) tags.push(`LOW DRAG ${Math.round((1 - def.dragMult) * 100)}%`);
   if (def.regrowBonus > 0) tags.push(`REGROW +${Math.round(def.regrowBonus * 100)}%`);
+  if (cm !== undefined) {
+    tags.push(cm.affects === 'torpedo' ? 'TORP DECOY' : cm.affects === 'both' ? 'DUAL CM' : 'CHAFF/FLARE');
+    tags.push('AUTO-DEPLOY');
+  }
   if (w !== undefined) {
     if (w.pointDefense) tags.push(w.antiMissileOnly ? 'SAM ANTI-MSL PD' : 'PD INTERCEPT');
+    if (w.areaDefenseRange_M !== undefined) tags.push(`AREA PD ${w.areaDefenseRange_M}m`);
+    if (w.rippleIntervalS > 0) tags.push('RIPPLE VLS');
     if (w.omniFire) tags.push('360° VLS');
     if (w.fliesOverLand) tags.push('OVER-ISLAND');
     if (w.projectileStyle === 'torpedo') tags.push('SUBMERGED RUN');
@@ -108,6 +115,18 @@ export function DrydockBlockInspector({
               <dt className="text-slate-400">Thrust Output</dt>
               <dd className="text-right tabular-nums text-cyan-300">
                 {def.thrustKN.toFixed(0)} kN ({(def.thrustKN / def.massT).toFixed(0)} kN/t)
+              </dd>
+            </>
+          )}
+          {cm !== undefined && (
+            <>
+              <dt className="text-slate-400">Countermeasure</dt>
+              <dd className="text-right tabular-nums text-amber-200">
+                {cm.cloudCount} clouds • {cm.decoyRadius_M} m • {Math.round(cm.spoofStrength * 100)}% spoof
+              </dd>
+              <dt className="text-slate-400">Cycle / Trigger</dt>
+              <dd className="text-right tabular-nums text-slate-100">
+                {cm.cooldownS.toFixed(1)}s • {cm.triggerRange_M} m
               </dd>
             </>
           )}

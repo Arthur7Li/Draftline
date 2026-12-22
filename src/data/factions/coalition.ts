@@ -112,4 +112,17 @@ export const COALITION_BLOCKS: readonly BlockDef[] = [
       interceptable: true, projectileHp: 35, preferredRange_M: 90,
     },
   }),
+  // Utility Countermeasures (1 starter)
+  b({
+    id: 'coalition:chaff_decoy', name: 'Joint Chaff/Acoustic Pod', category: 'utility', shape: 'square',
+    massT: 3.8, maxHp: 105, fillColor: 0x162b38, strokeColor: 0xfde68a,
+    faction: 'coalition', paletteGroup: 'utility', pointCost: 18, unlockCost: 0, techTier: 1,
+    summary: 'Dual-purpose decoy launcher blooming chaff & acoustic clouds against missiles and torpedoes.',
+    utility: {
+      countermeasure: {
+        cooldownS: 17.5, durationS: 3.4, decoyRadius_M: 26, spoofStrength: 0.52,
+        affects: 'both', cloudCount: 2, triggerRange_M: 105,
+      },
+    },
+  }),
 ];

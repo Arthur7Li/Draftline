@@ -1,5 +1,6 @@
 import { FactionMetaSchema } from '../../schemas/faction';
 import { EAST_ASIA_BLOCKS } from './eastAsia';
+import { EAST_ASIA_HEAVY_BLOCKS } from './eastAsiaHeavy';
 import {
   HAYABUSA_SKIFF_BLUEPRINT,
   MOGAMI_FRIGATE_BLUEPRINT,
@@ -124,7 +125,7 @@ export const EAST_ASIA_PACK: FactionPack = {
     },
   }),
   coreBlockId: 'pacific:command',
-  blocks: EAST_ASIA_BLOCKS,
+  blocks: [...EAST_ASIA_BLOCKS, ...EAST_ASIA_HEAVY_BLOCKS],
   blueprints: [
     HAYABUSA_SKIFF_BLUEPRINT,
     TYPE022_CATAMARAN_BLUEPRINT,

@@ -31,7 +31,8 @@ describe('M4d Three-Faction Arsenals, Asymmetric Weapons, Rival Sectors & Extens
       expect(palette.length, `${pack.meta.code} playable blocks`).toBeGreaterThanOrEqual(24);
       expect(getBlockDef(pack.coreBlockId).category).toBe('core');
       for (const grp of PALETTE_GROUPS) {
-        expect(getFactionPaletteBlocks(pack.meta.id, grp.id).length).toBeGreaterThanOrEqual(4);
+        const minPerTab = grp.id === 'utility' ? 2 : 4;
+        expect(getFactionPaletteBlocks(pack.meta.id, grp.id).length).toBeGreaterThanOrEqual(minPerTab);
       }
 
       for (const starterId of pack.starterShipIds) {

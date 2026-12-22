@@ -14,6 +14,7 @@ export const PALETTE_GROUPS: readonly { readonly id: PaletteGroup; readonly labe
   { id: 'propulsion', label: 'Propulsion' },
   { id: 'guns', label: 'Guns & CIWS' },
   { id: 'missiles', label: 'Missiles & Torps' },
+  { id: 'utility', label: 'Utility & EW' },
 ];
 
 /** Immutable baseline packs restored whenever runtime mods are cleared. */

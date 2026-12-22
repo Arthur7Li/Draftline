@@ -1,5 +1,6 @@
 import { FactionMetaSchema } from '../../schemas/faction';
 import { NATO_BLOCKS } from './nato';
+import { NATO_HEAVY_BLOCKS } from './natoHeavy';
 import {
   AEGIS_DESTROYER_BLUEPRINT,
   SALVAGE_TENDER_BLUEPRINT,
@@ -122,7 +123,7 @@ export const NATO_PACK: FactionPack = {
     },
   }),
   coreBlockId: 'core:command',
-  blocks: NATO_BLOCKS,
+  blocks: [...NATO_BLOCKS, ...NATO_HEAVY_BLOCKS],
   blueprints: [
     VISBY_STEALTH_BLUEPRINT,
     ZUMWALT_RAIL_BLUEPRINT,

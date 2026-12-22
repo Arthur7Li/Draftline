@@ -18,7 +18,7 @@ export interface RoleBandSpec {
 }
 
 const ROLE_BANDS: Readonly<Record<AiRole, RoleBandSpec>> = {
-  sniper: { orbitScale: 1.12, kiteRatio: 0.72, approachRatio: 1.25, regroupHull: 0.70 },
+  sniper: { orbitScale: 0.94, kiteRatio: 0.58, approachRatio: 1.16, regroupHull: 0.65 },
   brawler: { orbitScale: 0.90, kiteRatio: 0.56, approachRatio: 1.18, regroupHull: 0.65 },
   escort: { orbitScale: 0.96, kiteRatio: 0.64, approachRatio: 1.20, regroupHull: 0.65 },
   skirmisher: { orbitScale: 1.0, kiteRatio: 0.68, approachRatio: 1.22, regroupHull: 0.65 },

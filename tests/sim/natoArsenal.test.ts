@@ -17,6 +17,7 @@ import { ShipBlueprintSchema } from '../../src/schemas/blueprint';
 import { FactionMetaSchema } from '../../src/schemas/faction';
 import { BlueprintEditor } from '../../src/sim/blueprintEditor';
 import { analyzeBlueprint } from '../../src/sim/blueprintStats';
+import { getRotatedFootprint, hasBlueprintOverlapOrDisconnect } from '../../src/sim/footprint';
 import { initRapier } from '../../src/sim/rapier';
 import { packGridCoord } from '../../src/sim/shipTypes';
 import { World } from '../../src/sim/world';
@@ -36,7 +37,7 @@ describe('M4a.5 3-Faction Registry, Faction 1 NATO Arsenal & Ordnance Mechanics'
     expect(FACTION_METAS.find((f) => f.id === 'east_asia')?.available).toBe(true);
 
     const natoPalette = getFactionPaletteBlocks('nato');
-    expect(natoPalette.length).toBe(25); // + core:command = 26 blocks total
+    expect(natoPalette.length).toBe(33); // + core:command = 34 blocks total
     expect(getBlockDef('core:command').emblem).toBe('aegis_core');
 
     for (const grp of PALETTE_GROUPS) {
@@ -44,15 +45,21 @@ describe('M4a.5 3-Faction Registry, Faction 1 NATO Arsenal & Ordnance Mechanics'
     }
 
     for (const bp of BUILTIN_BLUEPRINTS) {
+      const integrity = hasBlueprintOverlapOrDisconnect(bp.blocks, (id) => getBlockDef(id));
+      expect(integrity, `${bp.name} integrity`).toEqual({ unknown: false, overlap: false, disconnected: false });
       const ed = new BlueprintEditor(bp);
       const stats = ed.getAnalysis();
       expect(stats.disconnectedCount, `${bp.name} has disconnected blocks`).toBe(0);
       expect(stats.comY_M).toBeCloseTo(0, 3);
     }
 
+    const aegisCells = AEGIS_DESTROYER_BLUEPRINT.blocks.reduce((sum, blk) => {
+      const fp = getRotatedFootprint(getBlockDef(blk.blockId), blk.rotation);
+      return sum + fp.effW * fp.effH;
+    }, 0);
     expect(VISBY_STEALTH_BLUEPRINT.blocks.length).toBeGreaterThan(35);
     expect(ZUMWALT_RAIL_BLUEPRINT.blocks.length).toBeGreaterThan(50);
-    expect(AEGIS_DESTROYER_BLUEPRINT.blocks.length).toBeGreaterThanOrEqual(75);
+    expect(aegisCells).toBeGreaterThanOrEqual(75);
   });
 
   it('fires 360-deg omni VLS Harpoon homing salvos and Mk 32 triple torpedo spreads', () => {
