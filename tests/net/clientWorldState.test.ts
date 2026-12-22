@@ -63,6 +63,7 @@ function makeShip(overrides: Partial<NetShipSnapshot> = {}): NetShipSnapshot {
     isTaskForceFlagship: false,
     isGrandArmada: false,
     aiTargetId: null,
+    lockedTargetShipId: null,
     aliveCount: 2,
     totalCount: 2,
     regrowCooldownS: 0,

@@ -49,6 +49,7 @@ export class Ship {
   patrolY_M: number | null = null;
   aiState: AiState;
   aiTargetId: number | null = null;
+  lockedTargetShipId: number | null = null;
   aiOrbitSign: 1 | -1;
   readonly aiMem: ShipAiMemory = createShipAiMemory();
   private readonly view: MutableShipView;
@@ -98,7 +99,7 @@ export class Ship {
         def, rotation: block.rotation, fireGroup: resolveBlockWeaponGroup(def, block.fireGroup),
         neighbors: [], alive: false, hp: def.maxHp, collider: null,
         thrustRatio: 0, gimbalRad: 0, turretAngleRad: block.rotation * (Math.PI * 0.5),
-        weaponCooldownS: 0, burstRemaining: 0, burstTimerS: 0, justRegrewS: 0,
+        weaponCooldownS: 0, burstRemaining: 0, burstTimerS: 0, rippleRemaining: 0, rippleTimerS: 0, rippleIndex: 0, justRegrewS: 0,
       };
       forEachOccupiedCell(block.gx, block.gy, geom.effW, geom.effH, (cx, cy) => {
         this.coordToSlot.set(packGridCoord(cx, cy), index);
@@ -129,7 +130,7 @@ export class Ship {
       aiControlled: this.aiControlled, isElite: this.isElite, aiState: this.aiState,
       aiRole: this.aiMem.role, aiEvading: this.aiMem.evading,
       isTaskForceFlagship: this.aiMem.isTaskForceFlagship, isGrandArmada: this.aiMem.isGrandArmada,
-      aiTargetId: this.aiTargetId, aliveCount: this.aliveCount, totalCount: this.slots.length,
+      aiTargetId: this.aiTargetId, lockedTargetShipId: this.lockedTargetShipId, aliveCount: this.aliveCount, totalCount: this.slots.length,
       regrowCooldownS: 0, isReconstructing: false, hullRevision: this.hullRevision, slots: this.slots,
     };
   }
@@ -144,6 +145,7 @@ export class Ship {
   setAiControlled(enabled: boolean): void {
     this.aiControlled = enabled;
     if (enabled) {
+      this.lockedTargetShipId = null;
       if (this.aiState === 'manual') this.aiState = 'approach';
     } else {
       this.aiState = 'manual'; this.aiTargetId = null; this.aiMem.evading = false;
@@ -159,6 +161,7 @@ export class Ship {
     const collider = this.rapierWorld.createCollider(colDesc, this.body);
     slot.collider = collider; slot.alive = true; slot.hp = slot.def.maxHp;
     slot.weaponCooldownS = 0; slot.burstRemaining = 0; slot.burstTimerS = 0;
+    slot.rippleRemaining = 0; slot.rippleTimerS = 0; slot.rippleIndex = 0;
     slot.turretAngleRad = slot.rotation * (Math.PI * 0.5);
     this.aliveCount += 1; this.hullRevision += 1;
     this.registry.onAttach(collider.handle, this.id, slotIndex);
@@ -171,7 +174,7 @@ export class Ship {
       this.registry.onDetach(slot.collider.handle); this.rapierWorld.removeCollider(slot.collider, false); slot.collider = null;
     }
     slot.alive = false; slot.hp = 0; slot.thrustRatio = 0; slot.gimbalRad = 0;
-    slot.weaponCooldownS = 0; slot.burstRemaining = 0; slot.burstTimerS = 0; slot.justRegrewS = 0;
+    slot.weaponCooldownS = 0; slot.burstRemaining = 0; slot.burstTimerS = 0; slot.rippleRemaining = 0; slot.rippleTimerS = 0; slot.rippleIndex = 0; slot.justRegrewS = 0;
     this.aliveCount -= 1; this.hullRevision += 1;
   }
   recomputeMassProperties(): void { if (!this.disposed) this.body.recomputeMassPropertiesFromColliders(); }
@@ -274,7 +277,7 @@ export class Ship {
     this.view.fireGroupsMask = this.fireGroupsMask; this.view.aiControlled = this.aiControlled; this.view.isElite = this.isElite;
     this.view.aiState = this.aiState; this.view.aiRole = this.aiMem.role; this.view.aiEvading = this.aiMem.evading;
     this.view.isTaskForceFlagship = this.aiMem.isTaskForceFlagship; this.view.isGrandArmada = this.aiMem.isGrandArmada;
-    this.view.aiTargetId = this.aiTargetId; this.view.aliveCount = this.aliveCount; this.view.regrowCooldownS = this.regrowth.cooldownS;
+    this.view.aiTargetId = this.aiTargetId; this.view.lockedTargetShipId = this.lockedTargetShipId; this.view.aliveCount = this.aliveCount; this.view.regrowCooldownS = this.regrowth.cooldownS;
     this.view.isReconstructing = this.aliveCount < this.slots.length && this.regrowth.cooldownS <= 0;
     this.view.hullRevision = this.hullRevision;
     return this.view;

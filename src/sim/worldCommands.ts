@@ -169,5 +169,15 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
       host.deployCountermeasures();
       break;
     }
+    case 'set_target_lock': {
+      const flagship = host.getFlagship();
+      if (flagship !== null) {
+        if (cmd.targetShipId === null) flagship.lockedTargetShipId = null;
+        else if (host.getShips().some((s) => s.id === cmd.targetShipId && s.faction !== flagship.faction)) {
+          flagship.lockedTargetShipId = cmd.targetShipId;
+        }
+      }
+      break;
+    }
   }
 }

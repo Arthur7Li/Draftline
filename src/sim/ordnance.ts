@@ -8,37 +8,15 @@ import type { ReadonlyObstacleView } from './worldTypes';
 export const TORPEDO_SURFACE_RANGE_M = 30;
 
 export interface InternalProjectile {
-  id: number;
-  ownerShipId: number;
-  faction: FactionId;
-  x_M: number;
-  y_M: number;
-  vx_MS: number;
-  vy_MS: number;
-  cruiseSpeed_MS: number;
-  ageS: number;
-  lifetimeS: number;
-  damage: number;
-  splashRadius_M: number;
-  impulseKNS: number;
-  color: number;
-  style: ProjectileStyle;
-  homingTurnRateRadS: number;
-  homingRange_M: number | undefined;
-  homingFovRad: number | undefined;
-  fliesOverLand: boolean;
-  pointDefense: boolean;
-  interceptable: boolean;
-  projectileHp: number;
-  surfaced: boolean;
-  pierceRemaining: number;
-  sprintRange_M: number | undefined;
-  sprintSpeedMult: number;
-  sprinting: boolean;
-  canInterceptAir: boolean;
-  lockedProjectileId?: number;
-  spoofedByDecoyId?: number;
-  readonly piercedHandles: number[];
+  id: number; ownerShipId: number; faction: FactionId;
+  x_M: number; y_M: number; vx_MS: number; vy_MS: number; cruiseSpeed_MS: number;
+  ageS: number; lifetimeS: number; damage: number; splashRadius_M: number; impulseKNS: number;
+  color: number; style: ProjectileStyle;
+  homingTurnRateRadS: number; homingRange_M: number | undefined; homingFovRad: number | undefined;
+  fliesOverLand: boolean; pointDefense: boolean; interceptable: boolean; projectileHp: number;
+  surfaced: boolean; pierceRemaining: number; sprintRange_M: number | undefined; sprintSpeedMult: number;
+  sprinting: boolean; canInterceptAir: boolean; lockedProjectileId?: number; targetShipId?: number;
+  spoofedByDecoyId?: number; readonly piercedHandles: number[];
 }
 
 const INTERCEPT_RADIUS_KINETIC = 1.75;
@@ -103,14 +81,25 @@ export function steerHomingProjectile(
       tx = t.x_M + t.vx_MS * tUse; ty = t.y_M + t.vy_MS * tUse; found = true; proj.lockedProjectileId = t.id;
     }
   } else if (!found) {
-    for (let i = 0; i < ships.length; i += 1) {
-      const s = ships[i];
-      if (s === undefined || s.faction === proj.faction) continue;
-      const com = s.body.worldCom();
-      const dx = com.x - proj.x_M; const dy = com.y - proj.y_M; const dSq = dx * dx + dy * dy;
-      if (dSq >= bestDistSq) continue;
-      if (proj.homingFovRad !== undefined && Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle)) > proj.homingFovRad) continue;
-      bestDistSq = dSq; tx = com.x; ty = com.y; found = true;
+    let tgt: Ship | null = null;
+    if (proj.targetShipId !== undefined) for (let i = 0; i < ships.length; i += 1) {
+      const s = ships[i]; if (s === undefined || s.id !== proj.targetShipId || s.faction === proj.faction) continue;
+      const com = s.body.worldCom(); const dx = com.x - proj.x_M; const dy = com.y - proj.y_M;
+      if (dx * dx + dy * dy < bestDistSq && (proj.homingFovRad === undefined || Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle)) <= proj.homingFovRad)) tgt = s;
+      break;
+    }
+    if (tgt === null) {
+      for (let i = 0; i < ships.length; i += 1) {
+        const s = ships[i]; if (s === undefined || s.faction === proj.faction) continue;
+        const com = s.body.worldCom(); const dx = com.x - proj.x_M; const dy = com.y - proj.y_M; const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq && (proj.homingFovRad === undefined || Math.abs(wrapAngleSigned(Math.atan2(dy, dx) - curAngle)) <= proj.homingFovRad)) { bestDistSq = dSq; tgt = s; }
+      }
+      if (tgt !== null) proj.targetShipId = tgt.id;
+    }
+    if (tgt !== null) {
+      const com = tgt.body.worldCom(); const vel = tgt.body.linvel();
+      const leadT = Math.min(solveInterceptTime(com.x - proj.x_M, com.y - proj.y_M, vel.x, vel.y, steerRefSpeed) ?? 0, proj.style === 'torpedo' ? 0.85 : 2.0);
+      tx = com.x + vel.x * leadT; ty = com.y + vel.y * leadT; found = true;
     }
   }
   if (!found) {

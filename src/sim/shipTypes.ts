@@ -89,6 +89,7 @@ export interface ReadonlyShipView {
   readonly isTaskForceFlagship: boolean;
   readonly isGrandArmada: boolean;
   readonly aiTargetId: number | null;
+  readonly lockedTargetShipId: number | null;
   readonly aliveCount: number;
   readonly totalCount: number;
   readonly regrowCooldownS: number;
@@ -126,6 +127,7 @@ export interface MutableShipView {
   isTaskForceFlagship: boolean;
   isGrandArmada: boolean;
   aiTargetId: number | null;
+  lockedTargetShipId: number | null;
   aliveCount: number;
   totalCount: number;
   regrowCooldownS: number;
@@ -150,6 +152,9 @@ export interface ShipSlot extends HydroSlot, HelmThrusterSlot {
   weaponCooldownS: number;
   burstRemaining: number;
   burstTimerS: number;
+  rippleRemaining: number;
+  rippleTimerS: number;
+  rippleIndex: number;
   justRegrewS: number;
 }
 

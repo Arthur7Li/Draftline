@@ -180,7 +180,7 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     faction: 'nato', paletteGroup: 'missiles', pointCost: 32, unlockCost: 320, techTier: 2,
     summary: 'AUTO anti-missile SAM pod; bursts 2 homing flak interceptors to shred incoming salvos.',
     weapon: {
-      cooldownS: 1.8, turnRateRadS: 8.0, muzzleSpeed_MS: 92, lifetimeS: 1.15, damage: 22,
+      cooldownS: 1.8, turnRateRadS: 8.0, muzzleSpeed_MS: 92, lifetimeS: 1.15, damage: 28,
       burstCount: 2, burstIntervalS: 0.16, splashRadius_M: 2.8, impulseKNS: 4, spreadRad: 0.03,
       barrelLength_M: 0.85, color: 0x34d399, mountStyle: 'rocket_pod', projectileStyle: 'sam_interceptor',
       omniFire: true, fliesOverLand: true, homingTurnRateRadS: 5.5, homingRange_M: 115, pointDefense: true, antiMissileOnly: true,
@@ -193,11 +193,11 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     faction: 'nato', paletteGroup: 'missiles', pointCost: 36, unlockCost: 380, techTier: 2,
     summary: 'Submerged 3-torpedo spread; acoustic-homes within 48 m forward cone and surfaces inside 30 m.',
     weapon: {
-      cooldownS: 3.4, turnRateRadS: 2.2, muzzleSpeed_MS: 38, lifetimeS: 4.2, damage: 72,
+      cooldownS: 3.4, turnRateRadS: 2.2, muzzleSpeed_MS: 44, lifetimeS: 4.5, damage: 85,
       splashRadius_M: 3.6, impulseKNS: 110, spreadRad: 0.02, barrelLength_M: 1.25, color: 0x2dd4bf,
       mountStyle: 'torpedo_tubes', projectileStyle: 'torpedo', salvoCount: 3, salvoSpreadRad: 0.2,
       homingTurnRateRadS: 1.15, homingRange_M: 48, homingFovRad: 0.72,
-      interceptable: true, projectileHp: 24, preferredRange_M: 86,
+      interceptable: true, projectileHp: 26, preferredRange_M: 110,
     },
   }),
   b({
@@ -206,11 +206,11 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     faction: 'nato', paletteGroup: 'missiles', pointCost: 38, unlockCost: 360, techTier: 2,
     summary: 'High-agility 4-missile VLS quad-pack overwhelming agile gunboats & corvettes.',
     weapon: {
-      cooldownS: 2.5, turnRateRadS: 6.5, muzzleSpeed_MS: 72, lifetimeS: 2.4, damage: 34,
-      splashRadius_M: 1.8, impulseKNS: 24, spreadRad: 0.05, barrelLength_M: 0.4, color: 0x38bdf8,
-      mountStyle: 'vls_hatch', projectileStyle: 'missile', salvoCount: 4, salvoSpreadRad: 0.26,
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 2.8, interceptable: true, projectileHp: 12,
-      preferredRange_M: 92,
+      cooldownS: 2.5, turnRateRadS: 6.5, muzzleSpeed_MS: 80, lifetimeS: 3.6, damage: 46,
+      splashRadius_M: 2.2, impulseKNS: 24, spreadRad: 0.05, barrelLength_M: 0.4, color: 0x38bdf8,
+      mountStyle: 'vls_hatch', projectileStyle: 'missile', salvoCount: 4, salvoSpreadRad: 0.26, rippleIntervalS: 0.08,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 2.8, interceptable: true, projectileHp: 18,
+      preferredRange_M: 145,
     },
   }),
   b({
@@ -219,11 +219,11 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     faction: 'nato', paletteGroup: 'missiles', pointCost: 48, unlockCost: 620, techTier: 3,
     summary: 'Flush 2x2 vertical launch bay firing 360-deg salvos of 2 island-overflying homing anti-ship missiles.',
     weapon: {
-      cooldownS: 2.6, turnRateRadS: 6.0, muzzleSpeed_MS: 56, lifetimeS: 3.3, damage: 80,
-      splashRadius_M: 3.0, impulseKNS: 65, spreadRad: 0.04, barrelLength_M: 0.4, color: 0xf97316,
+      cooldownS: 2.6, turnRateRadS: 6.0, muzzleSpeed_MS: 68, lifetimeS: 5.0, damage: 115,
+      splashRadius_M: 3.6, impulseKNS: 65, spreadRad: 0.04, barrelLength_M: 0.4, color: 0xf97316,
       mountStyle: 'vls_hatch', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.22,
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.85, interceptable: true, projectileHp: 16,
-      preferredRange_M: 102,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.85, interceptable: true, projectileHp: 22,
+      preferredRange_M: 175,
     },
   }),
   b({
@@ -232,11 +232,11 @@ export const NATO_BLOCKS: readonly BlockDef[] = [
     faction: 'nato', paletteGroup: 'missiles', pointCost: 62, unlockCost: 860, techTier: 3,
     summary: 'Heavy long-range cruise VLS arcing over island chains for massive 4.4 m citadel siege hits.',
     weapon: {
-      cooldownS: 3.5, turnRateRadS: 6.0, muzzleSpeed_MS: 48, lifetimeS: 4.8, damage: 150,
-      splashRadius_M: 4.4, impulseKNS: 125, spreadRad: 0.02, barrelLength_M: 0.4, color: 0xf59e0b,
+      cooldownS: 3.5, turnRateRadS: 6.0, muzzleSpeed_MS: 62, lifetimeS: 6.8, damage: 215,
+      splashRadius_M: 5.0, impulseKNS: 125, spreadRad: 0.02, barrelLength_M: 0.4, color: 0xf59e0b,
       mountStyle: 'vls_hatch', projectileStyle: 'missile', salvoCount: 1,
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.5, interceptable: true, projectileHp: 28,
-      preferredRange_M: 125,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.5, interceptable: true, projectileHp: 38,
+      preferredRange_M: 220,
     },
   }),
 ];

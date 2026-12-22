@@ -109,7 +109,7 @@ export function buildCoopSnapshotMsg(input: CoopSnapshotBuildInput): {
       localComX_M: v.localComX_M, localComY_M: v.localComY_M, aimWorldX_M: v.aimWorldX_M, aimWorldY_M: v.aimWorldY_M,
       fireGroupsMask: v.fireGroupsMask, aiControlled: v.aiControlled, isElite: v.isElite,
       aiState: v.aiState, aiRole: v.aiRole, aiEvading: v.aiEvading,
-      isTaskForceFlagship: v.isTaskForceFlagship, isGrandArmada: v.isGrandArmada, aiTargetId: v.aiTargetId,
+      isTaskForceFlagship: v.isTaskForceFlagship, isGrandArmada: v.isGrandArmada, aiTargetId: v.aiTargetId, lockedTargetShipId: v.lockedTargetShipId,
       aliveCount: v.aliveCount, totalCount: v.totalCount, regrowCooldownS: v.regrowCooldownS,
       isReconstructing: v.isReconstructing, hullRevision: v.hullRevision,
       slots: sendSlots ? v.slots.map((sl) => ({ index: sl.index, gx: sl.gx, gy: sl.gy, blockId: sl.def.id, rotation: sl.rotation, fireGroup: sl.fireGroup, alive: sl.alive, hp: sl.hp })) : undefined,

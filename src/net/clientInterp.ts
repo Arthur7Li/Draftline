@@ -75,7 +75,7 @@ export function interpolateShip(
     fireGroupsMask: sb.fireGroupsMask, aiControlled: sb.aiControlled, isElite: sb.isElite,
     aiState: sb.aiState, aiRole: sb.aiRole, aiEvading: sb.aiEvading,
     isTaskForceFlagship: sb.isTaskForceFlagship, isGrandArmada: sb.isGrandArmada,
-    aiTargetId: sb.aiTargetId, aliveCount: sb.aliveCount, totalCount: sb.totalCount,
+    aiTargetId: sb.aiTargetId, lockedTargetShipId: sb.lockedTargetShipId ?? null, aliveCount: sb.aliveCount, totalCount: sb.totalCount,
     regrowCooldownS: sb.regrowCooldownS, isReconstructing: sb.isReconstructing, hullRevision: sb.hullRevision,
     slots,
   };

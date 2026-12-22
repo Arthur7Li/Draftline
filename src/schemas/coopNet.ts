@@ -30,6 +30,7 @@ export const CoopCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('take_command_allied') }),
   z.object({ type: z.literal('set_flagship_ai'), enabled: z.boolean() }),
   z.object({ type: z.literal('deploy_countermeasures') }),
+  z.object({ type: z.literal('set_target_lock'), targetShipId: z.number().int().positive().nullable() }),
 ]);
 export type CoopCommand = z.infer<typeof CoopCommandSchema>;
 
@@ -84,7 +85,9 @@ export const NetShipSnapshotSchema = z.object({
   aiState: z.enum(['manual', 'patrol', 'approach', 'orbit', 'kite', 'regroup']),
   aiRole: z.enum(['brawler', 'skirmisher', 'sniper', 'escort']),
   aiEvading: z.boolean(), isTaskForceFlagship: z.boolean(), isGrandArmada: z.boolean(),
-  aiTargetId: z.number().int().positive().nullable(), aliveCount: z.number().int().min(0), totalCount: z.number().int().positive(),
+  aiTargetId: z.number().int().positive().nullable(),
+  lockedTargetShipId: z.number().int().positive().nullable().default(null),
+  aliveCount: z.number().int().min(0), totalCount: z.number().int().positive(),
   regrowCooldownS: z.number().min(0), isReconstructing: z.boolean(), hullRevision: z.number().int().min(0),
   slots: z.array(NetShipSlotStaticSchema).optional(),
   turretAngles: z.array(z.number()), weaponCooldowns: z.array(z.number()),

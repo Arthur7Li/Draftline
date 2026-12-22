@@ -175,11 +175,11 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
     faction: 'east_asia', paletteGroup: 'missiles', pointCost: 30, unlockCost: 180, techTier: 1,
     summary: 'Early Tier-1 missile-catamaran box launcher firing 2 island-overflying sea-skimmers.',
     weapon: {
-      cooldownS: 2.9, turnRateRadS: 2.8, muzzleSpeed_MS: 62, lifetimeS: 2.7, damage: 52,
-      splashRadius_M: 2.4, impulseKNS: 45, spreadRad: 0.04, barrelLength_M: 1.0, color: 0xfb923c,
-      mountStyle: 'missile_rack', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.2,
-      fliesOverLand: true, homingTurnRateRadS: 1.55, interceptable: true, projectileHp: 14,
-      preferredRange_M: 94,
+      cooldownS: 2.9, turnRateRadS: 2.8, muzzleSpeed_MS: 70, lifetimeS: 3.8, damage: 74,
+      splashRadius_M: 2.8, impulseKNS: 45, spreadRad: 0.04, barrelLength_M: 1.0, color: 0xfb923c,
+      mountStyle: 'missile_rack', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.2, rippleIntervalS: 0.09,
+      fliesOverLand: true, homingTurnRateRadS: 1.55, interceptable: true, projectileHp: 18,
+      preferredRange_M: 140,
     },
   }),
   b({
@@ -188,7 +188,7 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
     faction: 'east_asia', paletteGroup: 'missiles', pointCost: 34, unlockCost: 300, techTier: 2,
     summary: '3-burst AUTO anti-missile SAM pod swatting dense incoming missile & torpedo salvos.',
     weapon: {
-      cooldownS: 2.1, turnRateRadS: 8.5, muzzleSpeed_MS: 96, lifetimeS: 1.1, damage: 20,
+      cooldownS: 2.1, turnRateRadS: 8.5, muzzleSpeed_MS: 96, lifetimeS: 1.1, damage: 26,
       burstCount: 3, burstIntervalS: 0.13, splashRadius_M: 2.6, impulseKNS: 3, spreadRad: 0.03,
       barrelLength_M: 0.85, color: 0x6ee7b7, mountStyle: 'rocket_pod', projectileStyle: 'sam_interceptor',
       omniFire: true, fliesOverLand: true, homingTurnRateRadS: 6.0, homingRange_M: 115, pointDefense: true, antiMissileOnly: true,
@@ -201,11 +201,11 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
     faction: 'east_asia', paletteGroup: 'missiles', pointCost: 36, unlockCost: 380, techTier: 2,
     summary: 'High-speed 50 m/s twin acoustic torpedoes with widened 58 m seeker cone.',
     weapon: {
-      cooldownS: 3.0, turnRateRadS: 2.6, muzzleSpeed_MS: 50, lifetimeS: 3.6, damage: 68,
+      cooldownS: 3.0, turnRateRadS: 2.6, muzzleSpeed_MS: 58, lifetimeS: 3.8, damage: 82,
       splashRadius_M: 3.3, impulseKNS: 95, spreadRad: 0.02, barrelLength_M: 1.25, color: 0x2dd4bf,
       mountStyle: 'torpedo_tubes', projectileStyle: 'torpedo', salvoCount: 2, salvoSpreadRad: 0.18,
       homingTurnRateRadS: 1.35, homingRange_M: 58, homingFovRad: 0.82,
-      interceptable: true, projectileHp: 22, preferredRange_M: 90,
+      interceptable: true, projectileHp: 26, preferredRange_M: 115,
     },
   }),
   b({
@@ -214,11 +214,11 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
     faction: 'east_asia', paletteGroup: 'missiles', pointCost: 52, unlockCost: 640, techTier: 3,
     summary: 'Concentric 360-deg UVLS cruising stealthily at 50 m/s then bursting 2.1x supersonic inside 55 m.',
     weapon: {
-      cooldownS: 3.0, turnRateRadS: 6.5, muzzleSpeed_MS: 50, lifetimeS: 3.4, damage: 82,
-      splashRadius_M: 3.0, impulseKNS: 75, spreadRad: 0.03, barrelLength_M: 0.45, color: 0xf472b6,
-      mountStyle: 'uvls_cell', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.2,
-      sprintRange_M: 55, sprintSpeedMult: 2.1, omniFire: true, fliesOverLand: true,
-      homingTurnRateRadS: 1.85, interceptable: true, projectileHp: 18, preferredRange_M: 112,
+      cooldownS: 3.0, turnRateRadS: 6.5, muzzleSpeed_MS: 58, lifetimeS: 6.2, damage: 114,
+      splashRadius_M: 3.4, impulseKNS: 75, spreadRad: 0.03, barrelLength_M: 0.45, color: 0xf472b6,
+      mountStyle: 'uvls_cell', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.2, rippleIntervalS: 0.09,
+      sprintRange_M: 62, sprintSpeedMult: 2.1, omniFire: true, fliesOverLand: true,
+      homingTurnRateRadS: 1.85, interceptable: true, projectileHp: 24, preferredRange_M: 190,
     },
   }),
   b({
@@ -227,11 +227,11 @@ export const EAST_ASIA_BLOCKS: readonly BlockDef[] = [
     faction: 'east_asia', paletteGroup: 'missiles', pointCost: 66, unlockCost: 900, techTier: 3,
     summary: 'Over-island 135 m/s maneuvering hypersonic anti-ship dart piercing outer armor.',
     weapon: {
-      cooldownS: 3.6, turnRateRadS: 6.5, muzzleSpeed_MS: 135, lifetimeS: 1.75, damage: 145,
-      pierceCount: 1, splashRadius_M: 3.2, impulseKNS: 115, spreadRad: 0.015, barrelLength_M: 0.45,
+      cooldownS: 3.6, turnRateRadS: 6.5, muzzleSpeed_MS: 145, lifetimeS: 2.85, damage: 195,
+      pierceCount: 1, splashRadius_M: 3.6, impulseKNS: 115, spreadRad: 0.015, barrelLength_M: 0.45,
       color: 0xe879f9, mountStyle: 'uvls_cell', projectileStyle: 'hypersonic', salvoCount: 1,
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.5, interceptable: true, projectileHp: 22,
-      preferredRange_M: 120,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.5, interceptable: true, projectileHp: 30,
+      preferredRange_M: 225,
     },
   }),
 ];

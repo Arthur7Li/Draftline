@@ -122,7 +122,7 @@ export class ProjectileManager {
       projectileHp: params.projectileHp, surfaced: params.style !== 'torpedo',
       pierceRemaining: params.pierceCount ?? 0,
       sprintRange_M: params.sprintRange_M, sprintSpeedMult: params.sprintSpeedMult ?? 1, sprinting: false,
-      canInterceptAir: params.canInterceptAir ?? true, lockedProjectileId: params.lockedProjectileId, piercedHandles: [],
+      canInterceptAir: params.canInterceptAir ?? true, lockedProjectileId: params.lockedProjectileId, targetShipId: params.targetShipId, piercedHandles: [],
     });
     emitProjectileSpawnVisualEvent(this.visualEvents, params.style, params.x_M, params.y_M, params.vx_MS, params.vy_MS, params.damage, params.splashRadius_M, params.color, params.ownerShipId);
   }

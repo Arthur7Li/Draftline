@@ -248,4 +248,115 @@ describe('Phase 2 Layered Point Defense, Exact Intercept Lead & Active Counterme
       coop.dispose();
     }
   });
+
+  it('reaches 320 m standoff targets with Tomahawk & YJ-21 missiles', () => {
+    const tomahawkBp = ShipBlueprintSchema.parse({
+      id: 'custom:tomahawk_test', name: 'Tomahawk Test',
+      blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: 1, gy: 0, blockId: 'nato:vls_tomahawk', rotation: 0 }],
+    });
+    const w = new World({ sandbox: false, mode: 'arena', seed: 3001 });
+    try {
+      const atk = w.spawnShip(tomahawkBp, 0, 0, 0, 'player', false);
+      const tgt = w.spawnShip({
+        id: 'custom:tgt_far', name: 'Far',
+        blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: -1, gy: 0, blockId: 'core:hull', rotation: 0 }],
+      }, 320, 0, Math.PI, 'enemy', false);
+      const hp0 = tgt.slots.reduce((s, b) => s + b.hp, 0);
+      atk.aimWorldX_M = 320; atk.aimWorldY_M = 0; atk.fireGroupsMask = 2;
+      w.advanceTick(); atk.fireGroupsMask = 0;
+      for (let i = 0; i < 360; i += 1) w.advanceTick();
+      const hp1 = tgt.slots.reduce((s, b) => s + (b.alive ? b.hp : 0), 0);
+      expect(hp1).toBeLessThan(hp0);
+    } finally { w.dispose(); }
+  });
+
+  it('commits locked missiles to lockedTargetShipId past closer screening ships', () => {
+    const harpoonBp = ShipBlueprintSchema.parse({
+      id: 'custom:lock_test', name: 'Lock Test',
+      blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: 1, gy: 0, blockId: 'nato:vls_harpoon', rotation: 0 }],
+    });
+    const dummyBp = ShipBlueprintSchema.parse({
+      id: 'custom:dummy_tgt', name: 'Dummy',
+      blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: -1, gy: 0, blockId: 'core:hull', rotation: 0 }],
+    });
+    const w = new World({ sandbox: false, mode: 'arena', seed: 3002 });
+    try {
+      const atk = w.spawnShip(harpoonBp, 0, 0, 0, 'player', false);
+      const screen = w.spawnShip(dummyBp, 70, 12, Math.PI, 'enemy', false);
+      const cruiser = w.spawnShip(dummyBp, 170, -35, Math.PI, 'enemy', false);
+      const screenHp0 = screen.slots.reduce((s, b) => s + b.hp, 0);
+      const cruiserHp0 = cruiser.slots.reduce((s, b) => s + b.hp, 0);
+      w.enqueueCommand({ type: 'set_target_lock', targetShipId: cruiser.id });
+      w.drainCommands();
+      expect(atk.lockedTargetShipId).toBe(cruiser.id);
+      atk.aimWorldX_M = 170; atk.aimWorldY_M = -35; atk.fireGroupsMask = 2;
+      w.advanceTick(); atk.fireGroupsMask = 0;
+      for (let i = 0; i < 220; i += 1) w.advanceTick();
+      expect(screen.slots.reduce((s, b) => s + (b.alive ? b.hp : 0), 0)).toBe(screenHp0);
+      expect(cruiser.slots.reduce((s, b) => s + (b.alive ? b.hp : 0), 0)).toBeLessThan(cruiserHp0);
+    } finally { w.dispose(); }
+  });
+
+  it('leads fast laterally-moving targets with Proportional Navigation homing', () => {
+    const harpoonBp = ShipBlueprintSchema.parse({
+      id: 'custom:pn_test', name: 'PN Test',
+      blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: 1, gy: 0, blockId: 'nato:vls_harpoon', rotation: 0 }],
+    });
+    const targetBp = ShipBlueprintSchema.parse({
+      id: 'custom:pn_tgt', name: 'Runner',
+      blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: 0, gy: 1, blockId: 'core:hull', rotation: 0 }, { gx: 0, gy: -1, blockId: 'core:hull', rotation: 0 }],
+    });
+    const w = new World({ sandbox: false, mode: 'arena', seed: 3003 });
+    try {
+      const atk = w.spawnShip(harpoonBp, 0, 0, 0, 'player', false);
+      const runner = w.spawnShip(targetBp, 140, -60, Math.PI * 0.5, 'enemy', false);
+      runner.body.setLinvel({ x: 0, y: 28 }, true);
+      const hp0 = runner.slots.reduce((s, b) => s + b.hp, 0);
+      atk.aimWorldX_M = 140; atk.aimWorldY_M = -60; atk.fireGroupsMask = 2;
+      w.advanceTick(); atk.fireGroupsMask = 0;
+      let hit = false;
+      for (let i = 0; i < 220; i += 1) {
+        if (i % 10 === 0 && !w.getState().ships.some((s) => s.id === runner.id)) { hit = true; break; }
+        if (runner.slots.reduce((s, b) => s + (b.alive ? b.hp : 0), 0) < hp0) { hit = true; break; }
+        w.advanceTick();
+      }
+      expect(hit).toBe(true);
+    } finally { w.dispose(); }
+  });
+
+  it('ripples ESSM quad-pack missiles sequentially and staggers multi-bay VLS launches', () => {
+    const essmBp = ShipBlueprintSchema.parse({
+      id: 'custom:essm_ripple', name: 'ESSM Ripple',
+      blocks: [{ gx: 0, gy: 0, blockId: 'core:command', rotation: 0 }, { gx: 1, gy: 0, blockId: 'nato:vls_essm', rotation: 0 }],
+    });
+    const multiVlsBp = ShipBlueprintSchema.parse({
+      id: 'custom:multi_vls', name: 'Multi VLS',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:vls_harpoon', rotation: 0 },
+        { gx: -1, gy: 0, blockId: 'nato:vls_harpoon', rotation: 0 },
+        { gx: 0, gy: 1, blockId: 'nato:vls_harpoon', rotation: 0 },
+      ],
+    });
+    const w = new World({ sandbox: false, mode: 'arena', seed: 3004 });
+    try {
+      const a = w.spawnShip(essmBp, 0, 0, 0, 'player', false);
+      a.aimWorldX_M = 120; a.aimWorldY_M = 0; a.fireGroupsMask = 2;
+      w.advanceTick();
+      expect(w.getState().projectiles.filter((p) => p.style === 'missile').length).toBe(1);
+      a.fireGroupsMask = 0;
+      for (let i = 0; i < 24; i += 1) w.advanceTick();
+      expect(w.getState().projectiles.filter((p) => p.style === 'missile').length).toBe(4);
+    } finally { w.dispose(); }
+
+    const w2 = new World({ sandbox: false, mode: 'arena', seed: 3005 });
+    try {
+      const b = w2.spawnShip(multiVlsBp, 0, 0, 0, 'player', false);
+      b.aimWorldX_M = 150; b.aimWorldY_M = 0; b.fireGroupsMask = 2;
+      w2.advanceTick();
+      expect(w2.getState().projectiles.filter((p) => p.style === 'missile').length).toBe(2); // only 1 bay fires on tick 1
+      for (let i = 0; i < 15; i += 1) w2.advanceTick();
+      expect(w2.getState().projectiles.filter((p) => p.style === 'missile').length).toBe(6); // all 3 bays staggered out
+    } finally { w2.dispose(); }
+  });
 });

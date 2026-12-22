@@ -37,7 +37,7 @@ export interface CoopWorldOptions {
   readonly friendlyFire?: boolean;
 }
 
-const CAMPAIGN_SENSOR_RANGE_M = 280;
+const CAMPAIGN_SENSOR_RANGE_M = 420;
 const LOCAL_OBSTACLE_RADIUS_M = 950;
 
 /**
@@ -61,24 +61,15 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
   private readonly ships: Ship[] = [];
   private readonly debrisManager = new DebrisManager();
   private readonly colliderToSlot = new Map<number, ColliderSlotRef>();
-  private readonly terrain = new ArenaTerrain();
-  private readonly projectileManager = new ProjectileManager();
-  private readonly countermeasures = new CountermeasureManager();
-  private readonly visualEvents = new VisualEventRing();
-  private readonly players = new CoopPlayerManager();
-  private readonly director: CoopDirector;
-  private readonly repairLinks: CoopRepairAuraLink[] = [];
-  private readonly nearbyObstacles: ReadonlyObstacleView[] = [];
-  private readonly obsQueryBuf: ReadonlyObstacleView[] = [];
-  private readonly seenObsIds = new Set<number>();
-  private readonly obsViews: ReadonlyObstacleView[] = [];
-  private readonly fleetBlips: ReadonlyFleetBlipView[] = [];
-  private readonly skirmishBlips: ReadonlySkirmishBlipView[] = [];
-  private readonly salvageOrbs: ReadonlySalvageOrbView[] = [];
-  private readonly shoalViews: ReadonlyShoalView[] = [];
-  private readonly projViews: ReadonlyProjectileView[] = [];
-  private readonly decoyViews: ReadonlyDecoyCloudView[] = [];
-  private readonly burstViews: ReadonlyImpactBurstView[] = [];
+  private readonly terrain = new ArenaTerrain(); private readonly projectileManager = new ProjectileManager();
+  private readonly countermeasures = new CountermeasureManager(); private readonly visualEvents = new VisualEventRing();
+  private readonly players = new CoopPlayerManager(); private readonly director: CoopDirector;
+  private readonly repairLinks: CoopRepairAuraLink[] = []; private readonly nearbyObstacles: ReadonlyObstacleView[] = [];
+  private readonly obsQueryBuf: ReadonlyObstacleView[] = []; private readonly seenObsIds = new Set<number>();
+  private readonly obsViews: ReadonlyObstacleView[] = []; private readonly fleetBlips: ReadonlyFleetBlipView[] = [];
+  private readonly skirmishBlips: ReadonlySkirmishBlipView[] = []; private readonly salvageOrbs: ReadonlySalvageOrbView[] = [];
+  private readonly shoalViews: ReadonlyShoalView[] = []; private readonly projViews: ReadonlyProjectileView[] = [];
+  private readonly decoyViews: ReadonlyDecoyCloudView[] = []; private readonly burstViews: ReadonlyImpactBurstView[] = [];
 
   private readonly handleSpawnProjectile = (params: ProjectileSpawnParams): void => {
     this.projectileManager.spawn(this.allocId(), params);
@@ -225,6 +216,11 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
       case 'take_command_allied': return this.players.takeCommandAllied(playerId, this);
       case 'set_flagship_ai': this.players.setFlagshipAi(playerId, cmd.enabled, this); return true;
       case 'deploy_countermeasures': { const s = rec.flagshipId !== null ? this.findShip(rec.flagshipId) : null; return s !== null && this.countermeasures.deployForShip(s, this.prng, this.allocId, this.visualEvents); }
+      case 'set_target_lock': {
+        const s = rec.flagshipId !== null ? this.findShip(rec.flagshipId) : null;
+        if (s === null || (cmd.targetShipId !== null && !this.ships.some((t) => t.id === cmd.targetShipId && t.faction !== s.faction))) return false;
+        s.lockedTargetShipId = cmd.targetShipId; return true;
+      }
     }
   }
 

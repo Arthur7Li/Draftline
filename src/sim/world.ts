@@ -30,7 +30,7 @@ export type { ReadonlyImpactBurstView, ReadonlyProjectileView } from './projecti
 export type { ReadonlyVisualEventRing, VisualEvent, VisualEventKind } from './visualEvents';
 export type { ColliderSlotRef, ReadonlyActiveCaptureView, ReadonlyArenaBounds, ReadonlyCampaignProgressionView, ReadonlyFleetBlipView, ReadonlyObstacleView, ReadonlyPortNetworkView, ReadonlyPortView, ReadonlySalvageOrbView, ReadonlyShoalView, ReadonlySkirmishBlipView, ReadonlyWorldState, WorldOptions } from './worldTypes';
 
-const CAMPAIGN_SENSOR_RANGE_M = 280;
+const CAMPAIGN_SENSOR_RANGE_M = 420;
 const LOCAL_OBSTACLE_RADIUS_M = 950;
 
 /** Headless deterministic simulation root for both Arena sandbox and open-world Campaign Mode. */

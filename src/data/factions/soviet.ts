@@ -177,7 +177,7 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
     faction: 'soviet', paletteGroup: 'missiles', pointCost: 34, unlockCost: 310, techTier: 2,
     summary: 'Rotary drum AUTO anti-missile SAM; fires 2-burst flak interceptors against sea-skimmers.',
     weapon: {
-      cooldownS: 2.0, turnRateRadS: 7.5, muzzleSpeed_MS: 88, lifetimeS: 1.2, damage: 24,
+      cooldownS: 2.0, turnRateRadS: 7.5, muzzleSpeed_MS: 88, lifetimeS: 1.2, damage: 30,
       burstCount: 2, burstIntervalS: 0.18, splashRadius_M: 3.1, impulseKNS: 4, spreadRad: 0.03,
       barrelLength_M: 0.5, color: 0x34d399, mountStyle: 'vls_hatch', projectileStyle: 'sam_interceptor',
       omniFire: true, fliesOverLand: true, homingTurnRateRadS: 5.2, homingRange_M: 115, pointDefense: true, antiMissileOnly: true,
@@ -190,11 +190,11 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
     faction: 'soviet', paletteGroup: 'missiles', pointCost: 38, unlockCost: 360, techTier: 2,
     summary: 'Massive twin 533mm submarine-killer torpedoes (34 HP armored warheads, 4.5 m blast).',
     weapon: {
-      cooldownS: 3.8, turnRateRadS: 1.8, muzzleSpeed_MS: 33, lifetimeS: 4.8, damage: 118,
+      cooldownS: 3.8, turnRateRadS: 1.8, muzzleSpeed_MS: 42, lifetimeS: 5.0, damage: 135,
       splashRadius_M: 4.5, impulseKNS: 145, spreadRad: 0.02, barrelLength_M: 1.35, color: 0x2dd4bf,
       mountStyle: 'torpedo_tubes', projectileStyle: 'torpedo', salvoCount: 2, salvoSpreadRad: 0.16,
       homingTurnRateRadS: 0.95, homingRange_M: 46, homingFovRad: 0.65,
-      interceptable: true, projectileHp: 34, preferredRange_M: 88,
+      interceptable: true, projectileHp: 38, preferredRange_M: 115,
     },
   }),
   b({
@@ -203,11 +203,11 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
     faction: 'soviet', paletteGroup: 'missiles', pointCost: 42, unlockCost: 400, techTier: 2,
     summary: 'Inclined twin launcher firing 82 m/s supersonic sea-skimmers over islands.',
     weapon: {
-      cooldownS: 3.1, turnRateRadS: 2.2, muzzleSpeed_MS: 82, lifetimeS: 2.4, damage: 78,
-      splashRadius_M: 3.0, impulseKNS: 85, spreadRad: 0.03, barrelLength_M: 1.4, color: 0xfb923c,
-      mountStyle: 'missile_rack', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.14,
-      fliesOverLand: true, homingTurnRateRadS: 1.15, interceptable: true, projectileHp: 22,
-      preferredRange_M: 105,
+      cooldownS: 3.1, turnRateRadS: 2.2, muzzleSpeed_MS: 92, lifetimeS: 3.5, damage: 108,
+      splashRadius_M: 3.4, impulseKNS: 85, spreadRad: 0.03, barrelLength_M: 1.4, color: 0xfb923c,
+      mountStyle: 'missile_rack', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.14, rippleIntervalS: 0.1,
+      fliesOverLand: true, homingTurnRateRadS: 1.15, interceptable: true, projectileHp: 26,
+      preferredRange_M: 165,
     },
   }),
   b({
@@ -216,11 +216,11 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
     faction: 'soviet', paletteGroup: 'missiles', pointCost: 52, unlockCost: 660, techTier: 3,
     summary: '360-deg ramjet VLS cruising at 52 m/s then igniting 2x supersonic sprint inside 60 m.',
     weapon: {
-      cooldownS: 3.2, turnRateRadS: 6.0, muzzleSpeed_MS: 52, lifetimeS: 3.4, damage: 88,
-      splashRadius_M: 3.4, impulseKNS: 90, spreadRad: 0.03, barrelLength_M: 0.5, color: 0xf43f5e,
-      mountStyle: 'vls_hatch', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.2,
-      sprintRange_M: 60, sprintSpeedMult: 2.0, omniFire: true, fliesOverLand: true,
-      homingTurnRateRadS: 1.75, interceptable: true, projectileHp: 24, preferredRange_M: 112,
+      cooldownS: 3.2, turnRateRadS: 6.0, muzzleSpeed_MS: 60, lifetimeS: 5.8, damage: 120,
+      splashRadius_M: 3.8, impulseKNS: 90, spreadRad: 0.03, barrelLength_M: 0.5, color: 0xf43f5e,
+      mountStyle: 'vls_hatch', projectileStyle: 'missile', salvoCount: 2, salvoSpreadRad: 0.2, rippleIntervalS: 0.1,
+      sprintRange_M: 65, sprintSpeedMult: 2.0, omniFire: true, fliesOverLand: true,
+      homingTurnRateRadS: 1.75, interceptable: true, projectileHp: 26, preferredRange_M: 185,
     },
   }),
   b({
@@ -229,11 +229,11 @@ export const SOVIET_BLOCKS: readonly BlockDef[] = [
     faction: 'soviet', paletteGroup: 'missiles', pointCost: 68, unlockCost: 880, techTier: 3,
     summary: 'Heavy battlecruiser saturation rack firing 3 armored 36-HP supersonic shipwreckers.',
     weapon: {
-      cooldownS: 4.0, turnRateRadS: 5.5, muzzleSpeed_MS: 64, lifetimeS: 3.6, damage: 105,
-      splashRadius_M: 4.2, impulseKNS: 120, spreadRad: 0.04, barrelLength_M: 0.8, color: 0xef4444,
-      mountStyle: 'missile_rack', projectileStyle: 'missile', salvoCount: 3, salvoSpreadRad: 0.24,
-      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.55, interceptable: true, projectileHp: 36,
-      preferredRange_M: 122,
+      cooldownS: 4.0, turnRateRadS: 5.5, muzzleSpeed_MS: 74, lifetimeS: 5.4, damage: 140,
+      splashRadius_M: 4.6, impulseKNS: 120, spreadRad: 0.04, barrelLength_M: 0.8, color: 0xef4444,
+      mountStyle: 'missile_rack', projectileStyle: 'missile', salvoCount: 3, salvoSpreadRad: 0.24, rippleIntervalS: 0.11,
+      omniFire: true, fliesOverLand: true, homingTurnRateRadS: 1.55, interceptable: true, projectileHp: 42,
+      preferredRange_M: 210,
     },
   }),
 ];

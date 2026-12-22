@@ -138,6 +138,7 @@ export class CoopWorldAdapter implements GameWorldHandle {
       case 'take_command_allied': this.client.sendCommand({ type: 'take_command_allied' }); break;
       case 'set_flagship_ai': this.client.sendCommand({ type: 'set_flagship_ai', enabled: cmd.enabled }); break;
       case 'deploy_countermeasures': this.client.sendCommand({ type: 'deploy_countermeasures' }); break;
+      case 'set_target_lock': this.client.sendCommand({ type: 'set_target_lock', targetShipId: cmd.targetShipId }); break;
       default: break;
     }
   }

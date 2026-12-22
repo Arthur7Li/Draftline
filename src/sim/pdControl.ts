@@ -253,3 +253,23 @@ export function findPortPdTarget(
   }
   return best;
 }
+
+/** Resolves target ship ID for homing ordnance: AI target, hard lock, or closest to cursor within 55 m. */
+export function resolveOrdnanceTargetShipId(ship: Ship, ships: readonly Ship[] | undefined, aiTarget: Ship | null): number | undefined {
+  if (ship.aiControlled) return aiTarget?.id;
+  if (ships === undefined) return undefined;
+  if (ship.lockedTargetShipId !== null) {
+    if (ships.some((s) => s.id === ship.lockedTargetShipId && s.faction !== ship.faction)) return ship.lockedTargetShipId;
+    ship.lockedTargetShipId = null;
+  }
+  let bestSq = 55 * 55;
+  let bestId: number | undefined;
+  for (let i = 0; i < ships.length; i += 1) {
+    const s = ships[i];
+    if (s === undefined || s.faction === ship.faction) continue;
+    const com = s.body.worldCom();
+    const dSq = (com.x - ship.aimWorldX_M) ** 2 + (com.y - ship.aimWorldY_M) ** 2;
+    if (dSq < bestSq) { bestSq = dSq; bestId = s.id; }
+  }
+  return bestId;
+}
