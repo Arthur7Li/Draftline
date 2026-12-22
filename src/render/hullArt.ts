@@ -167,15 +167,16 @@ export function buildHullContext(
     if (ew === 1 && eh === 1) drawCellCamo(ctx, slot, theme, fillHalf);
   }
 
-  // 2. Deck emblems & weapon bases
-  const detailInset = halfM - 0.08;
+  // 2. Deck emblems & weapon bases (scaled per multi-cell footprint)
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
     if (slot === undefined || !slot.alive) continue;
+    const fp = getRotatedFootprint(slot.def, slot.rotation);
+    const slotInset = Math.min(slot.effW ?? fp.effW, slot.effH ?? fp.effH) * halfM - 0.08;
     if (slot.def.category === 'turret') {
-      drawWeaponBase(ctx, slot.def, slot.localX_M, slot.localY_M, detailInset);
+      drawWeaponBase(ctx, slot.def, slot.localX_M, slot.localY_M, slotInset, slot.rotation);
     } else {
-      drawBlockEmblem(ctx, slot.def, slot.rotation, slot.localX_M, slot.localY_M, detailInset, team);
+      drawBlockEmblem(ctx, slot.def, slot.rotation, slot.localX_M, slot.localY_M, slotInset, team);
     }
   }
 

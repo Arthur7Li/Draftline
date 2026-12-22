@@ -179,7 +179,10 @@ export function Hud({
                   <dd className="font-mono text-right tabular-nums text-cyan-300">{formatRepairLabel(snap.ship)}</dd>
                 </dl>
                 <CicMeter ratio={snap.ship.totalCount > 0 ? snap.ship.aliveCount / snap.ship.totalCount : 0} tone={snap.ship.aliveCount < snap.ship.totalCount * 0.5 ? 'warn' : 'ok'} className="mt-1.5" />
-                <HudWeaponGroups groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} />
+                <HudWeaponGroups
+                  groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} countermeasures={snap.ship.countermeasures} lockedTargetName={snap.ship.lockedTargetName} rangeRingsEnabled={snap.rangeRingsEnabled}
+                  onDeployCountermeasures={() => { world.enqueueCommand({ type: 'deploy_countermeasures' }); refresh(); }} onClearTargetLock={() => { world.enqueueCommand({ type: 'set_target_lock', targetShipId: null }); refresh(); }} onToggleRangeRings={() => { sceneRenderer.toggleRangeRings(); refresh(); }}
+                />
               </div>
             ) : (
               <div className="space-y-2 rounded border border-red-500/60 bg-red-950/50 p-2.5 text-center text-xs">
@@ -238,7 +241,7 @@ export function Hud({
         )}
 
         <footer className="mt-2.5 flex items-center justify-between border-t border-slate-800 pt-2 text-[10px] text-slate-400">
-          <span><span className="cic-kbd">WASD</span> Helm • <span className="cic-kbd">LMB/RMB/Space</span> Fire</span>
+          <span><span className="cic-kbd">WASD</span> Helm • <span className="cic-kbd">T</span> Lock • <span className="cic-kbd">F</span> CM • <span className="cic-kbd">X</span> Rings</span>
           <span><span className="cic-kbd">~</span> Dev</span>
         </footer>
       </CicPanel>

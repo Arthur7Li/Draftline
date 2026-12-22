@@ -98,7 +98,7 @@ export class EditorRenderer {
         drawTurretBarrel(g, def, geom.localX_M, geom.localY_M, b.rotation * (Math.PI * 0.5), 0.98);
       }
       if (def.weapon !== undefined) {
-        this.drawWeaponGroupBadge(g, geom.localX_M, geom.localY_M, resolveBlockWeaponGroup(def, b.fireGroup), editor.bindingMode);
+        this.drawWeaponGroupBadge(g, geom.localX_M, geom.localY_M, geom.halfW_M, geom.halfH_M, resolveBlockWeaponGroup(def, b.fireGroup), editor.bindingMode);
       }
     }
   }
@@ -107,12 +107,14 @@ export class EditorRenderer {
     g: Graphics,
     cx: number,
     cy: number,
+    halfW: number,
+    halfH: number,
     group: WeaponGroup,
     prominent: boolean,
   ): void {
     const meta = getWeaponGroupMeta(group);
     if (!prominent) {
-      g.rect(cx - 0.88, cy - 0.88, 0.36, 0.36);
+      g.rect(cx - halfW + 0.12, cy - halfH + 0.12, 0.36, 0.36);
       g.fill({ color: meta.color, alpha: 0.92 });
       return;
     }

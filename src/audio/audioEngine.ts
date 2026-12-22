@@ -4,7 +4,7 @@ import type { ReadonlyCameraView } from '../render/viewport';
 import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from '../schemas/graphicsSettings';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
 import { AmbientAudioLoop } from './ambientLoop';
-import { createNoiseBuffers, playCombatVoice, playThunderVoice, type NoiseBuffers } from './combatVoices';
+import { createNoiseBuffers, playCicAlertChirp, playCombatVoice, playThunderVoice, type NoiseBuffers } from './combatVoices';
 import {
   computeSpatialAudio,
   getEventRefDistanceM,
@@ -33,6 +33,7 @@ export class AudioEngine {
   private readonly spatialOut: SpatialAudioOut = { gain: 0, pan: 0, audible: false };
   private lastVisualSeq = 0;
   private lastLightningId = 0;
+  private lastCicAlertMs = 0;
   private destroyed = false;
 
   constructor() {
@@ -130,6 +131,7 @@ export class AudioEngine {
   resetCursor(): void {
     this.lastVisualSeq = 0;
     this.lastLightningId = 0;
+    this.lastCicAlertMs = 0;
     this.cooldowns.reset();
   }
 
@@ -219,7 +221,7 @@ export class AudioEngine {
       }
     }
 
-    if (ring.latestSeq === this.lastVisualSeq) return;
+    if (ring.latestSeq === this.lastVisualSeq) { this.maybePlayCicAlert(state); return; }
     const startSeq = Math.max(this.lastVisualSeq + 1, ring.latestSeq - ring.capacity + 1);
     const nowMs = performance.now();
 
@@ -242,6 +244,29 @@ export class AudioEngine {
       );
     }
     this.lastVisualSeq = ring.latestSeq;
+    this.maybePlayCicAlert(state);
+  }
+
+  private maybePlayCicAlert(state: ReadonlyWorldState): void {
+    if (this.ctx === null || this.ctx.state !== 'running' || this.uiGain === null || state.paused || state.flagship === null) return;
+    if (this.settings.muted || this.settings.masterVolume <= 0.01 || this.settings.uiVolume <= 0.01) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastCicAlertMs < 2200) return;
+    const fs = state.flagship;
+    for (let i = 0; i < state.projectiles.length; i += 1) {
+      const p = state.projectiles[i];
+      if (p === undefined || p.faction === fs.faction) continue;
+      if (p.style !== 'missile' && p.style !== 'hypersonic' && p.style !== 'torpedo') continue;
+      const isTorp = p.style === 'torpedo';
+      const maxR = isTorp ? 110 : 185;
+      const dx = fs.x_M - p.x_M;
+      const dy = fs.y_M - p.y_M;
+      if (dx * dx + dy * dy <= maxR * maxR && dx * p.vx_MS + dy * p.vy_MS > 0) {
+        this.lastCicAlertMs = nowMs;
+        playCicAlertChirp(this.ctx, this.uiGain, isTorp);
+        return;
+      }
+    }
   }
 
   destroy(): void {

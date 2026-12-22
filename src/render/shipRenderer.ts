@@ -249,10 +249,12 @@ export class ShipRenderer {
       const ey = Math.sin(exhaustAngle);
       const px = -ey;
       const py = ex;
-      const baseX = slot.localX_M + ex * halfM;
-      const baseY = slot.localY_M + ey * halfM;
-      const plumeLen = (0.7 + Math.abs(slot.thrustRatio) * 1.9) * CELL_SIZE_M * 0.5;
-      const hw = 0.45;
+      const halfExt = (slot.rotation === 1 || slot.rotation === 3 ? slot.effH : slot.effW) * halfM;
+      const baseX = slot.localX_M + ex * halfExt;
+      const baseY = slot.localY_M + ey * halfExt;
+      const areaScale = Math.min(1.6, Math.max(1, (slot.effW * slot.effH) * 0.42));
+      const plumeLen = (0.7 + Math.abs(slot.thrustRatio) * 1.9) * CELL_SIZE_M * 0.5 * areaScale;
+      const hw = 0.45 * Math.min(2.1, Math.max(1, (slot.effW * slot.effH) * 0.55));
       g.poly([baseX + px * hw, baseY + py * hw, baseX + ex * plumeLen, baseY + ey * plumeLen, baseX - px * hw, baseY - py * hw]);
       g.fill({ color: slot.thrustRatio >= 0 ? engineTint : 0xfbbf24, alpha: 0.78 });
     }

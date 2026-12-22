@@ -13,7 +13,12 @@ import type {
   ReadonlyCampaignProgressionView,
   ReadonlyWorldState,
 } from '../sim/worldTypes';
-import { summarizeShipWeaponGroups, type HudWeaponGroupSummary } from './HudWeaponGroups';
+import {
+  summarizeShipCountermeasures,
+  summarizeShipWeaponGroups,
+  type HudCountermeasureSummary,
+  type HudWeaponGroupSummary,
+} from './HudWeaponGroups';
 
 export interface HudShipSummary {
   readonly name: string;
@@ -29,6 +34,8 @@ export interface HudShipSummary {
   readonly aiState: AiState;
   readonly fireGroupsMask: number;
   readonly weaponGroups: readonly HudWeaponGroupSummary[];
+  readonly countermeasures: HudCountermeasureSummary;
+  readonly lockedTargetName: string | null;
 }
 
 export interface CoopHudSummary {
@@ -64,6 +71,7 @@ export interface HudSnapshot {
   readonly projectileCount: number;
   readonly pixelsPerMeter: number;
   readonly followEnabled: boolean;
+  readonly rangeRingsEnabled: boolean;
   readonly debugEnabled: boolean;
   readonly environmentKind: ResolvedEnvironmentKind;
   readonly environmentLabel: string;
@@ -72,14 +80,19 @@ export interface HudSnapshot {
   readonly coop: CoopHudSummary | null;
 }
 
-function summarizeShip(ship: ReadonlyShipView | null): HudShipSummary | null {
+function summarizeShip(ship: ReadonlyShipView | null, ships: readonly ReadonlyShipView[]): HudShipSummary | null {
   if (ship === null) return null;
+  const lockedTargetName = ship.lockedTargetShipId !== null
+    ? (ships.find((s) => s.id === ship.lockedTargetShipId)?.name ?? null)
+    : null;
   return {
     name: ship.name, speed_MS: ship.speed_MS, aliveCount: ship.aliveCount, totalCount: ship.totalCount,
     massT: ship.massT, localComX_M: ship.localComX_M, localComY_M: ship.localComY_M,
     regrowCooldownS: ship.regrowCooldownS, isReconstructing: ship.isReconstructing,
     aiControlled: ship.aiControlled, aiState: ship.aiState,
     fireGroupsMask: ship.fireGroupsMask, weaponGroups: summarizeShipWeaponGroups(ship),
+    countermeasures: summarizeShipCountermeasures(ship),
+    lockedTargetName,
   };
 }
 
@@ -130,11 +143,12 @@ export function captureHudSnapshot(
     activeCapturePort: w.activeCapturePort,
     progression: w.progression, projectileCount: w.projectiles.length,
     pixelsPerMeter: c.pixelsPerMeter, followEnabled: c.followEnabled,
+    rangeRingsEnabled: sceneRenderer.isRangeRingsEnabled(),
     debugEnabled: sceneRenderer.isDebugEnabled(),
     environmentKind: sceneRenderer.getEnvironmentState().activeKind,
     environmentLabel: sceneRenderer.getEnvironmentState().label,
     arenaScenarioId: world.getArenaScenarioId(),
-    ship: summarizeShip(w.flagship),
+    ship: summarizeShip(w.flagship, w.ships),
     coop: coopSummary,
   };
 }

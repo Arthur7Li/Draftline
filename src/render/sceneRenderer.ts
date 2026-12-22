@@ -14,6 +14,7 @@ import { TrailRenderer } from './fx/trailRenderer';
 import { QUALITY_PROFILES } from './qualityProfiles';
 import { SceneEventDrainer, type SceneEventConsumerDeps } from './sceneEvents';
 import { ShipRenderer } from './shipRenderer';
+import { TacticalOverlayRenderer } from './tacticalOverlay';
 import { TerrainRenderer } from './terrainRenderer';
 import type { Viewport } from './viewport';
 import { WakeRenderer } from './wakeRenderer';
@@ -40,6 +41,7 @@ export class SceneRenderer {
   private readonly damageEmitter: DamageEmitter;
   readonly fxSystem: FxSystem;
   readonly combatRenderer: CombatRenderer;
+  readonly tacticalOverlay: TacticalOverlayRenderer;
   readonly coopOverlayRenderer: CoopOverlayRenderer;
   private readonly cameraTrauma = new CameraTrauma();
   private readonly shakeOut = { dxM: 0, dyM: 0, zoomMult: 1 };
@@ -74,6 +76,7 @@ export class SceneRenderer {
     viewport.worldLayer.addChild(this.trailRenderer.airLayer);
     this.fxSystem = new FxSystem(viewport.worldLayer, initialSettings.quality);
     this.combatRenderer = new CombatRenderer(viewport.worldLayer);
+    this.tacticalOverlay = new TacticalOverlayRenderer(viewport.worldLayer, viewport.screenOverlayLayer);
     this.coopOverlayRenderer = new CoopOverlayRenderer(viewport.worldLayer, viewport.screenOverlayLayer);
     this.weatherOverlay = new WeatherOverlay(viewport.screenOverlayLayer);
 
@@ -125,6 +128,9 @@ export class SceneRenderer {
     return this.debugEnabled;
   }
 
+  isRangeRingsEnabled(): boolean { return this.tacticalOverlay.isRangeRingsEnabled(); }
+  toggleRangeRings(): boolean { return this.tacticalOverlay.toggleRangeRings(); }
+
   setVisible(visible: boolean): void {
     this.visible = visible;
     this.waterMesh.setVisible(visible);
@@ -135,6 +141,7 @@ export class SceneRenderer {
     this.shipRenderer.setVisible(visible);
     this.fxSystem.setVisible(visible);
     this.combatRenderer.setVisible(visible);
+    this.tacticalOverlay.setVisible(visible);
     this.coopOverlayRenderer.setVisible(visible);
     this.weatherOverlay.setVisible(visible);
     this.fpsText.visible = visible && this.debugEnabled;
@@ -158,6 +165,7 @@ export class SceneRenderer {
     this.terrainRenderer.setColorblindTeams(settings.colorblindTeams);
     this.shipRenderer.setColorblindTeams(settings.colorblindTeams);
     this.combatRenderer.setColorblindTeams(settings.colorblindTeams);
+    this.tacticalOverlay.setColorblindTeams(settings.colorblindTeams);
   }
 
   getSettings(): GraphicsSettings {
@@ -181,6 +189,7 @@ export class SceneRenderer {
     this.shipRenderer.resetCaches();
     this.damageEmitter.resetCaches();
     this.fxSystem.resetCaches();
+    this.tacticalOverlay.resetCaches();
     this.coopOverlayRenderer.resetCaches();
     this.cameraTrauma.reset();
     this.viewport.setShakeOffset(0, 0, 1);
@@ -231,6 +240,7 @@ export class SceneRenderer {
     this.damageEmitter.step(state, effectiveAlpha, this.fxSystem);
     this.fxSystem.step(state.simTimeS);
     this.combatRenderer.render(state, effectiveAlpha);
+    this.tacticalOverlay.render(state, renderCam, effectiveAlpha);
     this.coopOverlayRenderer.render(state, renderCam, coopOverlay ?? null);
     this.weatherOverlay.render(
       this.envState,
@@ -268,6 +278,7 @@ export class SceneRenderer {
     this.terrainBlurFilter.destroy();
     this.shipBlurFilter.destroy();
     this.combatRenderer.destroy();
+    this.tacticalOverlay.destroy();
     this.coopOverlayRenderer.destroy();
     this.fxSystem.destroy();
     this.shipRenderer.destroy();

@@ -249,3 +249,22 @@ export function playThunderVoice(ctx: AudioContext, dest: AudioNode, noise: Nois
   src.start(t);
   src.stop(t + dur);
 }
+
+/** Plays a subtle 2-tone CIC alert chirp for incoming closing missiles or torpedoes. */
+export function playCicAlertChirp(ctx: AudioContext, dest: AudioNode, isTorpedo: boolean): void {
+  const t = ctx.currentTime;
+  const f0 = isTorpedo ? 520 : 880;
+  const f1 = isTorpedo ? 660 : 1180;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(f0, t);
+  osc.frequency.setValueAtTime(f1, t + 0.085);
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(0.085, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+  osc.connect(g).connect(dest);
+  osc.onended = () => { g.disconnect(); };
+  osc.start(t);
+  osc.stop(t + 0.18);
+}

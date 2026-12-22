@@ -6,6 +6,7 @@ import type { Viewport } from '../render/viewport';
 /**
  * Binds keyboard helm (WASD / Arrows), mouse aim & multi-group weapon firing
  * (LMB: Grp 1, RMB: Grp 2, Space: Grp 3, 1-3 direct, R: Fire All),
+ * target lock (T / Shift+T), countermeasures (F), range rings (X),
  * autopilot (G), camera follow (C), Drydock (B), Chart (M), Take Command (Tab), F1 debug, and Alt+Click break.
  */
 export class InputController {
@@ -138,6 +139,48 @@ export class InputController {
     if (event.code === 'KeyG' && !event.repeat) {
       const currentlyAi = this.world.getState().flagship?.aiControlled ?? false;
       this.world.enqueueCommand({ type: 'set_flagship_ai', enabled: !currentlyAi });
+      return;
+    }
+    if (event.code === 'KeyX' && !event.repeat) {
+      event.preventDefault();
+      this.sceneRenderer.toggleRangeRings();
+      return;
+    }
+    if (event.code === 'KeyF' && !event.repeat) {
+      event.preventDefault();
+      this.world.enqueueCommand({ type: 'deploy_countermeasures' });
+      return;
+    }
+    if (event.code === 'KeyT' && !event.repeat) {
+      event.preventDefault();
+      if (event.shiftKey) {
+        this.world.enqueueCommand({ type: 'set_target_lock', targetShipId: null });
+        return;
+      }
+      const st = this.world.getState();
+      const fs = st.flagship;
+      if (fs === null) return;
+      const cursor = this.viewport.getCursorWorldPosition();
+      let bestId: number | null = null;
+      let bestDistSq = cursor !== null ? 120 * 120 : Infinity;
+      if (cursor !== null) {
+        for (let i = 0; i < st.ships.length; i += 1) {
+          const s = st.ships[i];
+          if (s === undefined || s.faction === fs.faction) continue;
+          const dSq = (s.x_M - cursor.worldX_M) ** 2 + (s.y_M - cursor.worldY_M) ** 2;
+          if (dSq < bestDistSq) { bestDistSq = dSq; bestId = s.id; }
+        }
+      }
+      if (bestId === null) {
+        let nearSq = 420 * 420;
+        for (let i = 0; i < st.ships.length; i += 1) {
+          const s = st.ships[i];
+          if (s === undefined || s.faction === fs.faction) continue;
+          const dSq = (s.x_M - fs.x_M) ** 2 + (s.y_M - fs.y_M) ** 2;
+          if (dSq < nearSq) { nearSq = dSq; bestId = s.id; }
+        }
+      }
+      this.world.enqueueCommand({ type: 'set_target_lock', targetShipId: bestId === fs.lockedTargetShipId ? null : bestId });
       return;
     }
     if (event.code === 'KeyP' && !event.repeat && this.world.coop !== undefined) {

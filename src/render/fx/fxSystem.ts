@@ -186,12 +186,27 @@ export class FxSystem {
         return;
       }
       case 'intercept': {
-        this.emit('softDot', ev.x_M, ev.y_M, 0, 0, 0, 0.14, 1.2 * s, 0.3, 0.95, 0, 0xfef08a, 0, 0, 0);
-        this.emit('ring', ev.x_M, ev.y_M, 0, 0, 0, 0.24, 0.5 * s, 1.9 * s, 0.8, 0, ev.color, 0, 0, 0);
-        for (let i = 0; i < 3; i += 1) {
-          const a = this.prng.range(0, 6.283);
-          this.emit('streak', ev.x_M, ev.y_M, Math.cos(a) * 12, Math.sin(a) * 12, 4.5, 0.2, 0.9, 0.3, 0.9, 0, 0xfef08a, a, 0, 0);
+        if (Math.abs(ev.scale - 0.85) < 1e-3) {
+          this.emit('softDot', ev.x_M, ev.y_M, 0, 0, 0, 0.2, 1.5, 0.5, 0.9, 0, ev.color, 0, 0, 0);
+          for (let i = 0; i < 5; i += 1) {
+            const a = this.prng.range(0, 6.283);
+            this.emit('streak', ev.x_M, ev.y_M, Math.cos(a) * 14, Math.sin(a) * 14, 3.8, 0.32, 1.0, 0.3, 0.95, 0, ev.color, a, 0, 0.2);
+          }
+          for (let i = 0; i < 2; i += 1) {
+            const a = this.prng.range(0, 6.283);
+            this.emit('smokePuff', ev.x_M, ev.y_M, Math.cos(a) * 3, Math.sin(a) * 3, 1.6, 0.85, 1.2, 3.4, 0.36, 0, 0xe2e8f0, this.prng.range(0, 6.28), 0.7, 0.8);
+          }
+          return;
         }
+        const isKill = Math.abs(ev.scale - 1.0) < 1e-3;
+        this.emit('softDot', ev.x_M, ev.y_M, 0, 0, 0, isKill ? 0.2 : 0.14, (isKill ? 1.8 : 1.2) * s, 0.3, 0.95, 0, 0xfef08a, 0, 0, 0);
+        this.emit('ring', ev.x_M, ev.y_M, 0, 0, 0, isKill ? 0.32 : 0.24, 0.5 * s, (isKill ? 2.8 : 1.9) * s, 0.85, 0, isKill ? 0x34d399 : ev.color, 0, 0, 0);
+        const sparks = isKill ? 5 : 3;
+        for (let i = 0; i < sparks; i += 1) {
+          const a = this.prng.range(0, 6.283);
+          this.emit('streak', ev.x_M, ev.y_M, Math.cos(a) * (isKill ? 16 : 12), Math.sin(a) * (isKill ? 16 : 12), 4.5, isKill ? 0.28 : 0.2, 0.95, 0.3, 0.9, 0, 0xfef08a, a, 0, 0);
+        }
+        if (isKill) this.emit('smokePuff', ev.x_M, ev.y_M, 0, 0, 1.8, 0.75, 1.2, 3.0, 0.5, 0, 0x334155, this.prng.range(0, 6.28), 0.9, 0.9);
         return;
       }
       case 'block_destroyed': {

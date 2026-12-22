@@ -40,7 +40,7 @@ export function drawBlockGeometry(
   g.stroke({ width: strokeWidthM, color: strokeColor, alpha: 0.95 });
 
   if (def.category === 'turret') {
-    drawWeaponBase(g, def, cx, cy, inset);
+    drawWeaponBase(g, def, cx, cy, inset, rotation);
   } else {
     drawBlockEmblem(g, def, rotation, cx, cy, inset, opts?.faction);
   }
