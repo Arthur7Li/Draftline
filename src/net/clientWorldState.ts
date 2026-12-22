@@ -15,14 +15,8 @@ import type {
 import {
   blueprintFromShipView,
   buildCoopProgressionView,
-  interpolateDebris,
-  interpolateProjectiles,
-  interpolateSalvageOrbs,
-  interpolateShip,
-  lerp,
-  lerpAngleRad,
-  pruneSnapshotCaches,
-  stepAndBuildBursts,
+  interpolateDebris, interpolateDecoyClouds, interpolateProjectiles, interpolateSalvageOrbs,
+  interpolateShip, lerp, lerpAngleRad, pruneSnapshotCaches, stepAndBuildBursts,
   type MutableSyntheticBurst,
   type NetDebrisBlock,
   type NetDebrisSnap,
@@ -121,24 +115,22 @@ export class ClientWorldState {
     };
   }
 
-  applyWelcome(msg: WelcomeMsg): void {
-    this.localPlayerId = msg.playerId;
-    this.realmId = msg.realmId;
-    this.worldSeed = msg.worldSeed;
-    this.difficulty = msg.difficulty;
-    this.friendlyFire = msg.friendlyFire;
+  reset(): void {
     this.discoveredChunks.clear(); this.obstaclesByChunk.clear(); this.shoalById.clear();
     this.portById.clear(); this.shipSlotCache.clear(); this.debrisBlockCache.clear();
     this.snapshots.length = 0; this.lastVisualEventSeq = 0; this.serverPortRevision = 1;
     this.players = []; this.pings = []; this.repairLinks = [];
     this.lastSnapshotMs = 0; this.lastKnownFlagshipBp = null;
     this.syntheticBursts.length = 0; this.lastEvalMs = 0;
+    this.currentState = this.createEmptyState();
+  }
 
+  applyWelcome(msg: WelcomeMsg): void {
+    this.localPlayerId = msg.playerId; this.realmId = msg.realmId; this.worldSeed = msg.worldSeed;
+    this.difficulty = msg.difficulty; this.friendlyFire = msg.friendlyFire; this.reset();
     for (const c of msg.chunks) this.ingestChunk(c);
     for (const p of msg.ports) this.portById.set(p.id, toPortView(p));
-    this.rebuildStaticCaches();
-    this.terrainRevision += 1;
-    this.portRevision += 1;
+    this.rebuildStaticCaches(); this.terrainRevision += 1; this.portRevision += 1;
     this.currentState = this.createEmptyState();
   }
 
@@ -242,12 +234,13 @@ export class ClientWorldState {
       if (localFlagshipId !== null && v.id === localFlagshipId) flagshipView = v;
       return v;
     });
-    if (flagshipView !== null) this.lastKnownFlagshipBp = blueprintFromShipView(flagshipView);
+    if (flagshipView !== null && (flagshipView as ReadonlyShipView).slots.length > 0) this.lastKnownFlagshipBp = blueprintFromShipView(flagshipView);
 
     this.prevDebrisBuf.clear();
     for (const d of msgA.debris) this.prevDebrisBuf.set(d.id, d);
     const debris: ReadonlyDebrisView[] = msgB.debris.map((db) => interpolateDebris(this.prevDebrisBuf.get(db.id), db, t, this.debrisBlockCache));
     const projectiles = interpolateProjectiles(msgA.projectiles, msgB.projectiles, t);
+    const decoyClouds = interpolateDecoyClouds(msgA.decoyClouds, msgB.decoyClouds, t);
     const salvageOrbs = interpolateSalvageOrbs(msgA.salvageOrbs, msgB.salvageOrbs, t);
 
     const burstDt = this.lastEvalMs > 0 && nowMs >= this.lastEvalMs ? Math.min(0.1, (nowMs - this.lastEvalMs) * 0.001) : 0;
@@ -279,7 +272,7 @@ export class ClientWorldState {
       salvageOrbs,
       fleetBlips: msgB.fleetBlips,
       skirmishBlips: msgB.skirmishBlips,
-      projectiles, decoyClouds: msgB.decoyClouds, impactBursts, visualEvents: this.visualEvents,
+      projectiles, decoyClouds, impactBursts, visualEvents: this.visualEvents,
     };
     return this.currentState;
   }

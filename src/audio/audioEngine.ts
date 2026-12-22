@@ -142,7 +142,15 @@ export class AudioEngine {
   playUiSound(kind: UiSoundKind): void {
     if (this.settings.muted || this.settings.masterVolume <= 0.01 || this.settings.uiVolume <= 0.01) return;
     const ctx = this.ensureContext();
-    if (ctx === null || ctx.state !== 'running' || this.uiGain === null) return;
+    if (ctx === null || this.uiGain === null) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => { if (!this.destroyed && ctx.state === 'running') this.triggerUiTone(ctx, kind); }).catch(() => { /* ignore autoplay policy */ });
+      return;
+    }
+    if (ctx.state === 'running') this.triggerUiTone(ctx, kind);
+  }
+  private triggerUiTone(ctx: AudioContext, kind: UiSoundKind): void {
+    if (this.uiGain === null) return;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();

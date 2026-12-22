@@ -19,9 +19,11 @@ import {
   getRotatedFootprint,
   getSlotLocalGeometry,
   overlapsSelfMirror,
+  validateBlueprintGeometry,
 } from '../../src/sim/footprint';
 import { initRapier } from '../../src/sim/rapier';
 import { packGridCoord } from '../../src/sim/shipTypes';
+import { collectExplosionSplashHits, type SplashHit } from '../../src/sim/splash';
 import { World } from '../../src/sim/world';
 
 const MULTICELL_MOD: ModPack = ModPackSchema.parse({
@@ -376,5 +378,79 @@ describe('Phase 1 Multi-Cell Block Architecture (1x1..3x3) & Utility Schema', ()
     } finally {
       wRail.dispose();
     }
+  });
+
+  it('validates multi-cell overlaps/bounds, fixes splash/copyDamageStateFrom, and supports sub-cell getBlockAtCell + smart wedge rotation', () => {
+    const lookup = (id: string) => (hasBlockDef(id) ? getBlockDef(id) : undefined);
+    const overlapBp = ShipBlueprintSchema.parse({
+      id: 'custom:ov_check', name: 'Overlap Check',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:armor_plate_2x1', rotation: 0 },
+        { gx: 2, gy: 0, blockId: 'core:hull', rotation: 0 },
+      ],
+    });
+    expect(validateBlueprintGeometry(overlapBp.blocks, lookup)).toContain('Overlapping');
+
+    const oobBp = ShipBlueprintSchema.parse({
+      id: 'custom:oob_check', name: 'OOB Check',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 32, gy: 0, blockId: 'nato:armor_plate_2x1', rotation: 0 },
+      ],
+    });
+    expect(validateBlueprintGeometry(oobBp.blocks, lookup)).toContain('out of bounds');
+
+    // Multi-cell HE splash hits adjacent 2x2 block even when blast is > splashRadius from its center
+    const w = new World({ sandbox: false, mode: 'arena', seed: 4401 });
+    try {
+      const target = w.spawnShip(ShipBlueprintSchema.parse({
+        id: 'custom:mc_splash', name: 'MC Splash',
+        blocks: [
+          { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+          { gx: 1, gy: 0, blockId: 'soviet:armor_citadel_2x2', rotation: 0 },
+        ],
+      }), 0, 0, 0, 'enemy', false);
+      const hits: SplashHit[] = [];
+      // 2x2 occupies [1..2, 0..1], center (1.5, 0.5)*CELL_SIZE_M. Blast at (3.2*CELL_SIZE_M, 0) is ~3.55 m from center but ~2.4 m from edge cell center (2,0)
+      collectExplosionSplashHits(999, 'player', 100, 2.8, 3.2 * CELL_SIZE_M, 0, -1, -1, -1, -1, [target], false, undefined, hits, []);
+      expect(hits.some((h) => h.slotIndex === 1 && h.damage > 0)).toBe(true);
+
+      // copyDamageStateFrom: destroying a 2x2 block prevents swapping in four 1x1 blocks at full HP
+      const prev = w.spawnShip(ShipBlueprintSchema.parse({
+        id: 'custom:prev_2x2', name: 'Prev 2x2',
+        blocks: [
+          { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+          { gx: 1, gy: 0, blockId: 'soviet:armor_citadel_2x2', rotation: 0 },
+        ],
+      }), 30, 0, 0, 'player', false);
+      expect(w.destroyShipSlot(prev.id, 1)).toBe(true);
+      const next = w.spawnShip(ShipBlueprintSchema.parse({
+        id: 'custom:next_1x1', name: 'Next 1x1',
+        blocks: [
+          { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+          { gx: 1, gy: 0, blockId: 'core:hull', rotation: 0 },
+          { gx: 2, gy: 0, blockId: 'core:hull', rotation: 0 },
+        ],
+      }), 30, 0, 0, 'player', false);
+      next.copyDamageStateFrom(prev);
+      expect(next.slots.find((s) => s.gx === 1 && s.gy === 0)?.alive).toBe(false);
+      expect(next.slots.find((s) => s.gx === 2 && s.gy === 0)?.alive).toBe(false);
+    } finally { w.dispose(); }
+
+    // BlueprintEditor.getBlockAtCell and smart wedge auto-fairing against non-anchor cells
+    const ed = new BlueprintEditor(BARE_CORE_BLUEPRINT);
+    ed.mirrorSymmetry = false;
+    ed.autoFair = false;
+    ed.setActiveBlock('nato:armor_plate_2x1');
+    ed.brushRotation = 0;
+    expect(ed.paintCell(2, 0)).toBe(true); // centers 2x1 to anchor (1,0), occupies (1,0) & (2,0)
+    expect(ed.getBlockAtCell(2, 0)?.blockId).toBe('nato:armor_plate_2x1');
+    ed.autoFair = true;
+    ed.manualRotOverride = false;
+    ed.setActiveBlock('soviet:hull_wedge');
+    ed.brushRotation = 3;
+    const rot = ed.resolvePlacementRotation(2, 1); // south of non-anchor cell (2,0)
+    expect(rot === 1 || rot === 2).toBe(true); // solid face must touch north (-Y = dir 3)
   });
 });

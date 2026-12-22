@@ -1,4 +1,5 @@
 import { ALL_BLOCKS, getBlockDef, hasBlockDef } from '../data/blocks';
+import { validateBlueprintGeometry } from './footprint';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import { DEFAULT_PORT_PRIORITY_ORDER, type AdmiraltyUpgradeId, type DifficultyMode } from '../schemas/campaign';
 import type { ArsenalFactionId } from '../schemas/faction';
@@ -64,9 +65,7 @@ export class CampaignProgression {
     this.playerFaction = playerFaction;
     for (let i = 0; i < ALL_BLOCKS.length; i += 1) {
       const def = ALL_BLOCKS[i];
-      if (def !== undefined && def.unlockCost === 0 && def.faction === playerFaction) {
-        this.unlockedBlockIds.add(def.id);
-      }
+      if (def !== undefined && def.unlockCost === 0 && def.faction === playerFaction) this.unlockedBlockIds.add(def.id);
     }
   }
 
@@ -96,6 +95,7 @@ export class CampaignProgression {
     this.levels.salvage = s.levels.salvage; this.levels.escorts = s.levels.escorts;
     this.unlockedBlockIds.clear();
     for (const id of s.unlockedBlockIds) this.unlockedBlockIds.add(id);
+    for (const def of ALL_BLOCKS) if (def.unlockCost === 0 && def.faction === this.playerFaction) this.unlockedBlockIds.add(def.id);
     this.reverseEngProgress.clear();
     for (const [id, pct] of s.reverseEng) this.reverseEngProgress.set(id, pct);
     this.capturedOncePortIds.clear();
@@ -104,9 +104,7 @@ export class CampaignProgression {
   }
   isBlockUnlocked(bId: string): boolean { return this.unlockedBlockIds.has(bId); } getIntelPct(bId: string): number { return this.reverseEngProgress.get(bId) ?? 0; }
   setPortCounts(controlled: number, total: number): void { this.portsControlled = controlled; this.totalPorts = total; }
-  pushToast(text: string, tone: ReadonlyCampaignToast['tone'], simTimeS: number): void {
-    this.toasts.push({ id: this.nextToastId++, text, tone, simTimeS }); if (this.toasts.length > 4) this.toasts.shift();
-  }
+  pushToast(text: string, tone: ReadonlyCampaignToast['tone'], simTimeS: number): void { this.toasts.push({ id: this.nextToastId++, text, tone, simTimeS }); if (this.toasts.length > 4) this.toasts.shift(); }
   stepToasts(simTimeS: number): void {
     for (let i = this.toasts.length - 1; i >= 0; i -= 1) if (simTimeS - (this.toasts[i]?.simTimeS ?? simTimeS) > TOAST_TTL_S) this.toasts.splice(i, 1);
   }
@@ -260,10 +258,8 @@ export class CampaignProgression {
   }
 
   validateRefit(bp: ShipBlueprint, difficulty: DifficultyMode, docked: boolean, enemyWithin140M: boolean): RefitValidation {
-    for (let i = 0; i < bp.blocks.length; i += 1) {
-      const b = bp.blocks[i];
-      if (b !== undefined && !hasBlockDef(b.blockId)) return { ok: false, reason: `Unknown block: ${b.blockId}` };
-    }
+    const geomErr = validateBlueprintGeometry(bp.blocks, (id) => (hasBlockDef(id) ? getBlockDef(id) : undefined));
+    if (geomErr !== null) return { ok: false, reason: geomErr };
     const locked = findLockedBlockIds(bp, this.unlockedBlockIds);
     if (locked.length > 0 && locked[0] !== undefined) return { ok: false, reason: `Locked: ${getBlockDef(locked[0]).name}` };
     const pts = computeBlueprintPoints(bp);

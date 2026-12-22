@@ -154,7 +154,7 @@ export class AppSession {
       else disconnectedBeforeLaunch = reason;
     });
     client.onWelcome(() => { if (this.world === adapter) { this.editor.sanitizeForRegistry(); this.emit(); } });
-    await client.connect(serverUrl, identity);
+    try { await client.connect(serverUrl, identity); } catch (err) { adapter.dispose(); throw err; }
     if (disconnectedBeforeLaunch !== null) { adapter.dispose(); throw new Error(disconnectedBeforeLaunch); }
     this.lastDisconnectNotice = null;
     client.stepFrame(performance.now());

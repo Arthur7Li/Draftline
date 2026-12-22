@@ -66,14 +66,14 @@ export function steerHomingProjectile(
     let locked: InternalProjectile | null = null;
     if (proj.lockedProjectileId !== undefined) for (let i = 0; i < projectiles.length; i += 1) {
       const c = projectiles[i];
-      if (c !== undefined && c.id === proj.lockedProjectileId && c.interceptable && c.surfaced && c.projectileHp > 0 && c.faction !== proj.faction) { locked = c; break; }
+      if (c !== undefined && c.id === proj.lockedProjectileId && c.interceptable && c.surfaced && c.style !== 'torpedo' && c.projectileHp > 0 && c.faction !== proj.faction) { locked = c; break; }
     }
     if (locked !== null) {
       const tUse = Math.min(solveInterceptTime(locked.x_M - proj.x_M, locked.y_M - proj.y_M, locked.vx_MS, locked.vy_MS, steerRefSpeed) ?? 0, 0.9);
       tx = locked.x_M + locked.vx_MS * tUse; ty = locked.y_M + locked.vy_MS * tUse; found = true;
     } else for (let i = 0; i < projectiles.length; i += 1) {
       const t = projectiles[i];
-      if (t === undefined || !t.interceptable || !t.surfaced || t.projectileHp <= 0 || t.faction === proj.faction) continue;
+      if (t === undefined || !t.interceptable || !t.surfaced || t.style === 'torpedo' || t.projectileHp <= 0 || t.faction === proj.faction) continue;
       const dx = t.x_M - proj.x_M; const dy = t.y_M - proj.y_M; const dSq = dx * dx + dy * dy;
       if (dSq >= bestDistSq) continue;
       bestDistSq = dSq;
@@ -161,53 +161,6 @@ export function updateTorpedoSurfacing(
   }
 }
 
-const ciwsAimOut = { aimX: 0, aimY: 0 };
-
-/** Finds nearest unobstructed enemy missile or surfaced torpedo within battery PD range. */
-export function findNearestThreatOrdnance(
-  wx: number,
-  wy: number,
-  shipVx: number,
-  shipVy: number,
-  shipFaction: FactionId,
-  maxRangeM: number,
-  muzzleSpeedMS: number,
-  projectiles: readonly InternalProjectile[],
-  obstacles?: readonly ReadonlyObstacleView[],
-): { readonly aimX: number; readonly aimY: number } | null {
-  let bestDistSq = maxRangeM * maxRangeM;
-  let target: InternalProjectile | null = null;
-
-  for (let i = 0; i < projectiles.length; i += 1) {
-    const p = projectiles[i];
-    if (
-      p === undefined ||
-      !p.interceptable ||
-      p.projectileHp <= 0 ||
-      !p.surfaced ||
-      p.faction === shipFaction
-    ) {
-      continue;
-    }
-    const dx = p.x_M - wx;
-    const dy = p.y_M - wy;
-    const dSq = dx * dx + dy * dy;
-    if (dSq >= bestDistSq) continue;
-    if (obstacles !== undefined && isSegmentBlockedByObstacle(wx, wy, p.x_M, p.y_M, obstacles, 0.2)) {
-      continue;
-    }
-    bestDistSq = dSq;
-    target = p;
-  }
-
-  if (target === null) return null;
-  const dist = Math.sqrt(bestDistSq);
-  const tLead = clamp(dist / Math.max(muzzleSpeedMS, 1), 0, 1.2);
-  ciwsAimOut.aimX = target.x_M + (target.vx_MS - shipVx) * tLead;
-  ciwsAimOut.aimY = target.y_M + (target.vy_MS - shipVy) * tLead;
-  return ciwsAimOut;
-}
-
 const interceptHitOut = { hx: 0, hy: 0, destroySelf: true };
 
 /**
@@ -239,7 +192,7 @@ export function tryInterceptOrdnance(
     if (target === undefined || target === proj || target.ownerShipId === proj.ownerShipId || target.projectileHp <= 0) continue;
     if (!friendlyFire && target.faction === proj.faction) continue;
     if (isTorpedo) { if (target.style !== 'torpedo') continue; }
-    else if (!target.interceptable || !target.surfaced || (target.style !== 'torpedo' && !proj.canInterceptAir)) continue;
+    else if (!target.interceptable || !target.surfaced || (isSam && target.style === 'torpedo') || (target.style !== 'torpedo' && !proj.canInterceptAir)) continue;
 
     const relStepX = (proj.vx_MS - target.vx_MS) * dt;
     const relStepY = (proj.vy_MS - target.vy_MS) * dt;
@@ -267,7 +220,7 @@ export function tryInterceptOrdnance(
         const flakSq = proj.splashRadius_M * proj.splashRadius_M;
         for (let k = 0; k < projectiles.length; k += 1) {
           const near = projectiles[k];
-          if (near === undefined || near === target || !near.interceptable || !near.surfaced || near.projectileHp <= 0) continue;
+          if (near === undefined || near === target || !near.interceptable || !near.surfaced || near.style === 'torpedo' || near.projectileHp <= 0) continue;
           if (!friendlyFire && near.faction === proj.faction) continue;
           if ((near.x_M - hx) ** 2 + (near.y_M - hy) ** 2 <= flakSq) near.projectileHp -= proj.damage * 0.7;
         }

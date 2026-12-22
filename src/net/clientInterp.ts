@@ -2,6 +2,7 @@ import { getBlockDef, hasBlockDef } from '../data/blocks';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CoopPlayerPublicView } from '../schemas/coop';
 import type { CoopServerMsg, NetShipSlotStatic, NetShipSnapshot } from '../schemas/coopNet';
+import type { ReadonlyDecoyCloudView } from '../sim/countermeasures';
 import type { ReadonlyDebrisBlockView, ReadonlyDebrisView } from '../sim/debris';
 import { getSlotLocalGeometry } from '../sim/footprint';
 import type { ReadonlyImpactBurstView, ReadonlyProjectileView } from '../sim/projectiles';
@@ -19,6 +20,7 @@ export type NetDebrisBlock = NonNullable<NetDebrisSnap['blocks']>[number];
 export const TELEPORT_SNAP_M = 120;
 const prevProjBuf = new Map<number, SnapshotMsg['projectiles'][number]>();
 const prevOrbBuf = new Map<number, SnapshotMsg['salvageOrbs'][number]>();
+const prevDecoyBuf = new Map<number, SnapshotMsg['decoyClouds'][number]>();
 
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -136,6 +138,25 @@ export function interpolateSalvageOrbs(
     const oa = prevOrbBuf.get(ob.id);
     const snap = oa === undefined || Math.hypot(ob.x_M - oa.x_M, ob.y_M - oa.y_M) > TELEPORT_SNAP_M;
     return { ...ob, x_M: snap ? ob.x_M : lerp(oa.x_M, ob.x_M, t), y_M: snap ? ob.y_M : lerp(oa.y_M, ob.y_M, t) };
+  });
+}
+
+export function interpolateDecoyClouds(
+  aList: SnapshotMsg['decoyClouds'],
+  bList: SnapshotMsg['decoyClouds'],
+  t: number,
+): ReadonlyDecoyCloudView[] {
+  prevDecoyBuf.clear();
+  for (const c of aList) prevDecoyBuf.set(c.id, c);
+  return bList.map((cb) => {
+    const ca = prevDecoyBuf.get(cb.id);
+    const snap = ca === undefined || Math.hypot(cb.x_M - ca.x_M, cb.y_M - ca.y_M) > TELEPORT_SNAP_M;
+    return {
+      ...cb,
+      x_M: snap ? cb.x_M : lerp(ca.x_M, cb.x_M, t),
+      y_M: snap ? cb.y_M : lerp(ca.y_M, cb.y_M, t),
+      ageS: snap ? cb.ageS : lerp(ca.ageS, cb.ageS, t),
+    };
   });
 }
 

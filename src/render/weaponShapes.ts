@@ -41,8 +41,9 @@ export function drawWeaponBase(
 
   if (isSpinal) {
     const { effW, effH } = getRotatedFootprint(def, rotation);
-    const trackHW = effW * inset * 0.92;
-    const trackHH = effH * inset * 0.42;
+    const vertical = effH > effW;
+    const trackHW = effW * inset * (vertical ? 0.42 : 0.92);
+    const trackHH = effH * inset * (vertical ? 0.92 : 0.42);
     g.rect(cx - trackHW, cy - trackHH, trackHW * 2, trackHH * 2);
     g.fill({ color: 0x09131f, alpha: 0.88 });
     g.stroke({ width: 0.09, color: w.color, alpha: 0.78 });

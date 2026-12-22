@@ -1,3 +1,4 @@
+import { CELL_SIZE_M } from './constants';
 import type { DebrisChunk } from './debris';
 import type { Ship } from './ship';
 import type { ReadonlyObstacleView } from './worldTypes';
@@ -82,13 +83,19 @@ export function collectExplosionSplashHits(
     const rot = ship.body.rotation();
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
+    const rx = hx - pos.x;
+    const ry = hy - pos.y;
+    const hlx = rx * cos + ry * sin;
+    const hly = -rx * sin + ry * cos;
     for (let i = 0; i < ship.slots.length; i += 1) {
       if (ship.id === directShipId && i === directSlotIdx) continue;
       const slot = ship.slots[i];
       if (slot === undefined || !slot.alive) continue;
-      const sx = pos.x + slot.localX_M * cos - slot.localY_M * sin;
-      const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
-      const dist = Math.hypot(sx - hx, sy - hy);
+      const halfSpanX = (slot.effW - 1) * CELL_SIZE_M * 0.5;
+      const halfSpanY = (slot.effH - 1) * CELL_SIZE_M * 0.5;
+      const dx = Math.max(0, Math.abs(hlx - slot.localX_M) - halfSpanX);
+      const dy = Math.max(0, Math.abs(hly - slot.localY_M) - halfSpanY);
+      const dist = Math.hypot(dx, dy);
       if (dist < splashRadius_M) {
         const resist = slot.def.splashResist;
         outShipHits.push({
@@ -110,14 +117,20 @@ export function collectExplosionSplashHits(
     const rot = body.rotation();
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
+    const rx = hx - pos.x;
+    const ry = hy - pos.y;
+    const hlx = rx * cos + ry * sin;
+    const hly = -rx * sin + ry * cos;
     const slots = chunk.getSlots();
     for (let i = 0; i < slots.length; i += 1) {
       if (chunk.id === directDebrisId && i === directDebrisSlotIdx) continue;
       const slot = slots[i];
       if (slot === undefined || !slot.alive) continue;
-      const sx = pos.x + slot.localX_M * cos - slot.localY_M * sin;
-      const sy = pos.y + slot.localX_M * sin + slot.localY_M * cos;
-      const dist = Math.hypot(sx - hx, sy - hy);
+      const halfSpanX = (slot.effW - 1) * CELL_SIZE_M * 0.5;
+      const halfSpanY = (slot.effH - 1) * CELL_SIZE_M * 0.5;
+      const dx = Math.max(0, Math.abs(hlx - slot.localX_M) - halfSpanX);
+      const dy = Math.max(0, Math.abs(hly - slot.localY_M) - halfSpanY);
+      const dist = Math.hypot(dx, dy);
       if (dist < splashRadius_M) {
         const resist = slot.def.splashResist;
         outDebrisHits.push({

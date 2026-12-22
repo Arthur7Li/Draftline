@@ -53,6 +53,7 @@ export function computeSmartBlockRotation(
   gy: number,
   blockId: string,
   fallbackRot: BlockRotation,
+  occupancy?: ReadonlyMap<number, number>,
 ): BlockRotation {
   const def = getBlockDef(blockId);
   if (def.shape !== 'wedge') return fallbackRot;
@@ -66,7 +67,8 @@ export function computeSmartBlockRotation(
     const dy = DIR_DY[dir];
     const opp = OPPOSITE_DIR[dir];
     if (dx === undefined || dy === undefined || opp === undefined) continue;
-    const nb = cells.get(packGridCoord(gx + dx, gy + dy));
+    const nbKey = packGridCoord(gx + dx, gy + dy);
+    const nb = cells.get(occupancy?.get(nbKey) ?? nbKey);
     if (nb === undefined) continue;
     neighborExists[dir] = true;
     const nbFaces = getSolidFaces(getBlockDef(nb.blockId).shape, nb.rotation);
@@ -241,6 +243,7 @@ export function computeDrydockPreview(
   gy: number,
   rectStart?: { readonly gx: number; readonly gy: number },
   erasing = false,
+  occupancy?: ReadonlyMap<number, number>,
 ): PreviewGhostBlock[] {
   const out: PreviewGhostBlock[] = [];
   const pushGhost = (px: number, py: number, blockId: string, rot: BlockRotation, forceBlocked = false) => {
@@ -278,7 +281,7 @@ export function computeDrydockPreview(
         if (mirrorSymmetry && y !== 0) pushGhost(x, -y, bid, 0);
         continue;
       }
-      const rot = !autoFair || manualRotOverride ? baseRot : computeSmartBlockRotation(cells, x, y, bid, baseRot);
+      const rot = !autoFair || manualRotOverride ? baseRot : computeSmartBlockRotation(cells, x, y, bid, baseRot, occupancy);
       const anchor = rectStart ? { ax: x, ay: y, effW, effH } : resolveHoverAnchor(x, y, def, rot);
       const blocked = !canPlaceMultiCell(anchor.ax, anchor.ay, anchor.effW, anchor.effH, mirrorSymmetry, DRY_MAX_GX, DRY_MAX_GY);
       pushGhost(anchor.ax, anchor.ay, bid, rot, blocked);

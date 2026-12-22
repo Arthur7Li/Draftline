@@ -359,4 +359,89 @@ describe('Phase 2 Layered Point Defense, Exact Intercept Lead & Active Counterme
       expect(w2.getState().projectiles.filter((p) => p.style === 'missile').length).toBe(6); // all 3 bays staggered out
     } finally { w2.dispose(); }
   });
+
+  it('auto-deploys only the countermeasure pod matching a closing threat category', () => {
+    const mixedBp = ShipBlueprintSchema.parse({
+      id: 'custom:mixed_cm', name: 'Mixed CM',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: -1, gy: 0, blockId: 'nato:chaff_srboc', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:decoy_nixie', rotation: 0 },
+      ],
+    });
+    const w = new World({ sandbox: false, mode: 'arena', seed: 3010 });
+    try {
+      const ship = w.spawnShip(mixedBp, 0, 0, 0, 'player', false);
+      const pm = (w as unknown as { projectileManager: { spawn(id: number, p: Record<string, unknown>): void } }).projectileManager;
+      pm.spawn(980, {
+        ownerShipId: 999, faction: 'enemy', x_M: 80, y_M: 0, vx_MS: -35, vy_MS: 0, cruiseSpeed_MS: 35,
+        lifetimeS: 6, damage: 90, splashRadius_M: 2, impulseKNS: 10, color: 0x2dd4bf, style: 'torpedo',
+        homingTurnRateRadS: 1, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: false,
+        pointDefense: false, interceptable: true, projectileHp: 20, canInterceptAir: false,
+      });
+      w.advanceTick();
+      const chaffSlot = ship.slots.find((s) => s.def.id === 'nato:chaff_srboc')!;
+      const nixieSlot = ship.slots.find((s) => s.def.id === 'nato:decoy_nixie')!;
+      expect(chaffSlot.weaponCooldownS).toBe(0);
+      expect(nixieSlot.weaponCooldownS).toBeGreaterThan(0);
+      expect(w.getState().decoyClouds.every((c) => c.affects === 'torpedo')).toBe(true);
+    } finally { w.dispose(); }
+  });
+
+  it('does not let reloading PD mounts starve ready mounts or SAMs intercept surfaced torpedoes', () => {
+    const dualSamBp = ShipBlueprintSchema.parse({
+      id: 'custom:dual_sam_test', name: 'Dual SAM',
+      blocks: [
+        { gx: 0, gy: 0, blockId: 'core:command', rotation: 0 },
+        { gx: 1, gy: 0, blockId: 'nato:sam_sm2_vls', rotation: 0 },
+        { gx: -1, gy: 0, blockId: 'nato:ciws_phalanx', rotation: 0 },
+      ],
+    });
+    const w = new World({ sandbox: false, mode: 'arena', seed: 3011 });
+    try {
+      const def = w.spawnShip(dualSamBp, 0, 0, 0, 'player', false);
+      const samSlot = def.slots.find((s) => s.def.id === 'nato:sam_sm2_vls')!;
+      samSlot.weaponCooldownS = 4.0;
+      const pm = (w as unknown as { projectileManager: { spawn(id: number, p: Record<string, unknown>): void; getActiveProjectiles(): readonly unknown[] } }).projectileManager;
+      pm.spawn(981, {
+        ownerShipId: 999, faction: 'enemy', x_M: 50, y_M: 0, vx_MS: -55, vy_MS: 0, cruiseSpeed_MS: 55,
+        lifetimeS: 4, damage: 60, splashRadius_M: 2, impulseKNS: 10, color: 0xf97316, style: 'missile',
+        homingTurnRateRadS: 1, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: true,
+        pointDefense: false, interceptable: true, projectileHp: 20, canInterceptAir: false,
+      });
+      pm.spawn(982, {
+        ownerShipId: 999, faction: 'enemy', x_M: 70, y_M: 4, vx_MS: -55, vy_MS: 0, cruiseSpeed_MS: 55,
+        lifetimeS: 4, damage: 60, splashRadius_M: 2, impulseKNS: 10, color: 0xf97316, style: 'missile',
+        homingTurnRateRadS: 1, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: true,
+        pointDefense: false, interceptable: true, projectileHp: 20, canInterceptAir: false,
+      });
+      const out = new Map<number, PdAssignment>();
+      assignShipPdTargets(def, pm.getActiveProjectiles() as never, [def], [], false, out);
+      const samIdx = def.slots.indexOf(samSlot);
+      const ciwsIdx = def.slots.findIndex((s) => s.def.id === 'nato:ciws_phalanx');
+      expect(out.get(samIdx)?.targetProjId).toBe(981);
+      expect(out.get(ciwsIdx)?.targetProjId).toBe(981);
+    } finally { w.dispose(); }
+
+    const w2 = new World({ sandbox: false, mode: 'arena', seed: 3012 });
+    try {
+      const pm = (w2 as unknown as { projectileManager: { spawn(id: number, p: Record<string, unknown>): void; getActiveProjectiles(): Array<{ id: number; projectileHp: number; surfaced?: boolean }> } }).projectileManager;
+      pm.spawn(990, {
+        ownerShipId: 1, faction: 'player', x_M: 0, y_M: 0, vx_MS: 110, vy_MS: 0, cruiseSpeed_MS: 110,
+        lifetimeS: 2, damage: 40, splashRadius_M: 4, impulseKNS: 5, color: 0x34d399, style: 'sam_interceptor',
+        homingTurnRateRadS: 6, homingRange_M: 200, homingFovRad: undefined, fliesOverLand: true,
+        pointDefense: true, interceptable: false, projectileHp: 10, canInterceptAir: true,
+      });
+      pm.spawn(991, {
+        ownerShipId: 2, faction: 'enemy', x_M: 12, y_M: 0, vx_MS: -20, vy_MS: 0, cruiseSpeed_MS: 20,
+        lifetimeS: 5, damage: 90, splashRadius_M: 2, impulseKNS: 10, color: 0x2dd4bf, style: 'torpedo',
+        homingTurnRateRadS: 1, homingRange_M: undefined, homingFovRad: undefined, fliesOverLand: false,
+        pointDefense: false, interceptable: true, projectileHp: 30, canInterceptAir: false,
+      });
+      const torp = pm.getActiveProjectiles().find((p) => p.id === 991)!;
+      torp.surfaced = true;
+      for (let i = 0; i < 12; i += 1) w2.advanceTick();
+      expect(pm.getActiveProjectiles().find((p) => p.id === 991)?.projectileHp).toBe(30);
+    } finally { w2.dispose(); }
+  });
 });

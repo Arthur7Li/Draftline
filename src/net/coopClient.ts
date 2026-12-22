@@ -180,6 +180,11 @@ export class CoopClient {
     });
   }
 
+  private resetTransientState(): void {
+    this.worldState.reset(); this.rttMs = null;
+    this.throttle = 0; this.turn = 0; this.fireGroupsMask = 0; this.inputDirty = false;
+  }
+
   private attemptReconnect(attemptIdx: number, reason: string, epoch: number): void {
     const delayMs = RECONNECT_DELAYS_MS[attemptIdx];
     const url = this.lastWsUrl;
@@ -194,14 +199,20 @@ export class CoopClient {
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       if (epoch !== this.connectEpoch || this.manualDisconnect || this.disposed) return;
-      void this.openSocketAttempt(url, id, false).catch(() => {
-        if (!this.manualDisconnect && !this.disposed) this.attemptReconnect(attemptIdx + 1, reason, this.connectEpoch);
+      const attemptEpoch = this.connectEpoch + 1;
+      void this.openSocketAttempt(url, id, false).catch((err) => {
+        if (this.manualDisconnect || this.disposed || this.connectEpoch !== attemptEpoch) return;
+        const msg = err instanceof Error ? err.message : reason;
+        const fatal = /passcode|replaced|full/i.test(msg);
+        if (fatal) { this.finishDisconnect(msg); return; }
+        this.attemptReconnect(attemptIdx + 1, msg, attemptEpoch);
       });
     }, delayMs);
   }
 
   private finishDisconnect(reason: string): void {
     this.clearReconnectTimer();
+    this.resetTransientState();
     this.status = 'disconnected';
     syncActiveModsFromStorage();
     this.emit();
@@ -257,6 +268,7 @@ export class CoopClient {
     this.clearReconnectTimer();
     const socket = this.ws; this.ws = null;
     if (socket !== null) { try { socket.close(1000, 'Client disconnect'); } catch { /* ignore */ } }
+    this.resetTransientState();
     this.status = 'disconnected';
     if (restoreLocalMods) syncActiveModsFromStorage();
     this.emit();

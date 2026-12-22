@@ -143,11 +143,13 @@ export function HudWeaponGroups({
 
         <button
           type="button"
+          disabled={lockedTargetName === null}
+          title={lockedTargetName !== null ? 'Click or press Shift+T to clear lock' : 'Hover enemy & press T to lock'}
           onClick={onClearTargetLock}
-          className={`cursor-pointer rounded-sm border px-1.5 py-1 text-left transition ${
+          className={`rounded-sm border px-1.5 py-1 text-left transition ${
             lockedTargetName !== null
-              ? 'border-red-400/70 bg-red-950/40 hover:bg-red-900/45'
-              : 'border-cic-line/80 bg-cic-bg/80 hover:bg-cic-elevated/80'
+              ? 'cursor-pointer border-red-400/70 bg-red-950/40 hover:bg-red-900/45'
+              : 'cursor-default border-cic-line/80 bg-cic-bg/60 opacity-75'
           }`}
         >
           <div className="flex items-center justify-between text-[9px] font-semibold">

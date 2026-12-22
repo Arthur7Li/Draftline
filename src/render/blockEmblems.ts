@@ -1,5 +1,6 @@
 import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { BlockDef, BlockRotation } from '../schemas/block';
+import { getRotatedFootprint } from '../sim/footprint';
 import type { FactionId } from '../sim/shipTypes';
 
 export type VectorTarget = Graphics | GraphicsContext;
@@ -136,13 +137,17 @@ export function drawBlockEmblem(
   }
 
   if (def.emblem === 'gas_turbine') {
-    const isMulti = def.gridW >= 2 && def.gridH >= 2;
+    const isMulti = def.gridW >= 2 || def.gridH >= 2;
     if (isMulti) {
-      for (const sx of [-0.42, 0.42] as const) {
-        g.circle(cx + inset * sx, cy, inset * 0.34);
+      const fp = getRotatedFootprint(def, rotation);
+      const vertical = fp.effH > fp.effW;
+      for (const s of [-0.42, 0.42] as const) {
+        const tx = vertical ? cx : cx + inset * s;
+        const ty = vertical ? cy + inset * s : cy;
+        g.circle(tx, ty, inset * 0.34);
         g.fill({ color: 0x020617, alpha: 0.78 });
         g.stroke({ width: 0.09, color: def.strokeColor, alpha: 0.9 });
-        g.circle(cx + inset * sx, cy, inset * 0.16);
+        g.circle(tx, ty, inset * 0.16);
         g.fill({ color: def.strokeColor, alpha: 0.68 });
       }
       return;

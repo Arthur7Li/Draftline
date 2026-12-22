@@ -28,7 +28,7 @@ export function isCoreBlockId(blockId: string): boolean {
 export const ShipBlueprintSchema = z
   .object({
     id: NamespacedIdSchema,
-    name: z.string().min(1),
+    name: z.string().min(1).max(64),
     blocks: z.array(BlueprintBlockSchema).min(1),
   })
   .superRefine((bp, ctx) => {

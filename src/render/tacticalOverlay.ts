@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { FIXED_DT } from '../sim/constants';
 import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { isCircleVisible, type CameraBounds } from './cameraBounds';
 import type { ReadonlyCameraView } from './viewport';
 
 export interface ShipRangeRingSpec {
@@ -134,7 +135,7 @@ export class TacticalOverlayRenderer {
     this.screenGraphics.clear();
   }
 
-  render(state: ReadonlyWorldState, cam: ReadonlyCameraView, alpha = 1): void {
+  render(state: ReadonlyWorldState, cam: ReadonlyCameraView, alpha = 1, camBounds?: CameraBounds): void {
     const wg = this.worldGraphics;
     const sg = this.screenGraphics;
     wg.clear();
@@ -151,6 +152,7 @@ export class TacticalOverlayRenderer {
       const fade = Math.max(0, 1 - c.ageS / c.durationS);
       const bloom = 0.35 + 0.65 * Math.min(1, c.ageS * 1.4);
       const r = c.radius_M * bloom;
+      if (camBounds !== undefined && !isCircleVisible(camBounds, cx, cy, r + 4)) continue;
       if (c.affects === 'torpedo') {
         const pulse = 0.55 + 0.45 * Math.sin(t * 7 + c.id);
         wg.circle(cx, cy, r);

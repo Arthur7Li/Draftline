@@ -1,5 +1,6 @@
-import { hasBlockDef } from '../data/blocks';
+import { getBlockDef, hasBlockDef } from '../data/blocks';
 import { ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
+import { validateBlueprintGeometry } from '../sim/footprint';
 
 export function isBlueprintCompatible(bp: ShipBlueprint): boolean {
   return bp.blocks.every((b) => hasBlockDef(b.blockId));
@@ -91,10 +92,8 @@ export function parseBlueprintJson(
       error: first ? `${first.path.join('.') || 'blueprint'}: ${first.message}` : 'Invalid ship blueprint schema.',
     };
   }
-  const missing = res.data.blocks.find((b) => !hasBlockDef(b.blockId));
-  if (missing !== undefined) {
-    return { ok: false, error: `Unknown or disabled-mod block ID: ${missing.blockId}` };
-  }
+  const geomErr = validateBlueprintGeometry(res.data.blocks, (id) => (hasBlockDef(id) ? getBlockDef(id) : undefined));
+  if (geomErr !== null) return { ok: false, error: geomErr };
   return { ok: true, blueprint: res.data };
 }
 

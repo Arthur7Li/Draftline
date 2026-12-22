@@ -170,10 +170,10 @@ export function hydrateCampaignSave(
     waypoints: f.waypoints, templateBlueprintIds: f.templateBlueprintIds,
     blueprints: f.blueprintIds.map(lookupBlueprintById),
     activeShipIds: [], x_M: f.x_M, y_M: f.y_M, headingRad: f.headingRad,
-    wpIndex: f.wpIndex, state: f.state, respawnTimerS: f.respawnTimerS, missionType: f.missionType,
+    wpIndex: f.wpIndex, state: f.state === 'active' ? 'dormant' : f.state, respawnTimerS: f.respawnTimerS, missionType: f.missionType,
     targetPortId: f.targetPortId, targetX_M: f.targetX_M, targetY_M: f.targetY_M,
     homePortId: f.homePortId, targetShoalId: f.targetShoalId, harvesterPhase: f.harvesterPhase,
     cargoR: f.cargoR, cargoCapR: f.cargoCapR, convoyManifestR: f.convoyManifestR,
-    flagshipAlive: f.flagshipAlive ?? false, flagshipShipId: null,
+    flagshipAlive: f.flagshipAlive ?? true, flagshipStripped: f.flagshipAlive === false, flagshipShipId: null,
   }));
 }

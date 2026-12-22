@@ -192,3 +192,27 @@ export function hasBlueprintOverlapOrDisconnect(
   }
   return { unknown: false, overlap, disconnected: visited.size !== adjSlots.length };
 }
+
+/** Validates block definitions, full multi-cell grid bounds, overlaps, and connectivity from (0, 0). */
+export function validateBlueprintGeometry(
+  blocks: readonly BlueprintBlock[],
+  lookupDef: (blockId: string) => BlockDef | undefined,
+  maxHalfX = 32,
+  maxHalfY = 24,
+): string | null {
+  for (let i = 0; i < blocks.length; i += 1) {
+    const b = blocks[i];
+    if (b === undefined) continue;
+    const def = lookupDef(b.blockId);
+    if (def === undefined) return `Unknown block: ${b.blockId}`;
+    const { effW, effH } = getRotatedFootprint(def, b.rotation);
+    if (!isFootprintInGridBounds(b.gx, b.gy, effW, effH, maxHalfX, maxHalfY)) {
+      return `Block out of bounds: ${def.name}`;
+    }
+  }
+  const integrity = hasBlueprintOverlapOrDisconnect(blocks, lookupDef);
+  if (integrity.unknown) return 'Unknown block in blueprint';
+  if (integrity.overlap) return 'Overlapping multi-cell blocks';
+  if (integrity.disconnected) return 'Disconnected blocks (must connect to core)';
+  return null;
+}

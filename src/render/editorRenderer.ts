@@ -205,9 +205,13 @@ export class EditorRenderer {
 
     // Hover / Mirror / Rect / Stamp Ghosts
     if (ui.hasHover && editor.bindingMode) {
-      const cx = ui.hoverGx * CELL_SIZE_M;
-      const cy = ui.hoverGy * CELL_SIZE_M;
-      g.rect(cx - halfM, cy - halfM, CELL_SIZE_M, CELL_SIZE_M);
+      const blk = editor.getBlockAtCell(ui.hoverGx, ui.hoverGy);
+      if (blk !== undefined) {
+        const geo = getSlotLocalGeometry(blk.gx, blk.gy, getBlockDef(blk.blockId), blk.rotation);
+        g.rect(geo.localX_M - geo.halfW_M, geo.localY_M - geo.halfH_M, geo.halfW_M * 2, geo.halfH_M * 2);
+      } else {
+        g.rect(ui.hoverGx * CELL_SIZE_M - halfM, ui.hoverGy * CELL_SIZE_M - halfM, CELL_SIZE_M, CELL_SIZE_M);
+      }
       g.stroke({ width: 0.16, color: 0xfacc15, alpha: 0.95 });
     } else if (ui.hasHover && ui.rectMode !== 'select') {
       const erasing = ui.rectMode === 'erase';

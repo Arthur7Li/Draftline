@@ -266,6 +266,7 @@ export function stepShipTurrets(
     const isAntiShipHoming = weapon.projectileStyle === 'missile' || weapon.projectileStyle === 'hypersonic' || weapon.projectileStyle === 'torpedo';
     const tgtShip = isAntiShipHoming ? ordnanceTargetId : undefined;
     if (slot.rippleRemaining > 0) {
+      if ((weapon.antiMissileOnly && !intercepted) || (friendlyFire && ship.aiControlled && ship.aiMem.ffHoldFire) || (!weapon.omniFire && remainingErr > FIRE_ALIGNMENT_TOL_RAD * 2)) { slot.rippleRemaining = 0; continue; }
       slot.rippleTimerS -= dt;
       if (slot.rippleTimerS <= 0) {
         emitWeaponSalvo(ship, wx, wy, slot.turretAngleRad, weapon, prng, onSpawnProjectile, lockedProjId, tgtShip, slot.rippleIndex);

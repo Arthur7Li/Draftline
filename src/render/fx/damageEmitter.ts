@@ -1,6 +1,7 @@
 import type { GraphicsQuality } from '../../schemas/graphicsSettings';
 import { FIXED_DT } from '../../sim/constants';
 import type { ReadonlyWorldState } from '../../sim/worldTypes';
+import { isCircleVisible, isPointVisible, type CameraBounds } from '../cameraBounds';
 import type { FxSystem } from './fxSystem';
 
 interface EmitterProfile {
@@ -44,7 +45,7 @@ export class DamageEmitter {
     this.debrisCursor = 0;
   }
 
-  step(state: ReadonlyWorldState, alpha: number, fxSystem: FxSystem): void {
+  step(state: ReadonlyWorldState, alpha: number, fxSystem: FxSystem, camBounds?: CameraBounds): void {
     const simTimeS = state.simTimeS;
     if (this.lastSimTimeS < 0 || simTimeS < this.lastSimTimeS) {
       if (simTimeS < this.lastSimTimeS) this.resetCaches();
@@ -62,13 +63,13 @@ export class DamageEmitter {
     this.damageAccumS += dtSim;
     if (this.damageAccumS >= prof.damageIntervalS) {
       this.damageAccumS %= prof.damageIntervalS;
-      this.emitDamagedShips(state, lagS, prof.damageCap, fxSystem);
+      this.emitDamagedShips(state, lagS, prof.damageCap, fxSystem, camBounds);
     }
 
     this.bubbleAccumS += dtSim;
     if (this.bubbleAccumS >= prof.bubbleIntervalS) {
       this.bubbleAccumS %= prof.bubbleIntervalS;
-      this.emitSinkingDebris(state, lagS, prof.bubbleCap, fxSystem);
+      this.emitSinkingDebris(state, lagS, prof.bubbleCap, fxSystem, camBounds);
     }
   }
 
@@ -77,6 +78,7 @@ export class DamageEmitter {
     lagS: number,
     cap: number,
     fxSystem: FxSystem,
+    camBounds?: CameraBounds,
   ): void {
     const shipCount = state.ships.length;
     if (shipCount === 0) return;
@@ -88,6 +90,7 @@ export class DamageEmitter {
       if (ship === undefined) continue;
       const drawX = ship.x_M - ship.vx_MS * lagS;
       const drawY = ship.y_M - ship.vy_MS * lagS;
+      if (camBounds !== undefined && !isCircleVisible(camBounds, drawX, drawY, 32)) continue;
       const drawRot = ship.rotationRad - ship.angvelRadS * lagS;
       const cos = Math.cos(drawRot);
       const sin = Math.sin(drawRot);
@@ -111,6 +114,7 @@ export class DamageEmitter {
     lagS: number,
     cap: number,
     fxSystem: FxSystem,
+    camBounds?: CameraBounds,
   ): void {
     const debrisCount = state.debris.length;
     if (debrisCount === 0) return;
@@ -120,7 +124,10 @@ export class DamageEmitter {
       const idx = (this.debrisCursor + stepIdx) % debrisCount;
       const chunk = state.debris[idx];
       if (chunk === undefined || chunk.fadeAlpha >= 0.94) continue;
-      fxSystem.emitDebrisBubble(chunk.x_M - chunk.vx_MS * lagS, chunk.y_M - chunk.vy_MS * lagS);
+      const cx = chunk.x_M - chunk.vx_MS * lagS;
+      const cy = chunk.y_M - chunk.vy_MS * lagS;
+      if (camBounds !== undefined && !isPointVisible(camBounds, cx, cy)) continue;
+      fxSystem.emitDebrisBubble(cx, cy);
       emitted += 1;
     }
     this.debrisCursor = (this.debrisCursor + 1) % debrisCount;

@@ -9,7 +9,7 @@ export interface QualityProfile {
 }
 
 export const QUALITY_PROFILES: Readonly<Record<GraphicsQuality, QualityProfile>> = {
-  low: { particleCap: 600, wakeSamples: 40, shadowBlur: false, waterOctaves: 2, shakeScale: 0 },
-  medium: { particleCap: 1500, wakeSamples: 80, shadowBlur: true, waterOctaves: 3, shakeScale: 1 },
-  high: { particleCap: 3000, wakeSamples: 120, shadowBlur: true, waterOctaves: 4, shakeScale: 1 },
+  low: { particleCap: 450, wakeSamples: 32, shadowBlur: false, waterOctaves: 2, shakeScale: 0 },
+  medium: { particleCap: 900, wakeSamples: 52, shadowBlur: false, waterOctaves: 3, shakeScale: 1 },
+  high: { particleCap: 1800, wakeSamples: 76, shadowBlur: true, waterOctaves: 4, shakeScale: 1 },
 };

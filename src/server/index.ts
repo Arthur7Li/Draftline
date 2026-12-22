@@ -29,7 +29,10 @@ const server = new CoopRealmServer({
 const bound = await server.start();
 console.log(`[CoopRealm] Listening on http://${bound.host}:${bound.port} (WS /ws, hibernating=${server.isHibernating()})`);
 
+let stopping = false;
 const shutdown = async (signal: string) => {
+  if (stopping) return;
+  stopping = true;
   console.log(`[CoopRealm] ${signal} received — saving Realm & shutting down...`);
   await server.stop();
   process.exit(0);

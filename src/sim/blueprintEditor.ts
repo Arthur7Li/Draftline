@@ -196,9 +196,9 @@ export class BlueprintEditor {
   }
 
   resolvePlacementRotation(gx: number, gy: number): BlockRotation {
-    if (!this.autoFair || this.manualRotOverride) return this.brushRotation;
-    return computeSmartBlockRotation(this.cells, gx, gy, this.activeBlockId, this.brushRotation);
+    return !this.autoFair || this.manualRotOverride ? this.brushRotation : computeSmartBlockRotation(this.cells, gx, gy, this.activeBlockId, this.brushRotation, this.occupancy);
   }
+  getBlockAtCell(gx: number, gy: number): BlueprintBlock | undefined { const k = this.occupancy.get(packGridCoord(gx, gy)); return k !== undefined ? this.cells.get(k) : undefined; }
   private applyMirroredPlacement(ax: number, ay: number, blockId: string, rot: BlockRotation, fireGroup?: WeaponGroup): number {
     const def = getBlockDef(blockId); const { effW, effH } = getRotatedFootprint(def, rot);
     if (!canPlaceMultiCell(ax, ay, effW, effH, this.mirrorSymmetry, DRY_MAX_GX, DRY_MAX_GY)) return 0;
@@ -291,7 +291,7 @@ export class BlueprintEditor {
     if (removed > 0) this.emitChange(true); this.commitStroke(); return removed;
   }
   computePreview(gx: number, gy: number, rectStart?: { readonly gx: number; readonly gy: number }, erasing = false): PreviewGhostBlock[] {
-    return computeDrydockPreview(this.cells, this.activeBlockId, this.brushRotation, this.autoFair, this.manualRotOverride, this.mirrorSymmetry, this.stampActive, this.clipboard, gx, gy, rectStart, erasing);
+    return computeDrydockPreview(this.cells, this.activeBlockId, this.brushRotation, this.autoFair, this.manualRotOverride, this.mirrorSymmetry, this.stampActive, this.clipboard, gx, gy, rectStart, erasing, this.occupancy);
   }
   buildLaunchBlueprint(): ShipBlueprint { const n = this.shipName.trim() || 'Custom Vessel'; return buildValidatedBlueprint(sanitizeSlugId(n), n, this.cells, true, this.analysis.connectedCoords); }
   toDraftBlueprint(): ShipBlueprint { const n = this.shipName.trim() || 'Custom Vessel'; return buildValidatedBlueprint(sanitizeSlugId(n), n, this.cells, false, this.analysis.connectedCoords); }

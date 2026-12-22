@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { ReadonlyPortView } from '../sim/worldTypes';
 import { CicBadge } from './theme/CicBadge';
@@ -12,6 +13,11 @@ interface CoopRespawnModalProps {
 
 export function CoopRespawnModal({ ports, onRespawnAtPort, onOpenDrydock }: CoopRespawnModalProps) {
   const alliedPorts = ports.filter((p) => p.faction === 'player');
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.code === 'KeyB' && !e.repeat) { e.preventDefault(); onOpenDrydock(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onOpenDrydock]);
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs">

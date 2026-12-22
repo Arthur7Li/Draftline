@@ -224,13 +224,16 @@ export class Ship {
     this.body.setLinvel(prev.body.linvel(), true); this.body.setAngvel(prev.body.angvel(), true);
     this.regrowth.cooldownS = prev.regrowth.cooldownS; this.regrowth.stepTimerS = prev.regrowth.stepTimerS;
     const prevByCoord = new Map<number, ShipSlot>();
-    for (let i = 0; i < prev.slots.length; i += 1) { const ps = prev.slots[i]; if (ps !== undefined) prevByCoord.set(packGridCoord(ps.gx, ps.gy), ps); }
+    for (const ps of prev.slots) forEachOccupiedCell(ps.gx, ps.gy, ps.effW, ps.effH, (cx, cy) => prevByCoord.set(packGridCoord(cx, cy), ps));
     for (let i = this.slots.length - 1; i >= 0; i -= 1) {
       const slot = this.slots[i]; if (slot === undefined) continue;
-      const match = prevByCoord.get(packGridCoord(slot.gx, slot.gy));
-      if (match === undefined) continue;
-      if (!match.alive && i !== 0) this.detachSlotCollider(i);
-      else if (match.hp < match.def.maxHp) slot.hp = Math.max(1, Math.min(slot.def.maxHp, (match.hp / match.def.maxHp) * slot.def.maxHp));
+      let anyDead = false; let minRatio = 1;
+      forEachOccupiedCell(slot.gx, slot.gy, slot.effW, slot.effH, (cx, cy) => {
+        const m = prevByCoord.get(packGridCoord(cx, cy));
+        if (m !== undefined) { if (!m.alive) anyDead = true; else if (m.hp < m.def.maxHp) minRatio = Math.min(minRatio, m.hp / m.def.maxHp); }
+      });
+      if (anyDead && i !== 0) this.detachSlotCollider(i);
+      else if (minRatio < 1) slot.hp = Math.max(1, Math.min(slot.def.maxHp, minRatio * slot.def.maxHp));
     }
     this.pruneUnreachableSlots(); this.recomputeMassProperties(); this.bumpHullRevision();
   }

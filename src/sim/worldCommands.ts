@@ -1,9 +1,13 @@
+import { getBlockDef, hasBlockDef } from '../data/blocks';
 import type { ArenaScenarioId } from '../data/arenaScenarios';
 import { ALL_MANUAL_GROUPS_MASK } from '../data/weaponGroups';
 import { ShipBlueprintSchema, type ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignDirector, CampaignWorldHost } from './campaignDirector';
 import type { SimCommand } from './commands';
+import { validateBlueprintGeometry } from './footprint';
 import { respawnSandboxTargets, spawnSkirmishWave, type SandboxHost } from './sandbox';
+
+const lookupDef = (id: string) => (hasBlockDef(id) ? getBlockDef(id) : undefined);
 
 export interface WorldCommandHost extends Omit<SandboxHost, 'spawnShip'>, CampaignWorldHost {
   setPaused(paused: boolean): void;
@@ -81,6 +85,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'replace_flagship': {
       const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      if (validateBlueprintGeometry(bp.blocks, lookupDef) !== null) break;
       const dir = host.getCampaignDirector();
       dir?.updateDockedPort(host);
       const prev = host.getFlagship();
@@ -109,6 +114,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'spawn_blueprint_ship': {
       const bp = ShipBlueprintSchema.parse(cmd.blueprint);
+      if (validateBlueprintGeometry(bp.blocks, lookupDef) !== null) break;
       const prng = host.getPrng();
       const isPlayer = cmd.faction === 'player';
       const x = isPlayer ? prng.nextRange(-125, -85) : prng.nextRange(85, 125);
@@ -171,7 +177,7 @@ export function executeWorldCommand(host: WorldCommandHost, cmd: SimCommand): vo
     }
     case 'set_target_lock': {
       const flagship = host.getFlagship();
-      if (flagship !== null) {
+      if (flagship !== null && !flagship.aiControlled) {
         if (cmd.targetShipId === null) flagship.lockedTargetShipId = null;
         else if (host.getShips().some((s) => s.id === cmd.targetShipId && s.faction !== flagship.faction)) {
           flagship.lockedTargetShipId = cmd.targetShipId;

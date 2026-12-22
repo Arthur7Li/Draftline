@@ -120,16 +120,24 @@ export function stepShipRegrowth(
 
   const effDt = dt * (1 + Math.min(0.8, regrowBonus));
   let repairedAlive = false;
+  let visualBucketChanged = false;
   if (hasDamagedAlive) {
     for (let i = 0; i < slots.length; i += 1) {
       const slot = slots[i];
       if (slot !== undefined && slot.alive && slot.hp < slot.def.maxHp) {
+        const oldBucket = Math.floor((slot.hp / slot.def.maxHp) * 5);
         slot.hp = Math.min(slot.def.maxHp, slot.hp + slot.def.maxHp * 0.14 * effDt);
-        if (slot.hp >= slot.def.maxHp) slot.justRegrewS = 0.25;
+        const newBucket = Math.floor((slot.hp / slot.def.maxHp) * 5);
+        if (slot.hp >= slot.def.maxHp) {
+          slot.justRegrewS = 0.25;
+          visualBucketChanged = true;
+        } else if (newBucket !== oldBucket) {
+          visualBucketChanged = true;
+        }
         repairedAlive = true;
       }
     }
-    if (repairedAlive) host.bumpHullRevision();
+    if (visualBucketChanged) host.bumpHullRevision();
   }
 
   let regrewAny = false;

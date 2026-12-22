@@ -7,13 +7,25 @@ import { isLineOfFireBlockedByAlly } from './turrets';
 import type { ReadonlyObstacleView } from './worldTypes';
 
 export interface PdAssignment {
-  readonly aimX: number;
-  readonly aimY: number;
-  readonly targetProjId: number;
+  aimX: number;
+  aimY: number;
+  targetProjId: number;
 }
 
 const committedDmgBuf = new Map<number, number>();
 const threatBuf = { ttca: 0, missM: 0, dist: 0 };
+const ZERO_VEL = { x: 0, y: 0 };
+const POINT_SCRATCH = { x: 0, y: 0 };
+const pdAssignPool: PdAssignment[] = [];
+let pdPoolIdx = 0;
+
+function allocPdAssign(aimX: number, aimY: number, targetProjId: number): PdAssignment {
+  let slot = pdAssignPool[pdPoolIdx];
+  if (slot === undefined) { slot = { aimX, aimY, targetProjId }; pdAssignPool.push(slot); }
+  else { slot.aimX = aimX; slot.aimY = aimY; slot.targetProjId = targetProjId; }
+  pdPoolIdx += 1;
+  return slot;
+}
 
 /**
  * Exact quadratic ballistic intercept solver for |P + V*t| = s*t.
@@ -137,6 +149,7 @@ export function assignShipPdTargets(
   out.clear();
   if (activeProjectiles === undefined || activeProjectiles.length === 0) return;
   committedDmgBuf.clear();
+  pdPoolIdx = 0;
 
   for (let i = 0; i < activeProjectiles.length; i += 1) {
     const p = activeProjectiles[i];
@@ -166,7 +179,9 @@ export function assignShipPdTargets(
     const airCapable = canWeaponInterceptAir(w);
     const maxRangeM = w.muzzleSpeed_MS * w.lifetimeS * 0.95;
     const maxRangeSq = maxRangeM * maxRangeM;
-    const inheritVel = isSam ? { x: 0, y: 0 } : ship.body.velocityAtPoint({ x: wx, y: wy });
+    POINT_SCRATCH.x = wx;
+    POINT_SCRATCH.y = wy;
+    const inheritVel = isSam ? ZERO_VEL : ship.body.velocityAtPoint(POINT_SCRATCH);
     const areaR = w.areaDefenseRange_M ?? (isSam ? 95 : 0);
 
     let bestScore = Infinity;
@@ -208,9 +223,12 @@ export function assignShipPdTargets(
     }
 
     if (bestId >= 0) {
-      out.set(i, { aimX: bestAimX, aimY: bestAimY, targetProjId: bestId });
-      const estDmg = isSam ? w.damage * w.burstCount : w.damage * Math.min(3, Math.max(1, w.salvoCount));
-      committedDmgBuf.set(bestId, (committedDmgBuf.get(bestId) ?? 0) + estDmg);
+      out.set(i, allocPdAssign(bestAimX, bestAimY, bestId));
+      const canCommit = slot.weaponCooldownS <= 0.15 || slot.burstRemaining > 0 || slot.rippleRemaining > 0;
+      if (canCommit) {
+        const estDmg = isSam ? w.damage * w.burstCount : w.damage * Math.min(3, Math.max(1, w.salvoCount));
+        committedDmgBuf.set(bestId, (committedDmgBuf.get(bestId) ?? 0) + estDmg);
+      }
     }
   }
 }

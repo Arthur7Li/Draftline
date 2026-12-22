@@ -137,8 +137,9 @@ export class InputController {
       return;
     }
     if (event.code === 'KeyG' && !event.repeat) {
-      const currentlyAi = this.world.getState().flagship?.aiControlled ?? false;
-      this.world.enqueueCommand({ type: 'set_flagship_ai', enabled: !currentlyAi });
+      const st = this.world.getState();
+      this.world.enqueueCommand({ type: 'set_flagship_ai', enabled: !(st.flagship?.aiControlled ?? false) });
+      if (st.paused) this.world.drainCommands();
       return;
     }
     if (event.code === 'KeyX' && !event.repeat) {
@@ -155,6 +156,7 @@ export class InputController {
       event.preventDefault();
       if (event.shiftKey) {
         this.world.enqueueCommand({ type: 'set_target_lock', targetShipId: null });
+        if (this.world.getState().paused) this.world.drainCommands();
         return;
       }
       const st = this.world.getState();
@@ -181,6 +183,7 @@ export class InputController {
         }
       }
       this.world.enqueueCommand({ type: 'set_target_lock', targetShipId: bestId === fs.lockedTargetShipId ? null : bestId });
+      if (st.paused) this.world.drainCommands();
       return;
     }
     if (event.code === 'KeyP' && !event.repeat && this.world.coop !== undefined) {

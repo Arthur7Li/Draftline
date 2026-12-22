@@ -181,7 +181,7 @@ export function Hud({
                 <CicMeter ratio={snap.ship.totalCount > 0 ? snap.ship.aliveCount / snap.ship.totalCount : 0} tone={snap.ship.aliveCount < snap.ship.totalCount * 0.5 ? 'warn' : 'ok'} className="mt-1.5" />
                 <HudWeaponGroups
                   groups={snap.ship.weaponGroups} fireGroupsMask={snap.ship.fireGroupsMask} countermeasures={snap.ship.countermeasures} lockedTargetName={snap.ship.lockedTargetName} rangeRingsEnabled={snap.rangeRingsEnabled}
-                  onDeployCountermeasures={() => { world.enqueueCommand({ type: 'deploy_countermeasures' }); refresh(); }} onClearTargetLock={() => { world.enqueueCommand({ type: 'set_target_lock', targetShipId: null }); refresh(); }} onToggleRangeRings={() => { sceneRenderer.toggleRangeRings(); refresh(); }}
+                  onDeployCountermeasures={() => { world.enqueueCommand({ type: 'deploy_countermeasures' }); if (world.getState().paused) world.drainCommands(); refresh(); }} onClearTargetLock={() => { world.enqueueCommand({ type: 'set_target_lock', targetShipId: null }); if (world.getState().paused) world.drainCommands(); refresh(); }} onToggleRangeRings={() => { sceneRenderer.toggleRangeRings(); refresh(); }}
                 />
               </div>
             ) : (

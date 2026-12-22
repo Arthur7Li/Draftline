@@ -1,3 +1,4 @@
+import { hasBlockDef } from '../data/blocks';
 import { getPortTypeSpec } from '../data/portSpecs';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CoopPlayerIdentity, CoopPlayerPublicView, SavedCoopPlayerProfile } from '../schemas/coop';
@@ -72,7 +73,9 @@ export class CoopPlayerManager {
       const safePort = unsafe ? findNearestAlliedPort(host.getPorts(), rec.lastPos.x_M, rec.lastPos.y_M) : null;
       const sx = safePort !== null ? safePort.x_M : rec.lastPos.x_M;
       const sy = safePort !== null ? safePort.y_M : rec.lastPos.y_M;
-      const ship = host.spawnShip(rec.blueprint, sx, sy, rec.lastPos.rotRad, 'player', false, 1);
+      const shipBp = rec.blueprint.blocks.every((b) => hasBlockDef(b.blockId)) ? rec.blueprint : defaultBp;
+      rec.blueprint = shipBp;
+      const ship = host.spawnShip(shipBp, sx, sy, rec.lastPos.rotRad, 'player', false, 1);
       applySavedDamageIfMatch(ship, rec.savedSlotHp);
       rec.flagshipId = ship.id; this.shipToOwner.set(ship.id, rec.playerId);
       this.spawnPersonalEscorts(rec, host, { x: sx, y: sy }, rec.lastPos.rotRad);
@@ -130,7 +133,7 @@ export class CoopPlayerManager {
     const rec = this.players.get(playerId);
     if (rec === undefined || !rec.online || rec.inDrydock || rec.flagshipId === null) return;
     const ship = host.findShip(rec.flagshipId);
-    if (ship === null) return;
+    if (ship === null || ship.aiControlled) return;
     ship.throttleInput = Math.max(-1, Math.min(1, throttle)); ship.turnInput = Math.max(-1, Math.min(1, turn));
     ship.aimWorldX_M = aimX; ship.aimWorldY_M = aimY; ship.fireGroupsMask = fireMask & 0b111;
   }
@@ -183,11 +186,13 @@ export class CoopPlayerManager {
     const ports = host.getPorts();
     const chosen = portId !== undefined ? ports.find((p) => p.id === portId && p.faction === 'player') : undefined;
     const pt = chosen !== undefined ? { x_M: chosen.x_M, y_M: chosen.y_M } : findNearestAlliedPort(ports, rec.lastDeathPos.x_M, rec.lastDeathPos.y_M);
+    const dockedPort = chosen ?? ports.find((p) => p.faction === 'player' && Math.hypot(p.x_M - pt.x_M, p.y_M - pt.y_M) <= p.radius_M);
     const next = host.spawnShip(chosenBp, pt.x_M, pt.y_M, 0, 'player', false, 1);
     rec.flagshipId = next.id; rec.flagshipAlive = true; this.shipToOwner.set(next.id, rec.playerId);
+    rec.dockedPortId = dockedPort?.id ?? null; rec.dockedPortName = dockedPort?.name ?? null;
     if (rec.escortShipIds.length === 0 && rec.savedEscortBlueprints.length > 0) this.spawnPersonalEscorts(rec, host, { x: pt.x_M, y: pt.y_M }, 0);
     else recallPlayerEscorts(rec, host, pt.x_M, pt.y_M);
-    host.getProgression().pushToast(`${rec.callsign} launched at ${chosen?.name ?? 'Allied Port'}`, 'info', simTimeS);
+    host.getProgression().pushToast(`${rec.callsign} launched at ${dockedPort?.name ?? 'Allied Port'}`, 'info', simTimeS);
     return true;
   }
 

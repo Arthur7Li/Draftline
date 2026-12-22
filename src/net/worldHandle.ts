@@ -2,7 +2,9 @@ import { DEFAULT_ARENA_SCENARIO_ID, type ArenaScenarioId } from '../data/arenaSc
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { CampaignSave } from '../schemas/campaignSave';
 import type { CoopPingKind, CoopRealmSave } from '../schemas/coop';
+import { getBlockDef, hasBlockDef } from '../data/blocks';
 import { computeBlueprintPoints } from '../sim/blueprintStats';
+import { validateBlueprintGeometry } from '../sim/footprint';
 import type { SimCommand } from '../sim/commands';
 import type { World } from '../sim/world';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
@@ -93,6 +95,8 @@ export class CoopWorldAdapter implements GameWorldHandle {
     const prog = st.progression;
     if (prog === null) return { ok: true, reason: null };
 
+    const geomErr = validateBlueprintGeometry(bp.blocks, (id) => (hasBlockDef(id) ? getBlockDef(id) : undefined));
+    if (geomErr !== null) return { ok: false, reason: geomErr };
     const pts = computeBlueprintPoints(bp);
     if (pts > prog.pCap) {
       return { ok: false, reason: `Blueprint ${pts} P exceeds Fleet P-Cap (${prog.pCap} P)` };

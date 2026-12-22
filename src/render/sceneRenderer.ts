@@ -30,8 +30,8 @@ export class SceneRenderer {
   private readonly viewport: Viewport;
   private readonly terrainShadowLayer = new Container();
   private readonly shipShadowLayer = new Container();
-  private readonly terrainBlurFilter = new BlurFilter({ strength: 5, quality: 1, resolution: 0.5 });
-  private readonly shipBlurFilter = new BlurFilter({ strength: 4, quality: 1, resolution: 0.5 });
+  private readonly terrainBlurFilter = new BlurFilter({ strength: 5, quality: 1, resolution: 0.25 });
+  private readonly shipBlurFilter = new BlurFilter({ strength: 4, quality: 1, resolution: 0.25 });
   readonly waterMesh: WaterMesh;
   readonly terrainRenderer: TerrainRenderer;
   readonly wakeRenderer: WakeRenderer;
@@ -235,12 +235,12 @@ export class SceneRenderer {
     this.terrainRenderer.render(state, this.camBounds);
     this.wakeRenderer.render(state, effectiveAlpha, this.camBounds);
     this.oilSlickRenderer.render(state.simTimeS);
-    this.trailRenderer.render(state);
-    this.shipRenderer.render(state, effectiveAlpha);
-    this.damageEmitter.step(state, effectiveAlpha, this.fxSystem);
+    this.trailRenderer.render(state, this.camBounds);
+    this.shipRenderer.render(state, effectiveAlpha, this.camBounds);
+    this.damageEmitter.step(state, effectiveAlpha, this.fxSystem, this.camBounds);
     this.fxSystem.step(state.simTimeS);
-    this.combatRenderer.render(state, effectiveAlpha);
-    this.tacticalOverlay.render(state, renderCam, effectiveAlpha);
+    this.combatRenderer.render(state, effectiveAlpha, this.camBounds);
+    this.tacticalOverlay.render(state, renderCam, effectiveAlpha, this.camBounds);
     this.coopOverlayRenderer.render(state, renderCam, coopOverlay ?? null);
     this.weatherOverlay.render(
       this.envState,

@@ -3,6 +3,7 @@ import { EXAMPLE_MOD_PACK } from '../../src/mods/exampleModPack';
 import { applyActiveModPacks, resetActiveMods } from '../../src/mods/modLoader';
 import { DEFAULT_CAMPAIGN_CONFIG } from '../../src/schemas/campaign';
 import { CampaignSaveSchema } from '../../src/schemas/campaignSave';
+import { CampaignProgression } from '../../src/sim/campaignProgression';
 import { initRapier } from '../../src/sim/rapier';
 import { World } from '../../src/sim/world';
 
@@ -207,5 +208,29 @@ describe('Campaign Save/Load Round-Trip & Rival Grand Armada Victory Loop', () =
     const restoredDead = new World({ campaignSave: CampaignSaveSchema.parse(deadSaveRaw) });
     expect(restoredDead.getFlagship()).toBeNull();
     restoredDead.dispose();
+  });
+
+  it('re-unlocks 0 C faction starter blocks on importState and preserves stripped/active fleets on hydrate', () => {
+    const prog = new CampaignProgression('coalition');
+    const saved = prog.exportState();
+    const strippedUnlocked = saved.unlockedBlockIds.filter((id) => id !== 'coalition:chaff_decoy');
+    prog.importState({ ...saved, unlockedBlockIds: strippedUnlocked });
+    expect(prog.isBlockUnlocked('coalition:chaff_decoy')).toBe(true);
+
+    const world = new World({ mode: 'campaign', difficulty: 'casual', campaign: { ...DEFAULT_CAMPAIGN_CONFIG, seed: 778899, worldSizeKm: 3.5, islandScale: 0 } });
+    try {
+      const save = world.exportCampaignSave('slot_hyd', 'Hydrate', [])!;
+      const modified = CampaignSaveSchema.parse({
+        ...save,
+        fleets: save.fleets.map((f, idx) => idx === 0 ? { ...f, state: 'active', flagshipAlive: false, x_M: 1200, y_M: 1200 } : f),
+      });
+      const restored = new World({ campaignSave: modified });
+      try {
+        const f0 = restored.getCampaignDirector()!.getFleets()[0]!;
+        expect(f0.state).toBe('dormant');
+        expect(f0.flagshipAlive).toBe(false);
+        expect(f0.flagshipStripped).toBe(true);
+      } finally { restored.dispose(); }
+    } finally { world.dispose(); }
   });
 });

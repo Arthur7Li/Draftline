@@ -82,12 +82,16 @@ export function DevConsolePanel({
       </dl>
 
       <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-        <CicButton variant="primary" size="xs" onClick={onTogglePause}>
-          {snap.paused ? 'Resume Sim' : 'Pause Sim'}
-        </CicButton>
-        <CicButton variant="secondary" size="xs" onClick={onStepOnce}>
-          Step +1 Tick
-        </CicButton>
+        {snap.mode !== 'coop' && (
+          <>
+            <CicButton variant="primary" size="xs" onClick={onTogglePause}>
+              {snap.paused ? 'Resume Sim' : 'Pause Sim'}
+            </CicButton>
+            <CicButton variant="secondary" size="xs" onClick={onStepOnce}>
+              Step +1 Tick
+            </CicButton>
+          </>
+        )}
         <CicButton
           variant={snap.debugEnabled ? 'ok' : 'ghost'}
           size="xs"
@@ -95,8 +99,8 @@ export function DevConsolePanel({
         >
           Vectors (F1): {snap.debugEnabled ? 'ON' : 'OFF'}
         </CicButton>
-        <CicButton variant="secondary" size="xs" onClick={onRepair}>
-          Instant Repair
+        <CicButton variant="secondary" size="xs" disabled={snap.mode !== 'arena' && snap.dockedPortName === null} onClick={onRepair}>
+          {snap.mode === 'arena' ? 'Instant Repair' : 'Dock Repair'}
         </CicButton>
         {snap.mode === 'arena' && (
           <CicButton variant="warn" size="xs" onClick={onSpawnWave} className="col-span-2">

@@ -58,29 +58,34 @@ function fillCellPolygon(
 
 function drawCellCamo(
   ctx: GraphicsContext,
-  slot: HullSlotInput,
+  shape: HullSlotInput['def']['shape'],
+  rotation: HullSlotInput['rotation'],
+  gx: number,
+  gy: number,
+  cx: number,
+  cy: number,
   theme: FactionVisualTheme,
   halfM: number,
 ): void {
   if (theme.camo === 'none') return;
   const altColor = theme.camoAlt ?? theme.deck;
 
-  if (slot.def.shape === 'wedge') {
-    const tone = camoTone(slot.gx, slot.gy, 0, theme.camo);
+  if (shape === 'wedge') {
+    const tone = camoTone(gx, gy, 0, theme.camo);
     if (tone === 0) return;
-    fillCellPolygon(ctx, 'wedge', slot.rotation, slot.localX_M, slot.localY_M, halfM);
+    fillCellPolygon(ctx, 'wedge', rotation, cx, cy, halfM);
     ctx.fill({ color: tone === 1 ? altColor : theme.deck, alpha: tone === 1 ? 0.65 : 0.55 });
     return;
   }
 
   if (theme.camo === 'splinter') {
-    const t0 = camoTone(slot.gx, slot.gy, 0, 'splinter');
-    const t1 = camoTone(slot.gx, slot.gy, 1, 'splinter');
-    const flip = ((slot.gx + slot.gy) & 1) !== 0;
-    const x0 = slot.localX_M - halfM;
-    const y0 = slot.localY_M - halfM;
-    const x1 = slot.localX_M + halfM;
-    const y1 = slot.localY_M + halfM;
+    const t0 = camoTone(gx, gy, 0, 'splinter');
+    const t1 = camoTone(gx, gy, 1, 'splinter');
+    const flip = ((gx + gy) & 1) !== 0;
+    const x0 = cx - halfM;
+    const y0 = cy - halfM;
+    const x1 = cx + halfM;
+    const y1 = cy + halfM;
     if (t0 !== 0) {
       ctx.poly(flip ? [x0, y0, x1, y0, x0, y1] : [x0, y0, x1, y0, x1, y1]);
       ctx.fill({ color: t0 === 1 ? altColor : theme.deck, alpha: t0 === 1 ? 0.65 : 0.55 });
@@ -95,14 +100,9 @@ function drawCellCamo(
   const subSize = halfM;
   for (let sx = 0; sx < 2; sx += 1) {
     for (let sy = 0; sy < 2; sy += 1) {
-      const tone = camoTone(slot.gx, slot.gy, sx * 2 + sy, theme.camo);
+      const tone = camoTone(gx, gy, sx * 2 + sy, theme.camo);
       if (tone === 0) continue;
-      ctx.rect(
-        slot.localX_M - halfM + sx * subSize,
-        slot.localY_M - halfM + sy * subSize,
-        subSize,
-        subSize,
-      );
+      ctx.rect(cx - halfM + sx * subSize, cy - halfM + sy * subSize, subSize, subSize);
       ctx.fill({ color: tone === 1 ? altColor : theme.deck, alpha: tone === 1 ? 0.62 : 0.5 });
     }
   }
@@ -164,7 +164,9 @@ export function buildHullContext(
     const baseColor = slot.def.category === 'armor' || slot.def.category === 'core' ? theme.deck : theme.hullBase;
     fillCellPolygon(ctx, slot.def.shape, slot.rotation, slot.localX_M, slot.localY_M, ew * halfM + 0.015, eh * halfM + 0.015);
     ctx.fill({ color: baseColor, alpha: 0.98 });
-    if (ew === 1 && eh === 1) drawCellCamo(ctx, slot, theme, fillHalf);
+    for (let dx = 0; dx < ew; dx += 1) for (let dy = 0; dy < eh; dy += 1) {
+      drawCellCamo(ctx, slot.def.shape, slot.rotation, slot.gx + dx, slot.gy + dy, (slot.gx + dx) * CELL_SIZE_M, (slot.gy + dy) * CELL_SIZE_M, theme, fillHalf);
+    }
   }
 
   // 2. Deck emblems & weapon bases (scaled per multi-cell footprint)

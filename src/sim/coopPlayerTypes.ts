@@ -1,3 +1,4 @@
+import { hasBlockDef } from '../data/blocks';
 import { getPortTypeSpec, PORT_CONVOY_BONUS_PER_STACK } from '../data/portSpecs';
 import type { ShipBlueprint } from '../schemas/blueprint';
 import type { DifficultyMode } from '../schemas/campaign';
@@ -55,7 +56,7 @@ export function spawnSavedPersonalEscorts(
   rec.escortShipIds.length = 0;
   for (let i = 0; i < Math.min(cap, rec.savedEscortBlueprints.length); i += 1) {
     const bp = rec.savedEscortBlueprints[i];
-    if (bp === undefined) continue;
+    if (bp === undefined || !bp.blocks.every((b) => hasBlockDef(b.blockId))) continue;
     const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
     const rank = Math.floor(i / 2) + 1;
     const es = host.spawnShip(bp, fPos.x + Math.cos(rot) * (-24 * rank) - Math.sin(rot) * (24 * side * rank), fPos.y + Math.sin(rot) * (-24 * rank) + Math.cos(rot) * (24 * side * rank), rot, 'player', true, side);
@@ -64,6 +65,8 @@ export function spawnSavedPersonalEscorts(
     rec.escortShipIds.push(es.id);
     shipToOwner.set(es.id, rec.playerId);
   }
+  rec.savedEscortBlueprints.length = 0;
+  rec.savedEscortSlotHp.length = 0;
 }
 
 export function buildCoopPlayerPublicViews(
@@ -200,6 +203,7 @@ export function executeFastTransit(rec: CoopPlayerRecord, portId: string, host: 
     host.getProgression().pushToast('Cannot Fast-Transit while enemy is within 220 m!', 'warn', simTimeS); return false;
   }
   ship.body.setTranslation({ x: port.x_M, y: port.y_M }, true); ship.body.setLinvel({ x: 0, y: 0 }, true); ship.body.setAngvel(0, true);
+  rec.dockedPortId = port.id; rec.dockedPortName = port.name;
   recallPlayerEscorts(rec, host, port.x_M, port.y_M);
   host.getProgression().pushToast(`${rec.callsign} transited to ${port.name}`, 'info', simTimeS);
   return true;

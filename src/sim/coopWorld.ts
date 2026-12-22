@@ -145,11 +145,12 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     this.ships.push(ship);
     return ship;
   }
+  private clearLocksOn(shipId: number): void { for (const s of this.ships) if (s.lockedTargetShipId === shipId) s.lockedTargetShipId = null; }
   removeShip(shipId: number): boolean {
     this.assertNotDisposed();
     const idx = this.ships.findIndex((s) => s.id === shipId);
     if (idx < 0) return false;
-    this.ships[idx]?.dispose(); this.ships.splice(idx, 1);
+    this.ships[idx]?.dispose(); this.ships.splice(idx, 1); this.clearLocksOn(shipId);
     return true;
   }
 
@@ -169,7 +170,7 @@ export class CoopWorld implements CoopDirectorHost, CoopPlayerHost {
     this.debrisManager.addChunks(res.spawnedDebris);
     this.director.onShipSlotDestroyed(ship, slot.def, hx, hy, res.coreDestroyed, this.prng, this.simTimeS, this.players, this);
     emitSlotDestroyedVisualEvents(this.visualEvents, shipId, hx, hy, pos.x, pos.y, rot, ship.slots.length, slot.def, res.coreDestroyed);
-    if (res.coreDestroyed) { ship.dispose(); this.ships.splice(idx, 1); }
+    if (res.coreDestroyed) { ship.dispose(); this.ships.splice(idx, 1); this.clearLocksOn(shipId); }
     return true;
   }
 

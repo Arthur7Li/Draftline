@@ -97,7 +97,7 @@ export class EditorController {
   }
 
   private hasCellAt(gx: number, gy: number): boolean {
-    return this.editor.getAnalysis().totalCount > 0 && this.editor.getCells().get(((gx + 2048) << 12) | ((gy + 2048) & 0xfff)) !== undefined;
+    return this.editor.getAnalysis().totalCount > 0 && this.editor.getBlockAtCell(gx, gy) !== undefined;
   }
 
   private readonly onPointerDown = (e: PointerEvent): void => {
@@ -109,7 +109,7 @@ export class EditorController {
     this.lastClientX = e.clientX; this.lastClientY = e.clientY; this.movedPx = 0;
     try { this.viewport.getCanvas().setPointerCapture(e.pointerId); } catch { /* ignore unsupported */ }
     if (e.button === 1) {
-      const cell = this.editor.getCells().get(((gx + 2048) << 12) | ((gy + 2048) & 0xfff));
+      const cell = this.editor.getBlockAtCell(gx, gy);
       const canPick = cell !== undefined && this.isBlockUnlocked(cell.blockId) && this.editor.pickCell(gx, gy);
       this.pointerMode = canPick ? 'none' : 'pan';
       return;
@@ -122,7 +122,7 @@ export class EditorController {
     }
     if (this.heldKeys.has('Space')) { this.pointerMode = 'pan'; return; }
     if (e.altKey) {
-      const cell = this.editor.getCells().get(((gx + 2048) << 12) | ((gy + 2048) & 0xfff));
+      const cell = this.editor.getBlockAtCell(gx, gy);
       if (cell !== undefined && this.isBlockUnlocked(cell.blockId)) this.editor.pickCell(gx, gy);
       this.pointerMode = 'none'; return;
     }

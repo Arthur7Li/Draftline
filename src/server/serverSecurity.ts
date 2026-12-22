@@ -13,6 +13,7 @@ export interface CoopRealmServerOptions {
 
 export const MAX_CLIENTS = 32;
 export const BACKUP_COOLDOWN_MS = 15_000;
+export const ADMIN_COOLDOWN_MS = 2_000;
 export const COMMAND_WINDOW_MS = 1_000;
 export const MAX_COMMANDS_PER_WINDOW = 25;
 
@@ -27,6 +28,7 @@ export interface ClientConn {
   lastInputSeq: number;
   lastPingMs: number;
   lastBackupMs: number;
+  lastAdminMs: number;
   cmdWindowStartMs: number;
   cmdWindowCount: number;
   isAlive: boolean;
@@ -36,7 +38,7 @@ export function createClientConn(ws: WebSocket): ClientConn {
   return {
     ws, playerId: null, identity: null, hullCache: new Map(), debrisCache: new Map(),
     lastPortRev: -1, lastEventSeq: 0, lastInputSeq: -1, lastPingMs: 0,
-    lastBackupMs: 0, cmdWindowStartMs: 0, cmdWindowCount: 0, isAlive: true,
+    lastBackupMs: 0, lastAdminMs: 0, cmdWindowStartMs: 0, cmdWindowCount: 0, isAlive: true,
   };
 }
 

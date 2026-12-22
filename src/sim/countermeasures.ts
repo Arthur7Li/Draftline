@@ -48,6 +48,52 @@ const decoyPosOut = { x_M: 0, y_M: 0 };
 export class CountermeasureManager {
   private readonly clouds: InternalDecoyCloud[] = [];
 
+  private deploySlot(
+    ship: Ship,
+    slot: Ship['slots'][number],
+    cm: CountermeasureSpec,
+    pos: { readonly x: number; readonly y: number },
+    vel: { readonly x: number; readonly y: number },
+    rot: number,
+    prng: SeededPrng,
+    allocId: () => number,
+    visualEvents?: VisualEventRing,
+  ): void {
+    slot.weaponCooldownS = cm.cooldownS;
+    const count = cm.cloudCount;
+    for (let c = 0; c < count; c += 1) {
+      const side = count === 1 ? (prng.next() < 0.5 ? -1 : 1) : (c % 2 === 0 ? -1 : 1);
+      const spreadAngle = rot + side * (Math.PI * 0.55 + prng.nextRange(-0.22, 0.22));
+      const offsetM = prng.nextRange(10, 16);
+      const bloomSpeed = prng.nextRange(8, 14);
+      const cx = pos.x + Math.cos(spreadAngle) * offsetM;
+      const cy = pos.y + Math.sin(spreadAngle) * offsetM;
+      this.clouds.push({
+        id: allocId(),
+        faction: ship.faction,
+        x_M: cx,
+        y_M: cy,
+        vx_MS: vel.x * 0.4 + Math.cos(spreadAngle) * bloomSpeed,
+        vy_MS: vel.y * 0.4 + Math.sin(spreadAngle) * bloomSpeed,
+        radius_M: cm.decoyRadius_M,
+        ageS: 0,
+        durationS: cm.durationS,
+        spoofStrength: cm.spoofStrength,
+        affects: cm.affects,
+      });
+      visualEvents?.push(
+        'intercept',
+        cx,
+        cy,
+        spreadAngle,
+        0.85,
+        cm.affects === 'torpedo' ? 0x2dd4bf : 0xfde68a,
+        ship.id,
+        false,
+      );
+    }
+  }
+
   deployForShip(
     ship: Ship,
     prng: SeededPrng,
@@ -64,41 +110,8 @@ export class CountermeasureManager {
       if (slot === undefined || !slot.alive) continue;
       const cm = slot.def.utility?.countermeasure;
       if (cm === undefined || slot.weaponCooldownS > 0) continue;
-
-      slot.weaponCooldownS = cm.cooldownS;
+      this.deploySlot(ship, slot, cm, pos, vel, rot, prng, allocId, visualEvents);
       deployed = true;
-      const count = cm.cloudCount;
-      for (let c = 0; c < count; c += 1) {
-        const side = count === 1 ? (prng.next() < 0.5 ? -1 : 1) : (c % 2 === 0 ? -1 : 1);
-        const spreadAngle = rot + side * (Math.PI * 0.55 + prng.nextRange(-0.22, 0.22));
-        const offsetM = prng.nextRange(10, 16);
-        const bloomSpeed = prng.nextRange(8, 14);
-        const cx = pos.x + Math.cos(spreadAngle) * offsetM;
-        const cy = pos.y + Math.sin(spreadAngle) * offsetM;
-        this.clouds.push({
-          id: allocId(),
-          faction: ship.faction,
-          x_M: cx,
-          y_M: cy,
-          vx_MS: vel.x * 0.4 + Math.cos(spreadAngle) * bloomSpeed,
-          vy_MS: vel.y * 0.4 + Math.sin(spreadAngle) * bloomSpeed,
-          radius_M: cm.decoyRadius_M,
-          ageS: 0,
-          durationS: cm.durationS,
-          spoofStrength: cm.spoofStrength,
-          affects: cm.affects,
-        });
-        visualEvents?.push(
-          'intercept',
-          cx,
-          cy,
-          spreadAngle,
-          0.85,
-          cm.affects === 'torpedo' ? 0x2dd4bf : 0xfde68a,
-          ship.id,
-          false,
-        );
-      }
     }
     return deployed;
   }
@@ -129,17 +142,23 @@ export class CountermeasureManager {
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
       if (ship === undefined) continue;
-      let readyCm: CountermeasureSpec | null = null;
+      let pos: { readonly x: number; readonly y: number } | undefined;
+      let vel: { readonly x: number; readonly y: number } | undefined;
+      let rot = 0;
       for (let s = 0; s < ship.slots.length; s += 1) {
         const slot = ship.slots[s];
         if (slot === undefined || !slot.alive) continue;
         const cm = slot.def.utility?.countermeasure;
         if (cm === undefined) continue;
         if (slot.weaponCooldownS > 0) slot.weaponCooldownS = Math.max(0, slot.weaponCooldownS - dt);
-        if (slot.weaponCooldownS <= 0 && readyCm === null) readyCm = cm;
-      }
-      if (readyCm !== null && this.hasClosingThreat(ship, readyCm, activeProjectiles)) {
-        this.deployForShip(ship, prng, allocId, visualEvents);
+        if (slot.weaponCooldownS <= 0 && this.hasClosingThreat(ship, cm, activeProjectiles)) {
+          if (pos === undefined || vel === undefined) {
+            pos = ship.body.translation();
+            vel = ship.body.linvel();
+            rot = ship.body.rotation();
+          }
+          this.deploySlot(ship, slot, cm, pos, vel, rot, prng, allocId, visualEvents);
+        }
       }
     }
   }

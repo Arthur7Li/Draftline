@@ -3,6 +3,7 @@ import { getRegistryRevision } from '../data/blocks';
 import { CELL_SIZE_M, FIXED_DT } from '../sim/constants';
 import type { ReadonlyShipView } from '../sim/shipTypes';
 import type { ReadonlyWorldState } from '../sim/worldTypes';
+import { isCircleVisible, type CameraBounds } from './cameraBounds';
 import { DebrisRenderer } from './debrisRenderer';
 import { getShipArsenalFaction, resolveFactionTheme } from './factionTheme';
 import { buildHullContext, buildHullShadowContext } from './hullArt';
@@ -20,7 +21,9 @@ interface ShipVisualEntry {
   readonly turrets: Graphics;
   readonly plumes: Graphics;
   renderedRevision: number;
-  renderedShadowRevision: number;
+  renderedShadowHash: number;
+  renderedAliveCount: number;
+  lastHullRebuildSimTimeS: number;
   renderedDebug: boolean;
   renderedColorblind: boolean;
   renderedRegistryRev: number;
@@ -29,6 +32,17 @@ interface ShipVisualEntry {
 const SHADOW_OFFSET_X_M = 0.5;
 const SHADOW_OFFSET_Y_M = 0.8;
 const HIT_FLASH_DURATION_S = 0.11;
+
+function computeAliveTopologyHash(slots: ReadonlyShipView['slots']): number {
+  let h = 2166136261;
+  for (let i = 0; i < slots.length; i += 1) {
+    const s = slots[i];
+    if (s === undefined || !s.alive) continue;
+    h = Math.imul(h ^ (i + 1), 16777619); h = Math.imul(h ^ (s.gx + 64), 16777619);
+    h = Math.imul(h ^ (s.gy + 64), 16777619); h = Math.imul(h ^ s.rotation, 16777619);
+  }
+  return h >>> 0;
+}
 
 /**
  * Procedural PixiJS v8 vector renderer for continuous merged-hull ships (cached hull &
@@ -133,20 +147,21 @@ export class ShipRenderer {
     times[bestIdx] = simTimeS;
   }
 
-  render(state: ReadonlyWorldState, alpha = 1): void {
+  render(state: ReadonlyWorldState, alpha = 1, camBounds?: CameraBounds): void {
     drawSalvageAndBeams(this.salvageGraphics, state);
     this.debrisRenderer.render(state.debris, alpha);
-    this.syncShips(state.ships, alpha, state.simTimeS);
+    this.syncShips(state.ships, alpha, state.simTimeS, state.paused, camBounds);
     if (this.debugEnabled) drawShipDebugOverlay(this.debugGraphics, state.ships, alpha);
     else this.debugGraphics.clear();
   }
 
-  private syncShips(ships: readonly ReadonlyShipView[], alpha: number, simTimeS: number): void {
+  private syncShips(ships: readonly ReadonlyShipView[], alpha: number, simTimeS: number, paused: boolean, camBounds?: CameraBounds): void {
     const activeIds = this.activeShipIds;
     activeIds.clear();
     const halfM = CELL_SIZE_M * 0.5;
     const lagS = (1 - alpha) * FIXED_DT;
     const registryRev = getRegistryRevision();
+    let throttledRebuilds = 0;
 
     for (let i = 0; i < ships.length; i += 1) {
       const ship = ships[i];
@@ -169,8 +184,8 @@ export class ShipRenderer {
         const turrets = new Graphics();
         container.addChild(plumes, hull, hitFlash, turrets);
         entry = { container, shadow, shadowCtx, hull, hullCtx, hitFlash, turrets, plumes,
-          renderedRevision: -1, renderedShadowRevision: -1, renderedDebug: !this.debugEnabled,
-          renderedColorblind: !this.colorblindTeams, renderedRegistryRev: -1 };
+          renderedRevision: -1, renderedShadowHash: -1, renderedAliveCount: -1, lastHullRebuildSimTimeS: -1,
+          renderedDebug: !this.debugEnabled, renderedColorblind: !this.colorblindTeams, renderedRegistryRev: -1 };
         this.shipVisuals.set(ship.id, entry);
         this.shadowLayer.addChild(shadow);
         this.shipLayer.addChild(container);
@@ -178,25 +193,42 @@ export class ShipRenderer {
 
       const drawX = ship.x_M - ship.vx_MS * lagS;
       const drawY = ship.y_M - ship.vy_MS * lagS;
+      const onScreen = camBounds === undefined || isCircleVisible(camBounds, drawX, drawY, Math.max(24, ship.totalCount * 0.45 + 14));
+      entry.container.visible = onScreen;
+      entry.shadow.visible = onScreen;
+      if (!onScreen) continue;
+
       const drawRot = ship.rotationRad - ship.angvelRadS * lagS;
       entry.container.position.set(drawX, drawY);
       entry.container.rotation = drawRot;
       entry.shadow.position.set(drawX + SHADOW_OFFSET_X_M, drawY + SHADOW_OFFSET_Y_M);
       entry.shadow.rotation = drawRot;
 
-      if (entry.renderedShadowRevision !== ship.hullRevision) {
+      const revChanged = entry.renderedRevision !== ship.hullRevision;
+      const structuralChanged = entry.renderedRevision < 0 || entry.renderedAliveCount !== ship.aliveCount
+        || entry.renderedDebug !== this.debugEnabled || entry.renderedColorblind !== this.colorblindTeams
+        || entry.renderedRegistryRev !== registryRev;
+      const shadowHash = (structuralChanged || revChanged || entry.renderedShadowHash < 0)
+        ? computeAliveTopologyHash(ship.slots) : entry.renderedShadowHash;
+      if (entry.renderedShadowHash < 0 || shadowHash !== entry.renderedShadowHash || entry.renderedRegistryRev !== registryRev) {
         buildHullShadowContext(entry.shadowCtx, ship.slots);
-        entry.renderedShadowRevision = ship.hullRevision;
+        entry.renderedShadowHash = shadowHash;
       }
 
       const theme = resolveFactionTheme(getShipArsenalFaction(ship));
-      if (entry.renderedRevision !== ship.hullRevision || entry.renderedDebug !== this.debugEnabled ||
-        entry.renderedColorblind !== this.colorblindTeams || entry.renderedRegistryRev !== registryRev) {
+      if (structuralChanged) {
         buildHullContext(entry.hullCtx, ship.slots, theme, ship.faction, { colorblind: this.colorblindTeams, debug: this.debugEnabled });
         entry.renderedRevision = ship.hullRevision;
+        entry.renderedAliveCount = ship.aliveCount;
+        entry.lastHullRebuildSimTimeS = simTimeS;
         entry.renderedDebug = this.debugEnabled;
         entry.renderedColorblind = this.colorblindTeams;
         entry.renderedRegistryRev = registryRev;
+      } else if (revChanged && (paused || (throttledRebuilds < 3 && (simTimeS - entry.lastHullRebuildSimTimeS >= 0.18 || simTimeS < entry.lastHullRebuildSimTimeS)))) {
+        buildHullContext(entry.hullCtx, ship.slots, theme, ship.faction, { colorblind: this.colorblindTeams, debug: this.debugEnabled });
+        entry.renderedRevision = ship.hullRevision;
+        entry.lastHullRebuildSimTimeS = simTimeS;
+        if (!paused) throttledRebuilds += 1;
       }
       const flashTime = this.hitFlashTimesByShip.get(ship.id);
       if (flashTime !== undefined && simTimeS >= flashTime && simTimeS - flashTime < HIT_FLASH_DURATION_S) {

@@ -38,31 +38,23 @@ const QUALITY_OPTIONS: readonly CicTabItem<GraphicsQuality>[] = [
 ];
 
 const ENV_OPTIONS: readonly CicTabItem<EnvironmentPreset>[] = [
-  { id: 'auto', label: 'Auto Cycle' },
-  { id: 'day', label: 'Clear Day' },
-  { id: 'dusk', label: 'Dusk' },
-  { id: 'night', label: 'Night Ops' },
-  { id: 'storm', label: 'Storm' },
+  { id: 'auto', label: 'Auto Cycle' }, { id: 'day', label: 'Clear Day' },
+  { id: 'dusk', label: 'Dusk' }, { id: 'night', label: 'Night Ops' }, { id: 'storm', label: 'Storm' },
 ];
 
 const HELM_CONTROLS: readonly [string, string][] = [
-  ['W S / ↑ ↓', 'Throttle forward / reverse'],
-  ['A D / ← →', 'Steer Port / Starboard'],
-  ['LMB / 1', 'Fire Weapon Group 1 (Guns)'],
-  ['RMB / 2', 'Fire Weapon Group 2 (Missiles)'],
-  ['Space / 3', 'Fire Weapon Group 3 (Torpedoes)'],
-  ['R', 'Fire All manual groups'],
+  ['W S / ↑ ↓', 'Throttle forward / reverse'], ['A D / ← →', 'Steer Port / Starboard'],
+  ['LMB / 1', 'Fire Group 1 (Guns)'], ['RMB / 2', 'Fire Group 2 (Missiles)'],
+  ['Space / 3', 'Fire Group 3 (Torpedoes)'], ['R', 'Fire All manual groups'],
+  ['F', 'Deploy Countermeasures'], ['T / Shift+T', 'Lock / Clear target'],
   ['G', 'Toggle Pilot Manual / AI'],
 ];
-
 const SYSTEM_CONTROLS: readonly [string, string][] = [
-  ['Scroll', 'Zoom camera (px/m)'],
-  ['C / Edge', 'Follow / Free camera pan'],
-  ['B', 'Open / Launch Ship Drydock'],
-  ['M', 'Campaign Tactical World Chart'],
-  ['Tab', 'Switch command to allied ship'],
-  ['Esc', 'Settings / Close modal'],
-  ['~', 'Developer Telemetry Console'],
+  ['Scroll', 'Zoom camera (px/m)'], ['C / Edge', 'Follow / Free camera pan'],
+  ['X', 'Weapon / PD range rings'], ['B', 'Open / Launch Ship Drydock'],
+  ['M', 'Campaign Tactical World Chart'], ['P', 'Co-op Context Tactical Ping'],
+  ['Tab', 'Switch command to allied ship'], ['F1', 'Debug vectors & FPS'],
+  ['Esc', 'Settings / Close modal'], ['~', 'Developer Telemetry Console'],
 ];
 
 /** Unified 4-tab Settings modal accessible from Main Menu, HUD (Esc), and Drydock. */

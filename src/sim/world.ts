@@ -112,6 +112,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     }
     this.countermeasures.fillViews(this.stateView.decoyClouds);
   }
+  private clearLocksOn(shipId: number): void { for (const s of this.ships) if (s.lockedTargetShipId === shipId) s.lockedTargetShipId = null; }
   private findShipById(shipId: number): { readonly index: number; readonly ship: Ship } | null {
     for (let i = 0; i < this.ships.length; i += 1) { const s = this.ships[i]; if (s !== undefined && s.id === shipId) return { index: i, ship: s }; }
     return null;
@@ -209,7 +210,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.assertNotDisposed();
     const found = this.findShipById(shipId);
     if (found === null) return false;
-    found.ship.dispose(); this.ships.splice(found.index, 1);
+    found.ship.dispose(); this.ships.splice(found.index, 1); this.clearLocksOn(shipId);
     if (this.flagshipId === shipId) this.flagshipId = null;
     this.syncStateView();
     return true;
@@ -217,7 +218,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
   removeEnemyShips(): void {
     for (let i = this.ships.length - 1; i >= 0; i -= 1) {
       const ship = this.ships[i];
-      if (ship !== undefined && ship.faction === 'enemy') { ship.dispose(); this.ships.splice(i, 1); }
+      if (ship !== undefined && ship.faction === 'enemy') { ship.dispose(); this.ships.splice(i, 1); this.clearLocksOn(ship.id); }
     }
     this.syncStateView();
   }
@@ -249,7 +250,7 @@ export class World implements WorldCommandHost, CampaignWorldHost {
     this.debrisManager.addChunks(result.spawnedDebris);
     this.campaignDirector?.onShipSlotDestroyed(ship, slot.def, hitWx, hitWy, result.coreDestroyed, this.prng, this.simTimeS, this.flagshipId === shipId);
     emitSlotDestroyedVisualEvents(this.stateView.visualEvents, shipId, hitWx, hitWy, shipPos.x, shipPos.y, shipRot, ship.slots.length, slot.def, result.coreDestroyed);
-    if (result.coreDestroyed) { ship.dispose(); this.ships.splice(found.index, 1); if (this.flagshipId === shipId) this.flagshipId = null; }
+    if (result.coreDestroyed) { ship.dispose(); this.ships.splice(found.index, 1); this.clearLocksOn(shipId); if (this.flagshipId === shipId) this.flagshipId = null; }
     if (!this.suppressMidTickSync) this.syncStateView();
     return true;
   }

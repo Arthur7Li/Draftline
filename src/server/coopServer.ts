@@ -12,7 +12,7 @@ import { initRapier } from '../sim/rapier';
 import { createHttpRequestHandler, type RealmHealthStats } from './httpStatic';
 import { activateSavedModPacks, loadRealmSave, loadServerModPacks, quarantineCorruptSave, saveRealmAtomic } from './realmPersistence';
 import {
-  BACKUP_COOLDOWN_MS, checkCommandRateLimit, createClientConn, decodeWsRawData,
+  ADMIN_COOLDOWN_MS, BACKUP_COOLDOWN_MS, checkCommandRateLimit, createClientConn, decodeWsRawData,
   listenHttpServer, MAX_CLIENTS, timingSafeEqualStr, type ClientConn, type CoopRealmServerOptions,
 } from './serverSecurity';
 
@@ -128,42 +128,31 @@ export class CoopRealmServer {
   }
 
   private onSocketMessage(conn: ClientConn, raw: unknown): void {
-    if (this.world === null) return;
-    let parsedJson: unknown;
-    try { parsedJson = JSON.parse(decodeWsRawData(raw)); }
-    catch { this.sendMsg(conn.ws, { type: 'error', code: 'BAD_JSON', message: 'Invalid JSON payload.' }); return; }
+    if (this.world === null || !this.clients.has(conn)) return;
+    const rawData = decodeWsRawData(raw); let parsedJson: unknown;
+    try { parsedJson = JSON.parse(rawData); } catch { this.sendMsg(conn.ws, { type: 'error', code: 'BAD_JSON', message: 'Invalid JSON payload.' }); return; }
     const res = CoopClientMsgSchema.safeParse(parsedJson);
     if (!res.success) { this.sendMsg(conn.ws, { type: 'error', code: 'BAD_MSG', message: res.error.issues[0]?.message ?? 'Invalid message.' }); return; }
     const msg = res.data;
     if (msg.type === 'ping_rtt') { this.sendMsg(conn.ws, { type: 'pong_rtt', sentAtMs: msg.sentAtMs }); return; }
     if (msg.type === 'hello') { this.handleHello(conn, msg.identity); return; }
     if (conn.playerId === null) { this.sendMsg(conn.ws, { type: 'error', code: 'UNAUTHENTICATED', message: 'Send hello first.' }); return; }
-
     switch (msg.type) {
-      case 'input':
-        if (msg.seq >= conn.lastInputSeq) {
-          conn.lastInputSeq = msg.seq;
-          this.world.applyInput(conn.playerId, msg.throttle, msg.turn, msg.aimWorldX_M, msg.aimWorldY_M, msg.fireGroupsMask);
-        }
-        break;
+      case 'input': if (msg.seq >= conn.lastInputSeq) { conn.lastInputSeq = msg.seq; this.world.applyInput(conn.playerId, msg.throttle, msg.turn, msg.aimWorldX_M, msg.aimWorldY_M, msg.fireGroupsMask); } break;
       case 'set_drydock': this.world.setDrydock(conn.playerId, msg.inDrydock); break;
-      case 'command': {
+      case 'command':
         if (!checkCommandRateLimit(conn, Date.now())) { this.sendMsg(conn.ws, { type: 'error', code: 'RATE_LIMITED', message: 'Command rate limit exceeded.' }); return; }
         try { this.world.executeCommand(conn.playerId, msg.cmd); this.broadcastNewChunks(); }
         catch (err) { this.sendMsg(conn.ws, { type: 'error', code: 'CMD_FAILED', message: err instanceof Error ? err.message : 'Command failed.' }); }
         break;
-      }
-      case 'ping_map': {
-        const nowMs = Date.now();
-        if (nowMs - conn.lastPingMs >= PING_COOLDOWN_MS) { conn.lastPingMs = nowMs; this.world.addPing(conn.playerId, msg.kind, msg.x_M, msg.y_M); }
-        break;
-      }
+      case 'ping_map': { const nowMs = Date.now(); if (nowMs - conn.lastPingMs >= PING_COOLDOWN_MS) { conn.lastPingMs = nowMs; this.world.addPing(conn.playerId, msg.kind, msg.x_M, msg.y_M); } break; }
       case 'request_backup': this.handleRequestBackup(conn, msg.passcode); break;
       case 'admin_restore_realm':
       case 'admin_reset_realm': {
-        if (this.options.adminPasscode === undefined || !timingSafeEqualStr(msg.passcode, this.options.adminPasscode)) {
-          this.sendMsg(conn.ws, { type: 'error', code: 'UNAUTHORIZED', message: 'Valid ADMIN_PASSCODE required.' }); return;
-        }
+        const nowMs = Date.now();
+        if (nowMs - conn.lastAdminMs < ADMIN_COOLDOWN_MS) { this.sendMsg(conn.ws, { type: 'error', code: 'RATE_LIMITED', message: 'Wait before retrying admin action.' }); return; }
+        conn.lastAdminMs = nowMs;
+        if (this.options.adminPasscode === undefined || !timingSafeEqualStr(msg.passcode, this.options.adminPasscode)) { this.sendMsg(conn.ws, { type: 'error', code: 'UNAUTHORIZED', message: 'Valid ADMIN_PASSCODE required.' }); return; }
         if (msg.type === 'admin_restore_realm') this.handleAdminRestore(conn, msg.save);
         else this.replaceWorld(new CoopWorld({ realmId: this.options.realmId, worldSeed: msg.seed ?? crypto.randomInt(1, 0x7fffffff), difficulty: this.options.difficulty, friendlyFire: this.options.friendlyFire }));
         break;
@@ -183,12 +172,14 @@ export class CoopRealmServer {
 
   private handleAdminRestore(conn: ClientConn, save: Parameters<typeof CoopWorld.fromRealmSave>[0]): void {
     const prevMods = this.activeModPacks;
+    let nextWorld: CoopWorld | null = null;
     try {
       const nextMods = save.activeModPacks.length > 0 ? activateSavedModPacks(save.activeModPacks) : loadServerModPacks(this.modsDir);
-      const nextWorld = CoopWorld.fromRealmSave(save);
-      this.activeModPacks = nextMods; this.replaceWorld(nextWorld);
+      nextWorld = CoopWorld.fromRealmSave(save);
+      for (const c of this.clients) if (c.identity !== null) nextWorld.connectPlayer(c.identity);
+      this.activeModPacks = nextMods; this.replaceWorld(nextWorld, true); nextWorld = null;
     } catch (err) {
-      activateSavedModPacks(prevMods);
+      nextWorld?.dispose(); activateSavedModPacks(prevMods);
       this.sendMsg(conn.ws, { type: 'error', code: 'RESTORE_FAILED', message: err instanceof Error ? err.message : 'Failed to restore Realm save.' });
     }
   }
@@ -202,25 +193,30 @@ export class CoopRealmServer {
     }
     if (conn.playerId !== null && conn.playerId !== identity.playerToken) this.world.disconnectPlayer(conn.playerId);
     for (const other of this.clients) {
-      if (other !== conn && other.playerId === identity.playerToken) { this.clients.delete(other); other.playerId = null; other.ws.close(4002, 'Replaced by new connection'); }
+      if (other !== conn && other.playerId === identity.playerToken) { this.clients.delete(other); other.playerId = null; other.ws.removeAllListeners('message'); other.ws.close(4002, 'Replaced by new connection'); }
+    }
+    try {
+      this.world.connectPlayer(identity);
+    } catch (err) {
+      this.sendMsg(conn.ws, { type: 'error', code: 'JOIN_FAILED', message: err instanceof Error ? err.message : 'Failed to join Realm.' });
+      conn.ws.close(1011, 'Join failed'); return;
     }
     conn.playerId = identity.playerToken; conn.identity = identity;
     conn.hullCache.clear(); conn.debrisCache.clear(); conn.lastPortRev = -1; conn.lastEventSeq = 0; conn.lastInputSeq = -1;
-    this.world.connectPlayer(identity);
     this.sendMsg(conn.ws, this.world.buildWelcomeMessage(identity.playerToken, this.activeModPacks));
     this.broadcastNewChunks(conn);
     this.sendSnapshotToClient(conn);
     this.wakeLoop();
   }
 
-  private replaceWorld(nextWorld: CoopWorld): void {
+  private replaceWorld(nextWorld: CoopWorld, playersAlreadyConnected = false): void {
     const old = this.world;
     this.world = nextWorld;
     old?.dispose();
     for (const conn of this.clients) {
       if (conn.identity === null) continue;
       conn.hullCache.clear(); conn.debrisCache.clear(); conn.lastPortRev = -1; conn.lastEventSeq = 0;
-      nextWorld.connectPlayer(conn.identity);
+      if (!playersAlreadyConnected) nextWorld.connectPlayer(conn.identity);
       this.sendMsg(conn.ws, nextWorld.buildWelcomeMessage(conn.identity.playerToken, this.activeModPacks));
       this.sendSnapshotToClient(conn);
     }
@@ -281,12 +277,18 @@ export class CoopRealmServer {
   async stop(): Promise<void> {
     if (this.tickTimer !== null) { clearInterval(this.tickTimer); this.tickTimer = null; }
     if (this.heartbeatTimer !== null) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+    const sockets = Array.from(this.clients, (c) => c.ws);
     for (const conn of this.clients) {
       if (this.world !== null && conn.playerId !== null) this.world.disconnectPlayer(conn.playerId);
       conn.playerId = null; conn.ws.close(1001, 'Server shutting down');
     }
     this.clients.clear(); this.saveNow();
-    const wss = this.wss; if (wss !== null) { await new Promise<void>((r) => wss.close(() => r())); this.wss = null; }
+    const wss = this.wss;
+    if (wss !== null) {
+      await Promise.race([new Promise<void>((r) => wss.close(() => r())), new Promise<void>((r) => setTimeout(r, 400))]);
+      for (const s of sockets) if (s.readyState !== WebSocket.CLOSED) s.terminate();
+      this.wss = null;
+    }
     const httpServer = this.httpServer;
     if (httpServer !== null) { httpServer.closeAllConnections?.(); await new Promise<void>((r) => httpServer.close(() => r())); this.httpServer = null; }
     this.world?.dispose(); this.world = null;
